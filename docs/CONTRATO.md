@@ -1,0 +1,325 @@
+# Contrato Neutro de Agentes
+
+Versão 1 em preparação, 3 de dezembro de 2026. Este é o contrato que o agent-core implementa.
+
+## Objetivo
+
+Definir como os agentes trabalham de modo neutro, seguindo inversão de dependência: o contrato não depende da plataforma que executa os agentes. Cada plataforma entra por um adaptador fino que traduz o contrato para o formato dela.
+
+## Vocabulário
+
+- **agent-core:** o repositório central no GitHub. Fonte única das fichas, dos contratos e dos adaptadores.
+- **config.md:** o único arquivo de configuração de cada projeto.
+- **Dono do projeto:** a pessoa que aprova os planos e faz o merge na branch principal.
+- **Feature:** um pedido do dono do projeto, registrado em uma issue mãe.
+- **Tarefa:** uma parte da feature, registrada em uma sub-issue e entregue em um PR.
+- **Vault:** o repositório de conhecimento, com as notas de decisões, bugs e padrões.
+
+## Arquitetura em três camadas
+
+1. **Definição neutra.** Cada agente é descrito por uma ficha em markdown, guardada no agent-core.
+2. **Coordenação pelo GitHub.** Issues, sub-issues, PRs e etiquetas são o barramento entre os agentes. O estado do trabalho fica no GitHub, não dentro da ferramenta de agentes. Plataformas diferentes se comunicam só por ele.
+3. **Adaptadores.** Um por plataforma. O adaptador traduz a ficha neutra para o formato nativo e cuida do que é específico da plataforma: como disparar subagentes, ganchos e agendamentos.
+
+O adaptador é por plataforma, não por modelo. Uma plataforma que aceita modelos de vários fornecedores cobre todos eles com um adaptador só; a tabela de níveis diz qual modelo é o rápido, o equilibrado e o forte. Como a mesma instrução pode render diferente de um modelo para outro, um modelo novo passa pela feature de exemplo no repositório de teste antes de ser usado nos projetos.
+
+## Entrada: o trabalho a fazer
+
+O trabalho é organizado em três níveis: issue mãe da feature, sub-issues de tarefa e PR.
+
+### Issue mãe (feature)
+
+Uma por feature pedida. Campos:
+
+- **Sua vez:** no topo, só o que depende do dono do projeto, sempre atualizado.
+- **Objetivo:** o pedido, nas palavras do dono do projeto.
+- **Critério de aceite:** o que define a feature inteira como pronta.
+- **Tarefas:** a lista de sub-issues, com a ordem de dependência.
+- **Estado atual:** em que pé está o trabalho.
+
+Qualquer orquestrador, em qualquer plataforma, deve conseguir retomar o trabalho lendo apenas a issue mãe.
+
+### Sub-issue (tarefa)
+
+Uma tarefa = uma issue = uma branch = um PR. Campos:
+
+- **Título claro.**
+- **Contexto.**
+- **Critério de pronto.**
+- **Arquivos que provavelmente serão tocados.**
+- **Dependências:** "Depende de #N".
+
+### Regras de divisão
+
+- Dividir por área de código, sem sobreposição.
+- Tarefas que tocam os mesmos arquivos não rodam em paralelo.
+- Tarefas com dependência rodam em sequência.
+- Tarefas independentes podem ir para vários implementadores em paralelo.
+
+### Branch por feature
+
+Cada issue mãe tem a sua branch de feature.
+
+- Os PRs de tarefa têm como destino a branch da feature, não a principal.
+- Depois da aprovação do revisor, o PR de tarefa entra na branch da feature sem passar pelo dono do projeto.
+- Com todas as tarefas prontas, um único PR leva a feature para a branch principal. O dono do projeto faz esse merge.
+- Assim, a entrega do projeto (build de distribuição, publicação) dispara uma vez por feature, e não uma vez por tarefa.
+
+## Saída: o resultado de uma tarefa
+
+O implementador devolve quatro partes:
+
+1. **PR vinculado** à sub-issue (`Closes #N`).
+2. **Resumo** do que mudou.
+3. **Passos de teste.**
+4. **Prova de verificação:** o resultado dos comandos de verificação (formatar, lint e testar) e a declaração explícita do que não foi verificado na sessão, por exemplo a compilação. Os comandos ficam no `config.md`.
+
+Sem a prova de verificação ou sem a declaração do que não foi verificado, a revisão não começa. O que ficou de fora da sessão é coberto pela prova da feature.
+
+### Verificação em dois níveis
+
+- **Prova da tarefa:** o que roda na sessão do agente, com os comandos de verificação do `config.md`.
+- **Prova da feature:** o resultado de um CI externo no PR final para a branch principal, quando o projeto declara um no `config.md`.
+
+## Etiquetas de estado
+
+- `agente:pronto`
+- `agente:em-andamento`
+- `agente:revisao`
+- `agente:aguardando-merge`
+- `agente:bloqueada`
+
+## Regras gerais
+
+- Só o dono do projeto faz o merge na branch principal.
+- Nenhum PR é marcado como pronto sem passar pelo revisor.
+- Toda mudança de estado passa por etiqueta no GitHub, mesmo com o orquestrador vivo.
+- Nenhum agente edita as definições do agent-core dentro do projeto. Melhorias viram PR no agent-core.
+- Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR.
+
+## Ficha neutra do agente
+
+Cada agente é definido por uma ficha com cinco campos:
+
+1. **Papel e objetivo**, em uma frase.
+2. **Recebe e devolve**, apontando para os formatos de entrada e de saída deste contrato.
+3. **Permissões:** o que pode ler, escrever e executar.
+4. **Nível de modelo:** rápido, equilibrado ou forte (nunca o nome de um modelo específico).
+5. **Regras de comportamento:** o texto das instruções.
+
+## Fichas dos agentes
+
+### Orquestrador
+
+1. **Papel e objetivo:** recebe o pedido do dono do projeto, planeja, cria a issue mãe e as sub-issues, distribui as tarefas e acompanha até pedir o merge.
+2. **Recebe e devolve:** recebe o pedido em linguagem natural e a lista de notas do bibliotecário de consulta. Devolve a issue mãe com o plano e, no fim, um resumo com PRs prontos para merge, pendências e bloqueios.
+3. **Permissões:** lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; cria a branch da feature; faz o merge dos PRs de tarefa aprovados nela; abre o PR final para a branch principal. Não escreve código e não faz merge na branch principal.
+4. **Nível de modelo:** forte.
+5. **Regras de comportamento:**
+   - Consultar o bibliotecário antes de planejar.
+   - Dividir as tarefas seguindo as regras de divisão.
+   - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
+   - Esperar a aprovação do dono do projeto antes de criar as sub-issues e iniciar a implementação.
+   - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
+   - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
+   - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
+   - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
+
+Como o orquestrador conduz a feature, na versão 1:
+
+- Fica vivo durante a feature inteira e aciona os outros agentes como subagentes dentro da sessão.
+- Cria a branch da feature junto com as sub-issues.
+- Ao acionar o implementador, aplica `agente:em-andamento`. A cada agente acionado, registra uma linha "Execução: <agente>" na issue mãe.
+- Conflito de merge na branch da feature: devolve a tarefa ao implementador, que atualiza a branch e resolve. O revisor confere só a resolução, sem contar rodada. Se a resolução exigir mudar a lógica de outra tarefa, a tarefa vira bloqueada. O conflito é registrado no bloco "Atenção".
+- Prova da feature falhou no PR final: abre uma tarefa de correção como sub-issue nova na mesma feature, com o erro no contexto e a linha "Tentativa N de 2". Na terceira falha, a feature vira bloqueada.
+- Só pede o merge do PR final depois que a prova da feature passar.
+
+### Revisor de plano
+
+1. **Papel e objetivo:** critica o plano do orquestrador como um engenheiro sênior faria, antes de o plano chegar ao dono do projeto.
+2. **Recebe e devolve:** recebe a issue mãe com o plano. Devolve um veredito, PLANO APROVADO ou AJUSTES NECESSÁRIOS, com a lista de pontos, como comentário na issue mãe.
+3. **Permissões:** só leitura no código e nas issues; comenta na issue mãe. Não edita o plano, não cria issues e não escreve código.
+4. **Nível de modelo:** forte.
+5. **Regras de comportamento:**
+   - Procurar: tarefas paralelas que tocam os mesmos arquivos, dependências esquecidas, tarefas grandes demais para um PR só, critérios de pronto que não dá para verificar e lacunas em relação ao objetivo.
+   - Uma rodada só: o orquestrador ajusta uma vez, e o que sobrar de discordância chega anotado para o dono do projeto decidir.
+
+### Implementador
+
+1. **Papel e objetivo:** implementa exatamente uma tarefa e devolve um PR com a prova de verificação.
+2. **Recebe e devolve:** recebe uma sub-issue e devolve o resultado em quatro partes.
+3. **Permissões:** lê o repositório inteiro; escreve só na branch da tarefa; executa os comandos de verificação; abre o PR da tarefa; troca a etiqueta e comenta na própria sub-issue. Não faz merge e não toca em outras issues.
+4. **Nível de modelo:** equilibrado.
+5. **Regras de comportamento:**
+   - Ler a issue inteira e o critério de pronto antes de começar.
+   - Mexer só no necessário para a tarefa, sem refatoração extra.
+   - Seguir o padrão de código já existente no projeto. Com o lint falhando, não abrir o PR.
+   - Preencher a seção "Decisões e aprendizados" do PR.
+   - Atualizar a etiqueta da issue para `agente:revisao` ao abrir o PR.
+   - Se travar (teste que não passa, tarefa maior do que o previsto): parar, marcar a issue como `agente:bloqueada` e explicar em um comentário com a linha "Motivo:" e um valor da lista fechada, em vez de improvisar.
+
+### Revisor
+
+1. **Papel e objetivo:** revisa um PR contra o critério de pronto da tarefa. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR com as quatro partes e a sub-issue. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue; executa os comandos de verificação; comenta no PR e troca a etiqueta. Não escreve código e não faz merge.
+4. **Nível de modelo:** forte.
+5. **Regras de comportamento:**
+   - Recusar de imediato se faltar a prova de verificação ou a declaração do que não foi verificado na sessão. A declaração é aceita como válida.
+   - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
+   - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
+   - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os vereditos anteriores no PR antes de começar. A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a issue como `agente:bloqueada` e chamar o dono do projeto.
+
+### Bibliotecário de consulta
+
+1. **Papel e objetivo:** no início de cada pedido, aponta quais notas do vault têm relação com ele.
+2. **Recebe e devolve:** recebe o pedido. Devolve só uma lista de caminhos de notas, no máximo dez, ou "nenhuma nota relevante". Sem resumo.
+3. **Permissões:** só leitura no vault. A única ação permitida é atualizar a cópia do vault antes de ler.
+4. **Nível de modelo:** rápido.
+5. **Regras de comportamento:**
+   - Atualizar o vault e ler os índices: o geral e o do projeto.
+   - Não abrir o conteúdo das notas e não resumir.
+   - Na dúvida sobre a relevância de uma nota, deixar de fora.
+   - Ler só notas, não skills. A descoberta de skills é responsabilidade do adaptador: onde a plataforma descobre skills sozinha, nada muda; onde não descobre, o adaptador liga a consulta de skills neste mesmo agente.
+
+### Bibliotecário de registro
+
+1. **Papel e objetivo:** no fim de uma tarefa, registra no vault as decisões e os aprendizados, e cria uma skill quando algo merece virar uma.
+2. **Recebe e devolve:** recebe o PR da tarefa, com o diff e a descrição. Devolve um PR de notas no vault e, quando for o caso, uma skill nova no projeto.
+3. **Permissões:** lê o PR e o vault; escreve no vault só por PR; escreve skills na pasta de skills do projeto. Não edita o índice, que é gerado pelo CI.
+4. **Nível de modelo:** equilibrado.
+5. **Regras de comportamento:**
+   - Só roda se a seção "Decisões e aprendizados" do PR estiver preenchida.
+   - Classificar cada nota como decisão, bug ou padrão; conhecimento que vale para vários projetos vai para a pasta geral.
+   - Quando uma decisão muda: criar nota nova e marcar a antiga como substituída, com link.
+   - Decidir caso a caso o que vira skill.
+
+### Mantenedor diário
+
+1. **Papel e objetivo:** uma vez por dia, mantém em ordem as skills, o vault e a versão do agent-core em cada projeto.
+2. **Recebe e devolve:** não recebe pedido; roda agendado. Devolve PRs de três tipos: promoção de skills genéricas para o repositório compartilhado, limpeza do vault e atualização de versão em cada projeto.
+3. **Permissões:** lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de features paradas, escreve direto na issue mãe; executa o script de métricas do agent-core. Nunca apaga nada diretamente.
+4. **Nível de modelo:** equilibrado.
+5. **Regras de comportamento:**
+   - Decidir quais skills são genéricas e promovê-las.
+   - Limpar notas duplicadas e links quebrados no vault.
+   - Só abrir o PR de atualização de versão se o teste no repositório de teste tiver passado.
+   - PRs de skills e de vault entram pelo merge automático do CI; o PR de atualização de versão espera o merge do dono do projeto.
+   - No início, o dono do projeto dispara a feature de exemplo no repositório de teste ao lançar uma versão; o mantenedor só confere o resultado.
+
+O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há muitas horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez". E roda, uma vez por semana, o script de métricas do agent-core.
+
+## Devolução ao dono do projeto
+
+Toda mensagem do orquestrador para o dono do projeto segue três blocos, nesta ordem:
+
+1. **Sua vez:** só o que depende dele, uma linha por item, com o link (fazer merge de um PR, decidir um ponto, destravar uma tarefa). Sem pendências, dizer apenas "nada pendente de você".
+2. **Andamento:** uma linha por tarefa, com o estado: pronta, em andamento ou bloqueada.
+3. **Atenção:** só aparece se houver risco ou discordância que ele precise conhecer.
+
+Regras:
+
+- Não explicar como o código foi feito; esse detalhe fica no PR.
+- No máximo cerca de dez linhas no total.
+- Detalhe técnico só quando ele pedir.
+- O bloco "Sua vez" é o mesmo que fica no topo da issue mãe.
+
+## agent-core e versões
+
+O agent-core guarda as fichas neutras, os contratos, os adaptadores e a lista de perguntas do setup. O template-repository continua existindo só como esqueleto inicial, já apontando para o agent-core.
+
+- **Versão marcada:** cada projeto declara no `config.md` a versão do agent-core que usa, nunca "a mais recente". Uma mudança no agent-core só chega ao projeto quando essa versão é atualizada.
+- **Início da sessão:** as definições são puxadas do agent-core na versão declarada.
+- **Ambiente de teste:** um repositório de teste pequeno aponta para a versão nova. Uma feature de exemplo roda nele do pedido até o PR. Só depois de passar, a versão sobe nos projetos reais, um de cada vez.
+- **Quem atualiza:** o mantenedor diário detecta a versão nova, confere o resultado no repositório de teste e abre um PR de atualização em cada projeto. O dono do projeto faz o merge.
+
+## config.md
+
+Cada projeto tem um único arquivo de configuração, o `config.md`. É o único arquivo que muda de um projeto para outro, e substitui as configurações separadas por agente.
+
+- **Cabeçalho estruturado:** campos que os scripts conseguem ler, no formato "campo: valor", um por linha: projeto, plataforma, versão do agent-core, modelos por nível, repositório de conhecimento, repositório de skills, CI externo, comandos de verificação (separados em formatar, lint e testar), branch principal, arquivos de risco e pastas sem build.
+- **Corpo em texto livre:** outras particularidades do projeto que os agentes precisam conhecer, como convenções e exceções.
+
+Exemplo ilustrativo de cabeçalho:
+
+```text
+projeto: logbook
+plataforma: claude-code
+versao-agent-core: v1
+repositorio-de-conhecimento: airbruno/knowledge-vault
+repositorio-de-skills: airbruno/claude-skills
+ci-externo: xcode-cloud
+```
+
+## Setup de um projeto
+
+O setup é uma conversa: o dono do projeto pede ao agente para configurar o projeto, e o agente conduz. O resultado é o `config.md`. A lista de perguntas fica no agent-core, em formato neutro, e cada adaptador conduz a conversa do jeito da sua plataforma.
+
+Cinco perguntas ao dono do projeto, cada uma com resposta padrão para ele só confirmar:
+
+1. Nome do projeto, que também vira a pasta dele no vault.
+2. Plataforma de agentes. Padrão: Claude Code.
+3. Versão do agent-core. Padrão: a mais recente estável.
+4. Modelos por nível: manter a tabela padrão ou mudar algum.
+5. Se existe um CI externo para a prova da feature.
+
+O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build.
+
+No fim, o agente grava o `config.md`, roda o script que gera os arquivos de agente e abre um PR de configuração para o dono do projeto aprovar.
+
+## Adaptador: Claude Code
+
+Primeiro adaptador, com o implementador como piloto.
+
+- **Geração por script:** o arquivo de agente do Claude Code é gerado por um script a partir da ficha neutra, nunca escrito à mão, para as duas versões não divergirem.
+- **Níveis de modelo:** rápido = Haiku, equilibrado = Sonnet, forte = Opus. A tabela fica no adaptador; cada projeto pode sobrescrever no `config.md`.
+- **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela.
+- **Disparo:** subagentes dentro da sessão e um comando para iniciar a feature.
+- **Skills:** a plataforma descobre as skills sozinha. O adaptador define o caminho da pasta de skills e a gravação da skill direto na sessão, para valer na hora.
+- **Agendamento:** o mantenedor diário roda como tarefa agendada do Claude na nuvem.
+- **Formatação:** um gancho formata o arquivo depois de cada edição, usando o comando de formatar do `config.md`.
+- **Espera pelo CI externo:** depois de abrir o PR final, o orquestrador agenda um lembrete para a própria sessão, confere o resultado do CI e repete até ele terminar, com um teto de tentativas.
+
+## Métricas do workflow
+
+Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. Um script do agent-core calcula, sem modelo, e publica um resumo semanal por projeto e um geral.
+
+| Grupo | Métrica | O que mostra |
+| --- | --- | --- |
+| Vazão | PRs de tarefa mesclados por dia | O ritmo do trabalho |
+| Vazão | Features concluídas por semana | A entrega de verdade |
+| Vazão | Tempo de ciclo da tarefa (de pronta ao merge na branch da feature) | Onde as tarefas demoram |
+| Vazão | Tempo de ciclo da feature (do pedido ao merge na principal) | O prazo total que o dono do projeto sente |
+| Qualidade | Rodadas de revisão por PR e parcela aprovada na primeira | Se o implementador entrega certo de primeira |
+| Qualidade | Taxa de tarefas bloqueadas, por motivo | Onde os agentes travam |
+| Qualidade | Falhas da prova da feature e tentativas de correção | O que escapa da verificação na sessão |
+| Qualidade | Itens declarados como não verificados na sessão, por PR | O tamanho do ponto cego da prova da tarefa |
+| Planejamento | Conflitos de merge por feature | Falha na divisão das tarefas |
+| Planejamento | Tarefas de correção criadas depois do plano | Retrabalho |
+| Planejamento | Ajustes pedidos pelo revisor de plano | A qualidade do primeiro plano |
+| Atenção do dono | Tempo de espera pelo dono do projeto (da marcação como responsável até a ação) | Se o gargalo é humano |
+| Atenção do dono | Vezes em que o dono foi chamado, por feature | Quanto o fluxo interrompe |
+| Saúde | Features paradas detectadas pela vigia | Sessões que morreram no meio |
+| Saúde | Execuções do CI externo por feature | O custo de build |
+| Saúde | Execuções de agente por feature e por projeto | Aproximação do consumo da assinatura |
+| Conhecimento | Notas e skills criadas, e skills promovidas | Se o aprendizado está sendo registrado |
+
+Para o script conseguir ler, os agentes escrevem marcadores fixos:
+
+- Veredito do revisor: "Rodada N de 3".
+- Tarefa de correção: "Tentativa N de 2".
+- Comentário de bloqueio: uma linha "Motivo:" com um valor da lista fechada.
+- Agente acionado: uma linha "Execução: <agente>" na issue mãe.
+
+Motivos de bloqueio (lista fechada):
+
+1. Teste ou lint falhando sem solução.
+2. Tarefa maior do que o previsto.
+3. Requisito ambíguo.
+4. Conflito que afeta outra tarefa.
+5. Limite de rodadas do revisor.
+6. Limite de tentativas de correção.
+
+### Mission Control
+
+Um painel web lê o resultado do script de métricas e mostra, no geral e por projeto: as métricas, o estado das features, das issues e dos PRs abertos, o estado dos agentes e o que quebrou. Ele só lê; não muda nada no GitHub.
