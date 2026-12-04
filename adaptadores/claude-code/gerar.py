@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Gerador do adaptador do Claude Code (agent-core).
+
+Lê as fichas neutras deste repositório e o config.md de um projeto e grava,
+no projeto:
+- .claude/agents/<agente>.md: um arquivo de agente por ficha;
+- .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio;
+- .claude/settings.json: o gancho e as regras de bloqueio, mesclados no que já existe;
+- .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado.
+
+Uso:
+  python3 adaptadores/claude-code/gerar.py <pasta-do-projeto> [--sem-checar-versao] [--substituir]
+
+Só usa a biblioteca padrão. As fichas são lidas com um leitor de YAML restrito
+ao subconjunto definido em fichas/ESQUEMA.md; qualquer coisa fora dele é erro.
+"""
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ADAPTADOR = Path(__file__).resolve().parent
+RAIZ = ADAPTADOR.parent.parent
+MARCADOR = "<!-- Gerado pelo agent-core"
+NOME_GANCHO = "agent-core-bloqueio-principal.py"
+
+CAMPOS_FICHA = ["agente", "papel", "recebe", "devolve", "nivel-de-modelo", "permissoes"]
+NIVEIS = ["rapido", "equilibrado", "forte"]
+
+CAMPOS_CONFIG = [
+    "projeto", "plataforma", "versao-agent-core",
+    "modelo-rapido", "modelo-equilibrado", "modelo-forte",
+    "repositorio-de-conhecimento", "repositorio-de-skills", "ci-externo",
+    "comando-formatar", "comando-lint", "comando-testar",
+    "branch-principal", "arquivos-de-risco", "pastas-sem-build",
+]
+CONFIG_OBRIGATORIOS = ["projeto", "plataforma", "versao-agent-core", "branch-principal"]
+CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build"]
+
+
+class ErroGerador(Exception):
+    pass
+
+
+# Leitor de YAML restrito -------------------------------------------------------
+
+_CHAVE = re.compile(r"^([a-z][a-z0-9-]*):(?:\s+(.*))?$")
+
+
+def ler_yaml_restrito(texto, origem):
+    """Lê mapas, listas, '[]' e textos (simples ou entre aspas duplas)."""
+    linhas = []
+    for n, bruta in enumerate(texto.split("\n"), 1):
+        if "\t" in bruta:
+            raise ErroGerador(f"{origem}:{n}: tabulação não é aceita.")
+        conteudo = bruta.strip()
+        if not conteudo or conteudo.startswith("#"):
+            continue
+        linhas.append([n, len(bruta) - len(bruta.lstrip(" ")), conteudo])
+    pos = 0
+
+    def erro(n, msg):
+        return ErroGerador(f"{origem}:{n}: {msg}")
+
+    def escalar(valor, n):
+        if valor == "[]":
+            return []
+        if valor.startswith('"'):
+            if len(valor) < 2 or not valor.endswith('"'):
+                raise erro(n, "texto entre aspas sem fechar.")
+            try:
+                return json.loads(valor)
+            except json.JSONDecodeError:
+                raise erro(n, "texto entre aspas inválido.")
+        if valor[0] in "[]{}&*!|>'%@`" or ": " in valor or " #" in valor:
+            raise erro(n, f"valor fora do formato aceito: {valor!r}. Use aspas duplas.")
+        return valor
+
+    def bloco(ind):
+        return lista(ind) if linhas[pos][2].startswith("- ") else mapa(ind)
+
+    def mapa(ind):
+        nonlocal pos
+        res = {}
+        while pos < len(linhas):
+            n, i, c = linhas[pos]
+            if i < ind:
+                break
+            if i > ind:
+                raise erro(n, "indentação inesperada.")
+            if c.startswith("- "):
+                break
+            m = _CHAVE.match(c)
+            if not m:
+                raise erro(n, f"linha fora do formato 'campo: valor': {c!r}.")
+            chave, valor = m.group(1), (m.group(2) or "").strip()
+            if chave in res:
+                raise erro(n, f"campo repetido: {chave}.")
+            pos += 1
+            if valor:
+                res[chave] = escalar(valor, n)
+            elif pos < len(linhas) and linhas[pos][1] > ind:
+                res[chave] = bloco(linhas[pos][1])
+            elif pos < len(linhas) and linhas[pos][1] == ind and linhas[pos][2].startswith("- "):
+                res[chave] = lista(ind)
+            else:
+                raise erro(n, f"campo sem valor: {chave}.")
+        return res
+
+    def lista(ind):
+        nonlocal pos
+        res = []
+        while pos < len(linhas):
+            n, i, c = linhas[pos]
+            if i < ind or (i == ind and not c.startswith("- ")):
+                break
+            if i > ind:
+                raise erro(n, "indentação inesperada.")
+            item = c[2:].strip()
+            if _CHAVE.match(item):
+                linhas[pos] = [n, ind + 2, item]
+                res.append(mapa(ind + 2))
+            else:
+                res.append(escalar(item, n))
+                pos += 1
+        return res
+
+    if not linhas:
+        return {}
+    resultado = mapa(0)
+    if pos < len(linhas):
+        raise erro(linhas[pos][0], "conteúdo fora da estrutura.")
+    return resultado
+
+
+# Esquema e fichas ---------------------------------------------------------------
+
+
+def ler_esquema(raiz=RAIZ):
+    texto = (raiz / "fichas" / "ESQUEMA.md").read_text(encoding="utf-8")
+
+    def tabela(titulo):
+        m = re.search(rf"^### {titulo}.*?(?=^#)", texto + "\n#", re.S | re.M)
+        if not m:
+            raise ErroGerador(f"fichas/ESQUEMA.md: seção '### {titulo}' não encontrada.")
+        return re.findall(r"^\| `([^`]+)` \|", m.group(0), re.M)
+
+    return set(tabela("Verbos")), set(tabela("Alvos"))
+
+
+def separar_frontmatter(texto, origem):
+    if not texto.startswith("---\n"):
+        raise ErroGerador(f"{origem}: a ficha deve começar com '---'.")
+    fim = texto.find("\n---\n", 4)
+    if fim < 0:
+        raise ErroGerador(f"{origem}: cabeçalho sem a linha '---' de fechamento.")
+    return texto[4:fim], texto[fim + 5:].lstrip("\n")
+
+
+def _permissao(item, origem, verbos, alvos):
+    if not isinstance(item, dict):
+        raise ErroGerador(f"{origem}: permissão deve ser 'verbo: alvo'.")
+    via = item.get("via")
+    resto = {k: v for k, v in item.items() if k != "via"}
+    if len(resto) != 1:
+        raise ErroGerador(f"{origem}: cada permissão tem exatamente um par verbo: alvo ({item}).")
+    (verbo, alvo), = resto.items()
+    if verbo not in verbos:
+        raise ErroGerador(f"{origem}: verbo fora da lista fechada: {verbo}.")
+    if alvo not in alvos:
+        raise ErroGerador(f"{origem}: alvo fora da lista fechada: {alvo}.")
+    if via not in (None, "pr"):
+        raise ErroGerador(f"{origem}: 'via' só aceita 'pr'.")
+    return f"{verbo}:{alvo}" + (":via-pr" if via else "")
+
+
+def ler_ficha(caminho, verbos, alvos, raiz=RAIZ):
+    origem = f"fichas/{caminho.name}"
+    cabecalho, corpo = separar_frontmatter(caminho.read_text(encoding="utf-8"), origem)
+    f = ler_yaml_restrito(cabecalho, origem)
+    if list(f.keys()) != CAMPOS_FICHA:
+        raise ErroGerador(f"{origem}: campos devem ser, nesta ordem: {', '.join(CAMPOS_FICHA)}.")
+    if f["agente"] != caminho.stem:
+        raise ErroGerador(f"{origem}: 'agente' deve ser '{caminho.stem}'.")
+    if not isinstance(f["papel"], str):
+        raise ErroGerador(f"{origem}: 'papel' deve ser texto.")
+    for lado in ("recebe", "devolve"):
+        v = f[lado]
+        if not isinstance(v, dict) or not isinstance(v.get("descricao"), str) or set(v) - {"descricao", "contratos"}:
+            raise ErroGerador(f"{origem}: '{lado}' tem 'descricao' e, opcional, 'contratos'.")
+        for c in v.get("contratos", []):
+            if not isinstance(c, str) or not c.startswith("contratos/") or not (raiz / c).is_file():
+                raise ErroGerador(f"{origem}: contrato inexistente em '{lado}': {c}.")
+    if f["nivel-de-modelo"] not in NIVEIS:
+        raise ErroGerador(f"{origem}: 'nivel-de-modelo' deve ser {', '.join(NIVEIS)}.")
+    p = f["permissoes"]
+    if not isinstance(p, dict) or list(p.keys()) != ["permitido", "negado"]:
+        raise ErroGerador(f"{origem}: 'permissoes' tem 'permitido' e 'negado'.")
+    f["permitido"] = [_permissao(i, origem, verbos, alvos) for i in p["permitido"]]
+    f["negado"] = [_permissao(i, origem, verbos, alvos) for i in p["negado"]]
+    f["corpo"] = corpo
+    return f
+
+
+def ler_fichas(raiz=RAIZ):
+    verbos, alvos = ler_esquema(raiz)
+    caminhos = sorted(p for p in (raiz / "fichas").glob("*.md") if p.name != "ESQUEMA.md")
+    if not caminhos:
+        raise ErroGerador("nenhuma ficha em fichas/.")
+    return [ler_ficha(c, verbos, alvos, raiz) for c in caminhos]
+
+
+# config.md ---------------------------------------------------------------------
+
+
+def ler_config(caminho):
+    if not caminho.is_file():
+        raise ErroGerador(f"config.md não encontrado em {caminho.parent}.")
+    texto = caminho.read_text(encoding="utf-8")
+    cabecalho = texto.split("\n\n", 1)[0].rstrip("\n")
+    cfg = {}
+    for n, linha in enumerate(cabecalho.split("\n"), 1):
+        m = re.match(r"^([a-z][a-z0-9-]*):\s*(.*)$", linha)
+        if not m:
+            raise ErroGerador(f"config.md:{n}: linha fora do formato 'campo: valor': {linha!r}.")
+        campo, valor = m.group(1), m.group(2).strip()
+        if campo not in CAMPOS_CONFIG:
+            raise ErroGerador(f"config.md:{n}: campo desconhecido: {campo}.")
+        if campo in cfg:
+            raise ErroGerador(f"config.md:{n}: campo repetido: {campo}.")
+        if campo in CONFIG_LISTAS:
+            valor = [v.strip() for v in valor.split(",") if v.strip()]
+        cfg[campo] = valor
+    faltando = [c for c in CONFIG_OBRIGATORIOS if not cfg.get(c)]
+    if faltando:
+        raise ErroGerador(f"config.md: faltam campos obrigatórios: {', '.join(faltando)}.")
+    if cfg["plataforma"] != "claude-code":
+        raise ErroGerador(f"config.md: plataforma '{cfg['plataforma']}' não é a deste adaptador (claude-code).")
+    return cfg, texto
+
+
+def versao_do_agent_core(raiz=RAIZ):
+    try:
+        r = subprocess.run(["git", "-C", str(raiz), "describe", "--tags", "--exact-match", "HEAD"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+# Tradução ----------------------------------------------------------------------
+
+
+def ler_traducao(adaptador=ADAPTADOR):
+    return json.loads((adaptador / "traducao.json").read_text(encoding="utf-8"))
+
+
+def modelos_aplicados(cfg, traducao):
+    return {n: cfg.get(f"modelo-{n}") or traducao["niveis"][n] for n in NIVEIS}
+
+
+def traduzir_permissoes(ficha, traducao):
+    """Devolve (ferramentas, ferramentas negadas, negações só por regra)."""
+    ferramentas = []
+    for chave in ficha["permitido"]:
+        if chave not in traducao["permitido"]:
+            raise ErroGerador(f"fichas/{ficha['agente']}.md: permissão sem tradução no adaptador: {chave}.")
+        for f in traducao["permitido"][chave]:
+            if f not in ferramentas:
+                ferramentas.append(f)
+    negadas, so_por_regra = [], []
+    for chave in ficha["negado"]:
+        if chave not in traducao["negado"]:
+            raise ErroGerador(f"fichas/{ficha['agente']}.md: negação sem tradução no adaptador: {chave}.")
+        lista = traducao["negado"][chave]
+        if not lista:
+            so_por_regra.append(chave)
+        for f in lista:
+            if f not in negadas:
+                negadas.append(f)
+    conflito = [f for f in ferramentas if f in negadas]
+    if conflito:
+        raise ErroGerador(f"fichas/{ficha['agente']}.md: ferramentas permitidas e negadas ao mesmo tempo: {', '.join(conflito)}.")
+    return ferramentas, negadas, so_por_regra
+
+
+# Geração -----------------------------------------------------------------------
+
+
+def _rebaixar_titulos(texto, niveis):
+    return "\n".join(("#" * niveis + l) if l.startswith("#") else l for l in texto.rstrip("\n").split("\n"))
+
+
+def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz=RAIZ):
+    linhas = [
+        "---",
+        f"name: {ficha['agente']}",
+        f"description: {json.dumps(ficha['papel'], ensure_ascii=False)}",
+        f"model: {modelo}",
+        f"tools: {', '.join(ferramentas)}",
+    ]
+    if negadas:
+        linhas.append(f"disallowedTools: {', '.join(negadas)}")
+    linhas += [
+        "---",
+        f"{MARCADOR} {versao} a partir de fichas/{ficha['agente']}.md. Não editar à mão: "
+        "mude a ficha no agent-core e gere de novo. -->",
+        "",
+        ficha["corpo"].rstrip("\n"),
+        "",
+        "## Recebe",
+        "",
+        ficha["recebe"]["descricao"],
+        "",
+        "## Devolve",
+        "",
+        ficha["devolve"]["descricao"],
+    ]
+    contratos = []
+    for lado in ("recebe", "devolve"):
+        for c in ficha[lado].get("contratos", []):
+            if c not in contratos:
+                contratos.append(c)
+    if contratos:
+        linhas += ["", "## Formatos de entrada e de saída", ""]
+        for c in contratos:
+            linhas += [f"Texto de `{c}` do agent-core {versao}:", "",
+                       _rebaixar_titulos((raiz / c).read_text(encoding="utf-8"), 2), ""]
+    linhas += ["", "## Projeto (config.md)", "", _rebaixar_titulos(texto_config, 2), ""]
+    return "\n".join(linhas).rstrip("\n") + "\n"
+
+
+def regras_deny(principal):
+    return [f"Bash(git push origin {principal} *)", f"Bash(git push origin HEAD:{principal} *)"]
+
+
+def comando_gancho(principal, podem_mesclar):
+    return (f'python3 "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{NOME_GANCHO}" '
+            f"--branch-principal {principal} --podem-mesclar {','.join(podem_mesclar) or '-'}")
+
+
+def mesclar_settings(dados, comando, novas_regras, regras_antigas):
+    hooks = dados.setdefault("hooks", {})
+    pre = hooks.setdefault("PreToolUse", [])
+    restantes = []
+    for grupo in pre:
+        hs = [h for h in grupo.get("hooks", []) if NOME_GANCHO not in h.get("command", "")]
+        if hs:
+            restantes.append({**grupo, "hooks": hs})
+        elif not grupo.get("hooks"):
+            restantes.append(grupo)
+    restantes.append({
+        "matcher": "Bash|mcp__github__merge_pull_request",
+        "hooks": [{"type": "command", "command": comando}],
+    })
+    hooks["PreToolUse"] = restantes
+    perm = dados.setdefault("permissions", {})
+    deny = [r for r in perm.get("deny", []) if r not in regras_antigas]
+    for r in novas_regras:
+        if r not in deny:
+            deny.append(r)
+    perm["deny"] = deny
+    return dados
+
+
+def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=ADAPTADOR, saida=print):
+    projeto = Path(projeto).resolve()
+    cfg, texto_config = ler_config(projeto / "config.md")
+    versao = cfg["versao-agent-core"]
+    if checar_versao:
+        atual = versao_do_agent_core(raiz)
+        if atual != versao:
+            raise ErroGerador(
+                f"o config.md pede o agent-core {versao}, mas esta cópia está em "
+                f"{atual or 'um commit sem tag de versão'}. Faça checkout de {versao} ou use --sem-checar-versao.")
+    fichas = ler_fichas(raiz)
+    traducao = ler_traducao(adaptador)
+    modelos = modelos_aplicados(cfg, traducao)
+    principal = cfg["branch-principal"]
+
+    pasta_claude = projeto / ".claude"
+    pasta_agentes = pasta_claude / "agents"
+    manifesto_caminho = pasta_claude / "agent-core.json"
+    manifesto_antigo = json.loads(manifesto_caminho.read_text(encoding="utf-8")) if manifesto_caminho.is_file() else {}
+
+    saidas = {}
+    agentes = {}
+    for ficha in fichas:
+        ferramentas, negadas, so_por_regra = traduzir_permissoes(ficha, traducao)
+        modelo = modelos[ficha["nivel-de-modelo"]]
+        destino = pasta_agentes / f"{ficha['agente']}.md"
+        if destino.is_file() and MARCADOR not in destino.read_text(encoding="utf-8") and not substituir:
+            raise ErroGerador(
+                f"{destino.relative_to(projeto)} existe e não foi gerado pelo agent-core. "
+                "Revise e use --substituir para sobrescrever.")
+        saidas[destino] = arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz)
+        agentes[ficha["agente"]] = {
+            "nivel": ficha["nivel-de-modelo"],
+            "modelo": modelo,
+            "ferramentas": ferramentas,
+            "ferramentas-negadas": negadas,
+            "negacoes-so-por-regra": so_por_regra,
+        }
+
+    podem_mesclar = [f["agente"] for f in fichas if any(p.startswith("fazer-merge:") for p in f["permitido"])]
+    comando = comando_gancho(principal, podem_mesclar)
+    novas_regras = regras_deny(principal)
+    settings_caminho = pasta_claude / "settings.json"
+    settings = json.loads(settings_caminho.read_text(encoding="utf-8")) if settings_caminho.is_file() else {}
+    settings = mesclar_settings(settings, comando, novas_regras, manifesto_antigo.get("regras-deny", []))
+
+    gancho = pasta_claude / "hooks" / NOME_GANCHO
+    manifesto = {
+        "aviso": "Gerado pelo agent-core. Não editar à mão.",
+        "versao-agent-core": versao,
+        "modelos": modelos,
+        "agentes": agentes,
+        "podem-mesclar": podem_mesclar,
+        "regras-deny": novas_regras,
+        "arquivos": sorted(str(p.relative_to(projeto)) for p in [*saidas, gancho, settings_caminho]),
+    }
+
+    pasta_agentes.mkdir(parents=True, exist_ok=True)
+    gancho.parent.mkdir(parents=True, exist_ok=True)
+    for destino, conteudo in saidas.items():
+        destino.write_text(conteudo, encoding="utf-8")
+    shutil.copyfile(adaptador / "bloqueio-principal.py", gancho)
+    gancho.chmod(0o755)
+    settings_caminho.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifesto_caminho.write_text(json.dumps(manifesto, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    antigos = set(manifesto_antigo.get("arquivos", [])) - set(manifesto["arquivos"])
+    for a in sorted(antigos):
+        saida(f"Aviso: {a} era gerado e não é mais. Não foi apagado.")
+    saida(f"agent-core {versao}: {len(saidas)} agentes gerados em {projeto}.")
+    for nome, a in agentes.items():
+        saida(f"  {nome}: {a['nivel']} = {a['modelo']}")
+    return manifesto
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Gera os arquivos do Claude Code a partir das fichas do agent-core.")
+    p.add_argument("projeto", help="pasta do projeto, onde está o config.md")
+    p.add_argument("--sem-checar-versao", action="store_true",
+                   help="não exige que esta cópia do agent-core esteja na versão do config.md")
+    p.add_argument("--substituir", action="store_true",
+                   help="sobrescreve arquivos de agente que não foram gerados pelo agent-core")
+    args = p.parse_args(argv)
+    try:
+        gerar(args.projeto, checar_versao=not args.sem_checar_versao, substituir=args.substituir)
+    except ErroGerador as erro:
+        print(f"Erro: {erro}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
