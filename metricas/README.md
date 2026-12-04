@@ -9,14 +9,14 @@ python3 metricas/metricas.py --saida metricas.json
 ```
 
 - `--dono`: dono dos repositórios (padrão `airbruno`).
-- `--fim`: último dia da semana do resumo (padrão: hoje, em UTC). O período é de 7 dias.
+- `--fim`: último dia do resumo (padrão: hoje, em UTC). O período são os 7 dias até ele.
 - Token: `GH_TOKEN` ou `GITHUB_TOKEN`; sem eles, `gh auth token`. A conta precisa ler os projetos e o `knowledge-vault`.
 
 Depois de gerar, o arquivo vai para o repositório privado `airbruno/mission-control-dados`, no caminho `metricas.json`. Nunca para o agent-core, que é público.
 
 ## Quem roda
 
-O mantenedor diário, uma vez por semana, como diz o contrato. Enquanto ele não existir como tarefa agendada, roda à mão.
+O mantenedor diário, uma vez por dia: ele roda o script e publica o `metricas.json` direto no repositório de dados, com commit, sem PR.
 
 ## Projetos
 

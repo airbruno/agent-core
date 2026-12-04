@@ -10,7 +10,7 @@ Versão do esquema: `1`. Um arquivo com outro valor em `esquema` é recusado pel
 | --- | --- | --- |
 | `esquema` | número | Sempre `1` nesta versão. |
 | `geradoEm` | texto | Data e hora da leitura do GitHub pelo script, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
-| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}`: a semana do resumo. |
+| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}`: os 7 dias do resumo. |
 | `exemplo` | booleano, opcional | `true` só no arquivo de exemplo; o painel mostra o selo "Dados de exemplo". |
 | `projetos` | lista | `[{"id": "logbook", "nome": "logbook"}]`, na ordem dos botões. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
 | `escopos` | objeto | Uma chave `geral` e uma chave por `id` de projeto, cada uma com um escopo. |
