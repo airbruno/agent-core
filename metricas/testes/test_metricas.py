@@ -195,5 +195,27 @@ class TestGitHub(unittest.TestCase):
         self.assertEqual(gh.paginar("/x", parar=lambda i: i == 2), [1])
 
 
+class TestDescoberta(unittest.TestCase):
+    def test_lista_consulta_um_a_um(self):
+        pedidos = []
+
+        class Falso:
+            def get(self, caminho, params=None):
+                pedidos.append(caminho)
+                if caminho == "/repos/airbruno/a":
+                    return {"name": "a", "full_name": "airbruno/a", "owner": {"login": "airbruno"}}
+                if caminho == "/repos/airbruno/a/contents/config.md":
+                    import base64
+                    return {"encoding": "base64", "content": base64.b64encode(b"projeto: a\nversao-agent-core: v5\n").decode()}
+                return None
+
+            def paginar(self, *a, **k):
+                raise AssertionError("não deve listar a conta")
+
+        projetos = m.descobrir_projetos(Falso(), "airbruno", ["a", "sumiu"])
+        self.assertEqual([p["id"] for p in projetos], ["a"])
+        self.assertIn("/repos/airbruno/sumiu", pedidos)
+
+
 if __name__ == "__main__":
     unittest.main()
