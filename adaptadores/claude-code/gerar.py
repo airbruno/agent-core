@@ -4,9 +4,12 @@
 Lê as fichas neutras deste repositório e o config.md de um projeto e grava,
 no projeto:
 - .claude/agents/<agente>.md: um arquivo de agente por ficha;
+- .claude/commands/feature.md: o comando para iniciar a feature;
 - .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio;
-- .claude/settings.json: o gancho e as regras de bloqueio, mesclados no que já existe;
-- .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado.
+- .claude/hooks/agent-core-vault.py: o gancho que clona o vault, se declarado;
+- .claude/settings.json: os ganchos e as regras de bloqueio, mesclados no que já existe;
+- .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado;
+- .gitignore: as pastas locais do agent-core, quando faltam.
 
 Uso:
   python3 adaptadores/claude-code/gerar.py <pasta-do-projeto> [--sem-checar-versao] [--substituir]
@@ -27,6 +30,9 @@ ADAPTADOR = Path(__file__).resolve().parent
 RAIZ = ADAPTADOR.parent.parent
 MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
+NOME_GANCHO_VAULT = "agent-core-vault.py"
+PASTA_VAULT = ".vault"
+IGNORADOS = [".agent-core/", f"{PASTA_VAULT}/"]
 
 CAMPOS_FICHA = ["agente", "papel", "recebe", "devolve", "nivel-de-modelo", "permissoes"]
 NIVEIS = ["rapido", "equilibrado", "forte"]
@@ -295,7 +301,20 @@ def _rebaixar_titulos(texto, niveis):
     return "\n".join(("#" * niveis + l) if l.startswith("#") else l for l in texto.rstrip("\n").split("\n"))
 
 
-def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz=RAIZ):
+def usa_vault(ficha):
+    return any(p.split(":")[1] == "vault" for p in ficha["permitido"] + ficha["negado"])
+
+
+def texto_ambiente(cfg):
+    repo = cfg.get("repositorio-de-conhecimento")
+    if not repo:
+        return "- O projeto não declara `repositorio-de-conhecimento` no `config.md`: não há vault configurado."
+    return (f"- A cópia local do vault (`{repo}`) fica em `{PASTA_VAULT}/`, na raiz do projeto. "
+            "O gancho de início de sessão a clona quando ela não existe.\n"
+            f"- Atualizar a cópia: `git -C {PASTA_VAULT} pull --ff-only`.")
+
+
+def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz=RAIZ, ambiente=None):
     linhas = [
         "---",
         f"name: {ficha['agente']}",
@@ -330,8 +349,30 @@ def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config,
         for c in contratos:
             linhas += [f"Texto de `{c}` do agent-core {versao}:", "",
                        _rebaixar_titulos((raiz / c).read_text(encoding="utf-8"), 2), ""]
+    if ambiente:
+        linhas += ["", "## Ambiente (adaptador do Claude Code)", "", ambiente]
     linhas += ["", "## Projeto (config.md)", "", _rebaixar_titulos(texto_config, 2), ""]
     return "\n".join(linhas).rstrip("\n") + "\n"
+
+
+def arquivo_de_comando(versao, adaptador=ADAPTADOR):
+    marcador = (f"{MARCADOR} {versao} a partir de adaptadores/claude-code/comando-feature.md. "
+                "Não editar à mão. -->")
+    return (adaptador / "comando-feature.md").read_text(encoding="utf-8").replace("{marcador}", marcador)
+
+
+def garantir_ignorados(caminho):
+    """Acrescenta ao .gitignore as pastas locais do agent-core que faltarem."""
+    texto = caminho.read_text(encoding="utf-8") if caminho.is_file() else ""
+    existentes = {l.strip() for l in texto.splitlines()}
+    faltando = [p for p in IGNORADOS if p not in existentes and p.rstrip("/") not in existentes]
+    if not faltando:
+        return False
+    if texto and not texto.endswith("\n"):
+        texto += "\n"
+    texto += ("\n" if texto else "") + "# Pastas locais do agent-core.\n" + "\n".join(faltando) + "\n"
+    caminho.write_text(texto, encoding="utf-8")
+    return True
 
 
 def regras_deny(principal):
@@ -343,21 +384,37 @@ def comando_gancho(principal, podem_mesclar):
             f"--branch-principal {principal} --podem-mesclar {','.join(podem_mesclar) or '-'}")
 
 
-def mesclar_settings(dados, comando, novas_regras, regras_antigas):
-    hooks = dados.setdefault("hooks", {})
-    pre = hooks.setdefault("PreToolUse", [])
+def comando_gancho_vault(repositorio):
+    return f'python3 "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{NOME_GANCHO_VAULT}" --repositorio {repositorio}'
+
+
+def _trocar_gancho(hooks, evento, nome, grupo_novo):
+    """Tira o gancho `nome` do evento e, se houver, põe o grupo novo no fim."""
     restantes = []
-    for grupo in pre:
-        hs = [h for h in grupo.get("hooks", []) if NOME_GANCHO not in h.get("command", "")]
+    for grupo in hooks.get(evento, []):
+        hs = [h for h in grupo.get("hooks", []) if nome not in h.get("command", "")]
         if hs:
             restantes.append({**grupo, "hooks": hs})
         elif not grupo.get("hooks"):
             restantes.append(grupo)
-    restantes.append({
+    if grupo_novo:
+        restantes.append(grupo_novo)
+    if restantes:
+        hooks[evento] = restantes
+    else:
+        hooks.pop(evento, None)
+
+
+def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault=None):
+    hooks = dados.setdefault("hooks", {})
+    _trocar_gancho(hooks, "PreToolUse", NOME_GANCHO, {
         "matcher": "Bash|mcp__github__merge_pull_request",
         "hooks": [{"type": "command", "command": comando}],
     })
-    hooks["PreToolUse"] = restantes
+    _trocar_gancho(hooks, "SessionStart", NOME_GANCHO_VAULT, {
+        "matcher": "startup|resume",
+        "hooks": [{"type": "command", "command": comando_vault, "timeout": 120}],
+    } if comando_vault else None)
     perm = dados.setdefault("permissions", {})
     deny = [r for r in perm.get("deny", []) if r not in regras_antigas]
     for r in novas_regras:
@@ -387,17 +444,22 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     manifesto_caminho = pasta_claude / "agent-core.json"
     manifesto_antigo = json.loads(manifesto_caminho.read_text(encoding="utf-8")) if manifesto_caminho.is_file() else {}
 
-    saidas = {}
-    agentes = {}
-    for ficha in fichas:
-        ferramentas, negadas, so_por_regra = traduzir_permissoes(ficha, traducao)
-        modelo = modelos[ficha["nivel-de-modelo"]]
-        destino = pasta_agentes / f"{ficha['agente']}.md"
+    def conferir_destino(destino):
         if destino.is_file() and MARCADOR not in destino.read_text(encoding="utf-8") and not substituir:
             raise ErroGerador(
                 f"{destino.relative_to(projeto)} existe e não foi gerado pelo agent-core. "
                 "Revise e use --substituir para sobrescrever.")
-        saidas[destino] = arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz)
+
+    saidas = {}
+    agentes = {}
+    ambiente = texto_ambiente(cfg)
+    for ficha in fichas:
+        ferramentas, negadas, so_por_regra = traduzir_permissoes(ficha, traducao)
+        modelo = modelos[ficha["nivel-de-modelo"]]
+        destino = pasta_agentes / f"{ficha['agente']}.md"
+        conferir_destino(destino)
+        saidas[destino] = arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz,
+                                            ambiente if usa_vault(ficha) else None)
         agentes[ficha["agente"]] = {
             "nivel": ficha["nivel-de-modelo"],
             "modelo": modelo,
@@ -406,14 +468,25 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
             "negacoes-so-por-regra": so_por_regra,
         }
 
+    comando_feature = pasta_claude / "commands" / "feature.md"
+    conferir_destino(comando_feature)
+    saidas[comando_feature] = arquivo_de_comando(versao, adaptador)
+
     podem_mesclar = [f["agente"] for f in fichas if any(p.startswith("fazer-merge:") for p in f["permitido"])]
     comando = comando_gancho(principal, podem_mesclar)
     novas_regras = regras_deny(principal)
+    repo_vault = cfg.get("repositorio-de-conhecimento")
     settings_caminho = pasta_claude / "settings.json"
     settings = json.loads(settings_caminho.read_text(encoding="utf-8")) if settings_caminho.is_file() else {}
-    settings = mesclar_settings(settings, comando, novas_regras, manifesto_antigo.get("regras-deny", []))
+    settings = mesclar_settings(settings, comando, novas_regras, manifesto_antigo.get("regras-deny", []),
+                                comando_gancho_vault(repo_vault) if repo_vault else None)
 
     gancho = pasta_claude / "hooks" / NOME_GANCHO
+    gancho_vault = pasta_claude / "hooks" / NOME_GANCHO_VAULT
+    gitignore = projeto / ".gitignore"
+    copias = {gancho: adaptador / "bloqueio-principal.py"}
+    if repo_vault:
+        copias[gancho_vault] = adaptador / "vault.py"
     manifesto = {
         "aviso": "Gerado pelo agent-core. Não editar à mão.",
         "versao-agent-core": versao,
@@ -421,15 +494,18 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
         "agentes": agentes,
         "podem-mesclar": podem_mesclar,
         "regras-deny": novas_regras,
-        "arquivos": sorted(str(p.relative_to(projeto)) for p in [*saidas, gancho, settings_caminho]),
+        "arquivos": sorted(str(p.relative_to(projeto)) for p in [*saidas, *copias, settings_caminho]),
     }
 
-    pasta_agentes.mkdir(parents=True, exist_ok=True)
-    gancho.parent.mkdir(parents=True, exist_ok=True)
     for destino, conteudo in saidas.items():
+        destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(conteudo, encoding="utf-8")
-    shutil.copyfile(adaptador / "bloqueio-principal.py", gancho)
-    gancho.chmod(0o755)
+    for destino, origem in copias.items():
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origem, destino)
+        destino.chmod(0o755)
+    if garantir_ignorados(gitignore):
+        saida(f"Acrescentadas ao .gitignore: {', '.join(IGNORADOS)}")
     settings_caminho.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     manifesto_caminho.write_text(json.dumps(manifesto, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

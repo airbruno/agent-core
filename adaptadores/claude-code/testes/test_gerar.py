@@ -153,6 +153,55 @@ class TestGeracao(unittest.TestCase):
         self.rodar(substituir=True)
         self.assertIn(gerar.MARCADOR, (pasta / "revisor.md").read_text())
 
+    def test_comando_feature_vault_e_gitignore(self):
+        m = self.rodar()
+        cmd = (self.proj / ".claude" / "commands" / "feature.md").read_text()
+        self.assertTrue(cmd.startswith("---\ndescription:"))
+        self.assertIn("$ARGUMENTS", cmd)
+        self.assertIn(gerar.MARCADOR, cmd)
+        self.assertNotIn("{marcador}", cmd)
+        s = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        inicio = s["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        self.assertIn("--repositorio airbruno/knowledge-vault", inicio)
+        self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO_VAULT).is_file())
+        consulta = (self.proj / ".claude" / "agents" / "bibliotecario-de-consulta.md").read_text()
+        self.assertIn("`.vault/`", consulta)
+        self.assertNotIn("`.vault/`", (self.proj / ".claude" / "agents" / "revisor.md").read_text())
+        ignore = (self.proj / ".gitignore").read_text().splitlines()
+        self.assertIn(".vault/", ignore)
+        self.assertIn(".agent-core/", ignore)
+        self.assertIn(".claude/commands/feature.md", m["arquivos"])
+        self.rodar()
+        self.assertEqual((self.proj / ".gitignore").read_text().count(".vault/"), 1)
+
+    def test_sem_vault_tira_o_gancho(self):
+        self.rodar()
+        cfg = (self.proj / "config.md").read_text().replace("repositorio-de-conhecimento: airbruno/knowledge-vault\n", "")
+        (self.proj / "config.md").write_text(cfg)
+        self.rodar()
+        s = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        self.assertNotIn("SessionStart", s["hooks"])
+        consulta = (self.proj / ".claude" / "agents" / "bibliotecario-de-consulta.md").read_text()
+        self.assertIn("não há vault configurado", consulta)
+
+    def test_preserva_outro_gancho_de_inicio(self):
+        pasta = self.proj / ".claude"
+        pasta.mkdir()
+        (pasta / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [
+            {"matcher": "startup|resume", "hooks": [{"type": "command", "command": "python3 agent-core-inicio.py"}]}]}}))
+        self.rodar()
+        self.rodar()
+        inicio = json.loads((pasta / "settings.json").read_text())["hooks"]["SessionStart"]
+        self.assertEqual(len(inicio), 2)
+        self.assertIn("agent-core-inicio.py", inicio[0]["hooks"][0]["command"])
+
+    def test_nao_sobrescreve_comando_escrito_a_mao(self):
+        pasta = self.proj / ".claude" / "commands"
+        pasta.mkdir(parents=True)
+        (pasta / "feature.md").write_text("feito à mão")
+        with self.assertRaises(gerar.ErroGerador):
+            self.rodar()
+
     def test_checa_versao(self):
         with self.assertRaises(gerar.ErroGerador):
             gerar.gerar(self.proj, checar_versao=True, saida=lambda *_: None,
