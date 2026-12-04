@@ -123,6 +123,8 @@ Cada agente é definido por uma ficha com cinco campos:
    - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
    - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
+   - Em cada PR de tarefa, além do revisor, acionar o jurídico quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o de segurança quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar.
+   - Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados. MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador e conta no mesmo limite de três rodadas do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR.
    - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
 
 Como o orquestrador conduz a feature, na versão 1:
@@ -169,6 +171,31 @@ Como o orquestrador conduz a feature, na versão 1:
    - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
    - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
    - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os vereditos anteriores no PR antes de começar. A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a issue como `agente:bloqueada` e chamar o dono do projeto.
+
+### Jurídico
+
+1. **Papel e objetivo:** revisa um PR de tarefa quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, quando o orquestrador o aciona pelo critério jurídico. Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue; lê a web para conferir a norma na fonte oficial; comenta no PR. Não escreve código, não troca etiqueta e não faz merge.
+4. **Nível de modelo:** equilibrado.
+5. **Regras de comportamento:**
+   - O parecer é uma triagem de risco, não um parecer de advogado. O que for grave vai ao dono do projeto.
+   - Conferir LGPD, CDC, as regras da App Store e as normas do setor declaradas no `config.md`.
+   - Para cada ponto: o trecho, a norma, o risco e a correção sugerida. Sem certeza da norma, conferir na fonte oficial ou escrever "confirmar com advogado".
+   - O veredito começa com a linha "Jurídico — Rodada N de 3", com a mesma rodada do revisor no PR.
+   - DONO DECIDE quando o risco é relevante e depende de decisão de negócio ou de advogado.
+
+### Segurança
+
+1. **Papel e objetivo:** revisa a segurança de um PR de tarefa que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, quando o orquestrador o aciona pelo critério de segurança. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue; executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
+4. **Nível de modelo:** forte.
+5. **Regras de comportamento:**
+   - Pensar como quem quer abusar da mudança.
+   - Conferir regras de acesso, backend, pagamentos, segredos, logs e erros, dependência nova, dado externo tratado como dado e o que não tem volta.
+   - Para cada ponto: o trecho, o cenário de abuso e a correção sugerida; sugestões que não bloqueiam ficam à parte.
+   - O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
 
 ### Bibliotecário de consulta
 
@@ -324,7 +351,7 @@ Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs
 
 Para o script conseguir ler, os agentes escrevem marcadores fixos:
 
-- Veredito do revisor: "Rodada N de 3".
+- Veredito do revisor, do jurídico e do de segurança: "Rodada N de 3".
 - Tarefa de correção: "Tentativa N de 2".
 - Comentário de bloqueio: uma linha "Motivo:" com um valor da lista fechada.
 - Agente acionado: uma linha "Execução: <agente>" na issue mãe.

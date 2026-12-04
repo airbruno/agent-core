@@ -9,7 +9,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 | Pasta | Conteúdo |
 | --- | --- |
 | `docs/` | O `CONTRATO.md` e o `PLANO.md`. |
-| `fichas/` | As sete fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
+| `fichas/` | As nove fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução e o gancho de bloqueio. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
@@ -21,15 +21,15 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 - [Revisor de plano](fichas/revisor-de-plano.md)
 - [Implementador](fichas/implementador.md)
 - [Revisor](fichas/revisor.md)
+- [Jurídico](fichas/juridico.md)
+- [Segurança](fichas/seguranca.md)
 - [Bibliotecário de consulta](fichas/bibliotecario-de-consulta.md)
 - [Bibliotecário de registro](fichas/bibliotecario-de-registro.md)
 - [Mantenedor diário](fichas/mantenedor-diario.md)
 
 ## Estado
 
-Feito: passo 1 do plano (estrutura, fichas e contratos, marcado como `v1`) e passo 2 (script gerador do adaptador do Claude Code). Próximo: passo 3, o template-repository.
-
-Mission Control: o painel (passo 6a do plano) lê dados de exemplo. Falta o script de métricas (passo 6b), que gera o `metricas.json` real.
+Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de teste e Logbook) e o painel do passo 6a. Próximo: o script de métricas (6b).
 
 ## Mission Control
 

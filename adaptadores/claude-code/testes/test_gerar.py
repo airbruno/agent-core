@@ -40,7 +40,7 @@ class TestLeitorYaml(unittest.TestCase):
 class TestFichas(unittest.TestCase):
     def test_sete_fichas_validas_e_traduzidas(self):
         fichas = gerar.ler_fichas()
-        self.assertEqual(len(fichas), 7)
+        self.assertEqual(len(fichas), 9)
         traducao = gerar.ler_traducao()
         for f in fichas:
             ferramentas, negadas, _ = gerar.traduzir_permissoes(f, traducao)
@@ -106,7 +106,7 @@ class TestGeracao(unittest.TestCase):
     def test_gera_tudo(self):
         m = self.rodar()
         agentes = sorted(p.name for p in (self.proj / ".claude" / "agents").glob("*.md"))
-        self.assertEqual(len(agentes), 7)
+        self.assertEqual(len(agentes), 9)
         impl = (self.proj / ".claude" / "agents" / "implementador.md").read_text()
         self.assertTrue(impl.startswith("---\nname: implementador\n"))
         self.assertIn("model: sonnet\n", impl)

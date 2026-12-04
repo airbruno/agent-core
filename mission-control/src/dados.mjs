@@ -61,6 +61,8 @@ export const AGENTES = tabela({
   'revisor-de-plano': 'Revisor de plano',
   'implementador': 'Implementador',
   'revisor': 'Revisor',
+  'juridico': 'Jurídico',
+  'seguranca': 'Segurança',
   'bibliotecario-de-consulta': 'Bibliotecário de consulta',
   'bibliotecario-de-registro': 'Bibliotecário de registro',
   'mantenedor-diario': 'Mantenedor diário',

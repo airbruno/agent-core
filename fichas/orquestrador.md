@@ -39,6 +39,8 @@ Lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; c
 - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
 - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
 - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
+- Em cada PR de tarefa, além do revisor, acionar o `juridico` quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o `seguranca` quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar.
+- Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados. MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador e conta no mesmo limite de três rodadas do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR.
 - Falar com o dono do projeto sempre no formato de devolução (`contratos/devolucao.md`).
 
 ## Como o orquestrador conduz a feature, na versão 1

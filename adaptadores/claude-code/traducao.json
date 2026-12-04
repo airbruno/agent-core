@@ -12,6 +12,7 @@
     "ler:sub-issue-da-tarefa": ["mcp__github__issue_read", "Bash"],
     "ler:pr-da-tarefa": ["mcp__github__pull_request_read", "Bash"],
     "ler:vault": ["Read", "Grep", "Glob"],
+    "ler:web": ["WebSearch", "WebFetch"],
     "ler:todos-os-repositorios": ["Read", "Grep", "Glob", "mcp__github__get_file_contents", "mcp__github__search_code", "mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__search_issues", "mcp__github__pull_request_read", "Bash"],
     "escrever:branch-da-tarefa": ["Edit", "Write", "Bash"],
     "escrever:branch-da-feature": ["mcp__github__create_branch", "Bash"],
