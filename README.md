@@ -11,7 +11,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 | `docs/` | O `CONTRATO.md` e o `PLANO.md`. |
 | `fichas/` | As sete fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
-| `adaptadores/claude-code/` | O adaptador do Claude Code (passo 2 do plano). |
+| `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução e o gancho de bloqueio. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
 
 ## Fichas
@@ -26,7 +26,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 ## Estado
 
-Versão 1 em preparação. Feito: passo 1 do plano (estrutura, fichas e contratos). Próximo: passo 2, o script gerador do adaptador.
+Feito: passo 1 do plano (estrutura, fichas e contratos, marcado como `v1`) e passo 2 (script gerador do adaptador do Claude Code). Próximo: passo 3, o template-repository.
 
 ## Regras
 

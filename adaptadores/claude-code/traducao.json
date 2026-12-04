@@ -1,0 +1,47 @@
+{
+  "descricao": "Tabela do adaptador do Claude Code: níveis de modelo e tradução das permissões das fichas (verbo:alvo, com o sufixo :via-pr quando a ficha usa 'via: pr') em ferramentas. Cada ação no GitHub tem a ferramenta do servidor MCP do GitHub e o Bash (gh) como reserva. Uma negação com lista vazia não tem ferramenta própria: vale só pela regra escrita na ficha.",
+  "niveis": {
+    "rapido": "haiku",
+    "equilibrado": "sonnet",
+    "forte": "opus"
+  },
+  "permitido": {
+    "ler:repositorio": ["Read", "Grep", "Glob"],
+    "ler:codigo": ["Read", "Grep", "Glob"],
+    "ler:issues": ["mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__search_issues", "Bash"],
+    "ler:sub-issue-da-tarefa": ["mcp__github__issue_read", "Bash"],
+    "ler:pr-da-tarefa": ["mcp__github__pull_request_read", "Bash"],
+    "ler:vault": ["Read", "Grep", "Glob"],
+    "ler:todos-os-repositorios": ["Read", "Grep", "Glob", "mcp__github__get_file_contents", "mcp__github__search_code", "mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__search_issues", "mcp__github__pull_request_read", "Bash"],
+    "escrever:branch-da-tarefa": ["Edit", "Write", "Bash"],
+    "escrever:branch-da-feature": ["mcp__github__create_branch", "Bash"],
+    "escrever:issues": ["mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__issue_write", "mcp__github__sub_issue_write", "Bash"],
+    "escrever:issue-mae": ["mcp__github__issue_read", "mcp__github__issue_write", "Bash"],
+    "escrever:pr-da-tarefa": ["mcp__github__pull_request_read", "mcp__github__create_pull_request", "mcp__github__update_pull_request", "Bash"],
+    "escrever:pr-final": ["mcp__github__pull_request_read", "mcp__github__create_pull_request", "mcp__github__update_pull_request", "Bash"],
+    "escrever:vault:via-pr": ["Edit", "Write", "Bash", "mcp__github__create_branch", "mcp__github__create_pull_request"],
+    "escrever:pasta-de-skills": ["Edit", "Write"],
+    "escrever:todos-os-repositorios:via-pr": ["Edit", "Write", "Bash", "mcp__github__create_branch", "mcp__github__create_pull_request"],
+    "executar:comandos-de-verificacao": ["Bash"],
+    "executar:atualizacao-do-vault": ["Bash"],
+    "executar:script-de-metricas": ["Bash"],
+    "comentar:issue-mae": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
+    "comentar:sub-issue-da-tarefa": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
+    "comentar:pr-da-tarefa": ["mcp__github__pull_request_read", "mcp__github__add_issue_comment", "Bash"],
+    "etiquetar:issues": ["mcp__github__issue_read", "mcp__github__issue_write", "Bash"],
+    "etiquetar:sub-issue-da-tarefa": ["mcp__github__issue_read", "mcp__github__issue_write", "Bash"],
+    "fazer-merge:branch-da-feature": ["mcp__github__pull_request_read", "mcp__github__merge_pull_request", "Bash"],
+    "acionar:agentes": ["Agent"]
+  },
+  "negado": {
+    "escrever:codigo": ["Edit", "Write", "NotebookEdit"],
+    "escrever:vault": ["Edit", "Write", "NotebookEdit"],
+    "escrever:issues": ["mcp__github__issue_write", "mcp__github__sub_issue_write"],
+    "fazer-merge:qualquer": ["mcp__github__merge_pull_request"],
+    "fazer-merge:branch-principal": [],
+    "escrever:outras-issues": [],
+    "etiquetar:outras-issues": [],
+    "comentar:outras-issues": [],
+    "escrever:indice-do-vault": []
+  }
+}

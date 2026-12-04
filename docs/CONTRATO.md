@@ -240,6 +240,22 @@ Cada projeto tem um único arquivo de configuração, o `config.md`. É o único
 - **Cabeçalho estruturado:** campos que os scripts conseguem ler, no formato "campo: valor", um por linha: projeto, plataforma, versão do agent-core, modelos por nível, repositório de conhecimento, repositório de skills, CI externo, comandos de verificação (separados em formatar, lint e testar), branch principal, arquivos de risco e pastas sem build.
 - **Corpo em texto livre:** outras particularidades do projeto que os agentes precisam conhecer, como convenções e exceções.
 
+O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é o corpo. Os nomes dos campos formam uma lista fechada:
+
+| Campo | Obrigatório | Valor |
+| --- | --- | --- |
+| `projeto` | sim | Nome do projeto. |
+| `plataforma` | sim | Plataforma de agentes, por exemplo `claude-code`. |
+| `versao-agent-core` | sim | Versão marcada do agent-core, por exemplo `v1`. |
+| `modelo-rapido`, `modelo-equilibrado`, `modelo-forte` | não | Sobrescreve o modelo do nível; sem o campo, vale a tabela do adaptador. |
+| `repositorio-de-conhecimento` | não | Repositório do vault. |
+| `repositorio-de-skills` | não | Repositório de skills compartilhadas. |
+| `ci-externo` | não | CI da prova da feature. |
+| `comando-formatar`, `comando-lint`, `comando-testar` | não | Comandos de verificação que rodam na sessão. |
+| `branch-principal` | sim | Nome da branch principal. |
+| `arquivos-de-risco` | não | Lista separada por vírgula. |
+| `pastas-sem-build` | não | Lista separada por vírgula. |
+
 Exemplo ilustrativo de cabeçalho:
 
 ```text
@@ -249,6 +265,7 @@ versao-agent-core: v1
 repositorio-de-conhecimento: airbruno/knowledge-vault
 repositorio-de-skills: airbruno/claude-skills
 ci-externo: xcode-cloud
+branch-principal: main
 ```
 
 ## Setup de um projeto
@@ -273,7 +290,7 @@ Primeiro adaptador, com o implementador como piloto.
 
 - **Geração por script:** o arquivo de agente do Claude Code é gerado por um script a partir da ficha neutra, nunca escrito à mão, para as duas versões não divergirem.
 - **Níveis de modelo:** rápido = Haiku, equilibrado = Sonnet, forte = Opus. A tabela fica no adaptador; cada projeto pode sobrescrever no `config.md`.
-- **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela.
+- **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Cada ação no GitHub usa a ferramenta do servidor MCP do GitHub e, como reserva, o `gh` pelo Bash. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela: um gancho que vale para todos os agentes e também bloqueia o merge de quem não tem `fazer-merge` na ficha.
 - **Disparo:** subagentes dentro da sessão e um comando para iniciar a feature.
 - **Skills:** a plataforma descobre as skills sozinha. O adaptador define o caminho da pasta de skills e a gravação da skill direto na sessão, para valer na hora.
 - **Agendamento:** o mantenedor diário roda como tarefa agendada do Claude na nuvem.
