@@ -291,7 +291,8 @@ Primeiro adaptador, com o implementador como piloto.
 - **Geração por script:** o arquivo de agente do Claude Code é gerado por um script a partir da ficha neutra, nunca escrito à mão, para as duas versões não divergirem.
 - **Níveis de modelo:** rápido = Haiku, equilibrado = Sonnet, forte = Opus. A tabela fica no adaptador; cada projeto pode sobrescrever no `config.md`.
 - **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Cada ação no GitHub usa a ferramenta do servidor MCP do GitHub e, como reserva, o `gh` pelo Bash. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela: um gancho que vale para todos os agentes e também bloqueia o merge de quem não tem `fazer-merge` na ficha.
-- **Disparo:** subagentes dentro da sessão e um comando para iniciar a feature.
+- **Disparo:** subagentes dentro da sessão e um comando para iniciar a feature, `/feature <pedido>`, gerado pelo script. Com ele, a sessão principal passa a ser o orquestrador e aciona os outros agentes como subagentes. A sessão principal não fica presa à lista de ferramentas da ficha; o que segura o merge na branch principal é a regra de bloqueio.
+- **Vault:** no início da sessão, um gancho gerado clona o `repositorio-de-conhecimento` do `config.md` em `.vault/`, na raiz do projeto, quando a cópia não existe. A pasta fica fora do Git do projeto. Os bibliotecários usam essa cópia.
 - **Skills:** a plataforma descobre as skills sozinha. O adaptador define o caminho da pasta de skills e a gravação da skill direto na sessão, para valer na hora.
 - **Agendamento:** o mantenedor diário roda como tarefa agendada do Claude na nuvem.
 - **Formatação:** um gancho formata o arquivo depois de cada edição, usando o comando de formatar do `config.md`.
