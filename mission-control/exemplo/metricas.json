@@ -1,0 +1,916 @@
+{
+  "esquema": 1,
+  "geradoEm": "2026-12-04T09:00:00Z",
+  "periodo": {
+    "inicio": "2026-11-27",
+    "fim": "2026-12-03"
+  },
+  "exemplo": true,
+  "projetos": [
+    {
+      "id": "logbook",
+      "nome": "logbook"
+    },
+    {
+      "id": "pronto-pra-linha",
+      "nome": "pronto-pra-linha"
+    },
+    {
+      "id": "yield-maker",
+      "nome": "yield-maker"
+    }
+  ],
+  "escopos": {
+    "geral": {
+      "quebrou": [
+        {
+          "tipo": "prova-falhou",
+          "projeto": "yield-maker",
+          "titulo": "Prova da feature falhou no PR final #18",
+          "detalhe": "Tarefa de correção aberta",
+          "tentativa": 1,
+          "link": "https://github.com/airbruno/yield-maker/pull/18"
+        },
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "pronto-pra-linha",
+          "titulo": "Tarefa #23 bloqueada",
+          "detalhe": "Bloqueada há 7 h",
+          "motivo": 3,
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+        },
+        {
+          "tipo": "feature-parada",
+          "projeto": "logbook",
+          "titulo": "Feature #52 parada",
+          "detalhe": "Issue mãe sem atualização há 13 h",
+          "link": "https://github.com/airbruno/logbook/issues/52"
+        }
+      ],
+      "metricas": {
+        "vazao": [
+          {
+            "id": "prs-tarefa-por-dia",
+            "valor": 2.7,
+            "nota": "média dos 7 dias"
+          },
+          {
+            "id": "features-por-semana",
+            "valor": 2,
+            "nota": "nesta semana"
+          },
+          {
+            "id": "ciclo-tarefa",
+            "valor": 3.6,
+            "nota": "de pronta ao merge na feature"
+          },
+          {
+            "id": "ciclo-feature",
+            "valor": 41.25,
+            "nota": "do pedido à branch principal"
+          }
+        ],
+        "qualidade": [
+          {
+            "id": "rodadas-por-pr",
+            "valor": 1.6
+          },
+          {
+            "id": "aprovados-de-primeira",
+            "valor": 0.55
+          },
+          {
+            "id": "tarefas-bloqueadas",
+            "valor": 0.06,
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 1
+              }
+            ]
+          },
+          {
+            "id": "falhas-prova-feature",
+            "valor": 1
+          },
+          {
+            "id": "tentativas-correcao",
+            "valor": 1
+          },
+          {
+            "id": "nao-verificados-por-pr",
+            "valor": 1.1
+          }
+        ],
+        "planejamento": [
+          {
+            "id": "conflitos-por-feature",
+            "valor": 0.5
+          },
+          {
+            "id": "correcoes-depois-do-plano",
+            "valor": 1
+          },
+          {
+            "id": "ajustes-revisor-de-plano",
+            "valor": 3
+          }
+        ],
+        "atencao": [
+          {
+            "id": "espera-pelo-dono",
+            "valor": 5.4,
+            "nota": "média por chamada"
+          },
+          {
+            "id": "chamadas-por-feature",
+            "valor": 2
+          }
+        ],
+        "saude": [
+          {
+            "id": "features-paradas",
+            "valor": 1
+          },
+          {
+            "id": "ci-externo-por-feature",
+            "valor": 1.5
+          },
+          {
+            "id": "execucoes-por-feature",
+            "valor": 10.5
+          },
+          {
+            "id": "execucoes-por-projeto",
+            "valor": 51,
+            "nota": "nesta semana",
+            "detalhe": [
+              {
+                "rotulo": "logbook",
+                "valor": 26
+              },
+              {
+                "rotulo": "pronto-pra-linha",
+                "valor": 14
+              },
+              {
+                "rotulo": "yield-maker",
+                "valor": 11
+              }
+            ]
+          }
+        ],
+        "conhecimento": [
+          {
+            "id": "notas-criadas",
+            "valor": 6
+          },
+          {
+            "id": "skills-criadas",
+            "valor": 1
+          },
+          {
+            "id": "skills-promovidas",
+            "valor": 1
+          }
+        ]
+      },
+      "features": [
+        {
+          "projeto": "logbook",
+          "nome": "Exemplo: relatório mensal de horas",
+          "issue": 57,
+          "link": "https://github.com/airbruno/logbook/issues/57",
+          "feitas": 2,
+          "total": 4,
+          "estado": "em-andamento"
+        },
+        {
+          "projeto": "logbook",
+          "nome": "Exemplo: busca por matrícula",
+          "issue": 52,
+          "link": "https://github.com/airbruno/logbook/issues/52",
+          "feitas": 1,
+          "total": 3,
+          "estado": "em-andamento"
+        },
+        {
+          "projeto": "pronto-pra-linha",
+          "nome": "Exemplo: importar escala do mês",
+          "issue": 20,
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/20",
+          "feitas": 1,
+          "total": 5,
+          "estado": "bloqueada",
+          "detalhe": "Requisito ambíguo"
+        },
+        {
+          "projeto": "yield-maker",
+          "nome": "Exemplo: resumo de rendimento",
+          "issue": 15,
+          "link": "https://github.com/airbruno/yield-maker/issues/15",
+          "feitas": 3,
+          "total": 3,
+          "estado": "prova-falhou",
+          "detalhe": "Tentativa 1 de 2"
+        },
+        {
+          "projeto": "yield-maker",
+          "nome": "Exemplo: alerta de vencimento",
+          "issue": 19,
+          "link": "https://github.com/airbruno/yield-maker/issues/19",
+          "feitas": 0,
+          "total": 3,
+          "estado": "aguardando-plano"
+        }
+      ],
+      "suaVez": [
+        {
+          "projeto": "yield-maker",
+          "acao": "aprovar-plano",
+          "titulo": "Aprovar o plano da issue #19",
+          "detalhe": "Revisor de plano: plano aprovado",
+          "link": "https://github.com/airbruno/yield-maker/issues/19"
+        },
+        {
+          "projeto": "pronto-pra-linha",
+          "acao": "destravar-tarefa",
+          "titulo": "Destravar a tarefa #23",
+          "detalhe": "Motivo: requisito ambíguo",
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+        }
+      ],
+      "agentes": [
+        {
+          "projeto": "logbook",
+          "agente": "orquestrador",
+          "alvo": "feature #57",
+          "estado": "ativo"
+        },
+        {
+          "projeto": "logbook",
+          "agente": "implementador",
+          "alvo": "tarefa #59",
+          "estado": "ativo"
+        },
+        {
+          "projeto": "logbook",
+          "agente": "orquestrador",
+          "alvo": "feature #52",
+          "estado": "parado"
+        },
+        {
+          "projeto": "pronto-pra-linha",
+          "agente": "orquestrador",
+          "alvo": "tarefa #23 bloqueada",
+          "estado": "esperando-voce"
+        },
+        {
+          "projeto": "yield-maker",
+          "agente": "orquestrador",
+          "alvo": "PR final #18",
+          "estado": "esperando-ci"
+        },
+        {
+          "projeto": "todos",
+          "agente": "mantenedor-diario",
+          "alvo": "execução diária",
+          "estado": "ativo"
+        }
+      ],
+      "prs": [
+        {
+          "projeto": "logbook",
+          "numero": 60,
+          "titulo": "Exemplo: totais por mês",
+          "link": "https://github.com/airbruno/logbook/pull/60",
+          "tipo": "tarefa",
+          "estado": "em-revisao",
+          "rodada": 1,
+          "prova": "Lint e testes ok; compilação não verificada"
+        },
+        {
+          "projeto": "pronto-pra-linha",
+          "numero": 24,
+          "titulo": "Exemplo: leitor do arquivo de escala",
+          "link": "https://github.com/airbruno/pronto-pra-linha/pull/24",
+          "tipo": "tarefa",
+          "estado": "aprovado",
+          "rodada": 2,
+          "prova": "Lint e testes ok"
+        },
+        {
+          "projeto": "yield-maker",
+          "numero": 18,
+          "titulo": "Exemplo: resumo de rendimento",
+          "link": "https://github.com/airbruno/yield-maker/pull/18",
+          "tipo": "final",
+          "estado": "prova-falhou",
+          "prova": "Prova da feature falhou; tentativa 1 de 2"
+        }
+      ],
+      "issues": [
+        {
+          "projeto": "logbook",
+          "pronto": 1,
+          "emAndamento": 2,
+          "revisao": 1,
+          "aguardandoMerge": 0,
+          "bloqueada": 0
+        },
+        {
+          "projeto": "pronto-pra-linha",
+          "pronto": 3,
+          "emAndamento": 0,
+          "revisao": 0,
+          "aguardandoMerge": 1,
+          "bloqueada": 1
+        },
+        {
+          "projeto": "yield-maker",
+          "pronto": 2,
+          "emAndamento": 1,
+          "revisao": 0,
+          "aguardandoMerge": 0,
+          "bloqueada": 0
+        }
+      ]
+    },
+    "logbook": {
+      "quebrou": [
+        {
+          "tipo": "feature-parada",
+          "projeto": "logbook",
+          "titulo": "Feature #52 parada",
+          "detalhe": "Issue mãe sem atualização há 13 h",
+          "link": "https://github.com/airbruno/logbook/issues/52"
+        }
+      ],
+      "metricas": {
+        "vazao": [
+          {
+            "id": "prs-tarefa-por-dia",
+            "valor": 1.6,
+            "nota": "média dos 7 dias"
+          },
+          {
+            "id": "features-por-semana",
+            "valor": 1,
+            "nota": "nesta semana"
+          },
+          {
+            "id": "ciclo-tarefa",
+            "valor": 2.75,
+            "nota": "de pronta ao merge na feature"
+          },
+          {
+            "id": "ciclo-feature",
+            "valor": 30.5,
+            "nota": "do pedido à branch principal"
+          }
+        ],
+        "qualidade": [
+          {
+            "id": "rodadas-por-pr",
+            "valor": 1.4
+          },
+          {
+            "id": "aprovados-de-primeira",
+            "valor": 0.67
+          },
+          {
+            "id": "tarefas-bloqueadas",
+            "valor": 0.0,
+            "detalhe": []
+          },
+          {
+            "id": "falhas-prova-feature",
+            "valor": 0
+          },
+          {
+            "id": "tentativas-correcao",
+            "valor": 0
+          },
+          {
+            "id": "nao-verificados-por-pr",
+            "valor": 1.0
+          }
+        ],
+        "planejamento": [
+          {
+            "id": "conflitos-por-feature",
+            "valor": 0.5
+          },
+          {
+            "id": "correcoes-depois-do-plano",
+            "valor": 0
+          },
+          {
+            "id": "ajustes-revisor-de-plano",
+            "valor": 1
+          }
+        ],
+        "atencao": [
+          {
+            "id": "espera-pelo-dono",
+            "valor": 3.5,
+            "nota": "média por chamada"
+          },
+          {
+            "id": "chamadas-por-feature",
+            "valor": 2
+          }
+        ],
+        "saude": [
+          {
+            "id": "features-paradas",
+            "valor": 1
+          },
+          {
+            "id": "ci-externo-por-feature",
+            "valor": 1.0
+          },
+          {
+            "id": "execucoes-por-feature",
+            "valor": 12
+          },
+          {
+            "id": "execucoes-por-projeto",
+            "valor": 26,
+            "nota": "nesta semana",
+            "detalhe": [
+              {
+                "rotulo": "logbook",
+                "valor": 26
+              }
+            ]
+          }
+        ],
+        "conhecimento": [
+          {
+            "id": "notas-criadas",
+            "valor": 3
+          },
+          {
+            "id": "skills-criadas",
+            "valor": 1
+          },
+          {
+            "id": "skills-promovidas",
+            "valor": 0
+          }
+        ]
+      },
+      "features": [
+        {
+          "projeto": "logbook",
+          "nome": "Exemplo: relatório mensal de horas",
+          "issue": 57,
+          "link": "https://github.com/airbruno/logbook/issues/57",
+          "feitas": 2,
+          "total": 4,
+          "estado": "em-andamento"
+        },
+        {
+          "projeto": "logbook",
+          "nome": "Exemplo: busca por matrícula",
+          "issue": 52,
+          "link": "https://github.com/airbruno/logbook/issues/52",
+          "feitas": 1,
+          "total": 3,
+          "estado": "em-andamento"
+        }
+      ],
+      "suaVez": [],
+      "agentes": [
+        {
+          "projeto": "logbook",
+          "agente": "orquestrador",
+          "alvo": "feature #57",
+          "estado": "ativo"
+        },
+        {
+          "projeto": "logbook",
+          "agente": "implementador",
+          "alvo": "tarefa #59",
+          "estado": "ativo"
+        },
+        {
+          "projeto": "logbook",
+          "agente": "orquestrador",
+          "alvo": "feature #52",
+          "estado": "parado"
+        },
+        {
+          "projeto": "todos",
+          "agente": "mantenedor-diario",
+          "alvo": "execução diária",
+          "estado": "ativo"
+        }
+      ],
+      "prs": [
+        {
+          "projeto": "logbook",
+          "numero": 60,
+          "titulo": "Exemplo: totais por mês",
+          "link": "https://github.com/airbruno/logbook/pull/60",
+          "tipo": "tarefa",
+          "estado": "em-revisao",
+          "rodada": 1,
+          "prova": "Lint e testes ok; compilação não verificada"
+        }
+      ],
+      "issues": [
+        {
+          "projeto": "logbook",
+          "pronto": 1,
+          "emAndamento": 2,
+          "revisao": 1,
+          "aguardandoMerge": 0,
+          "bloqueada": 0
+        }
+      ]
+    },
+    "pronto-pra-linha": {
+      "quebrou": [
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "pronto-pra-linha",
+          "titulo": "Tarefa #23 bloqueada",
+          "detalhe": "Bloqueada há 7 h",
+          "motivo": 3,
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+        }
+      ],
+      "metricas": {
+        "vazao": [
+          {
+            "id": "prs-tarefa-por-dia",
+            "valor": 0.7,
+            "nota": "média dos 7 dias"
+          },
+          {
+            "id": "features-por-semana",
+            "valor": 0,
+            "nota": "nesta semana"
+          },
+          {
+            "id": "ciclo-tarefa",
+            "valor": 5.2,
+            "nota": "de pronta ao merge na feature"
+          },
+          {
+            "id": "ciclo-feature",
+            "valor": null,
+            "nota": "do pedido à branch principal"
+          }
+        ],
+        "qualidade": [
+          {
+            "id": "rodadas-por-pr",
+            "valor": 2.0
+          },
+          {
+            "id": "aprovados-de-primeira",
+            "valor": 0.4
+          },
+          {
+            "id": "tarefas-bloqueadas",
+            "valor": 0.2,
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 1
+              }
+            ]
+          },
+          {
+            "id": "falhas-prova-feature",
+            "valor": 0
+          },
+          {
+            "id": "tentativas-correcao",
+            "valor": 0
+          },
+          {
+            "id": "nao-verificados-por-pr",
+            "valor": 0.5
+          }
+        ],
+        "planejamento": [
+          {
+            "id": "conflitos-por-feature",
+            "valor": 1.0
+          },
+          {
+            "id": "correcoes-depois-do-plano",
+            "valor": 0
+          },
+          {
+            "id": "ajustes-revisor-de-plano",
+            "valor": 2
+          }
+        ],
+        "atencao": [
+          {
+            "id": "espera-pelo-dono",
+            "valor": 8.0,
+            "nota": "média por chamada"
+          },
+          {
+            "id": "chamadas-por-feature",
+            "valor": 3
+          }
+        ],
+        "saude": [
+          {
+            "id": "features-paradas",
+            "valor": 0
+          },
+          {
+            "id": "ci-externo-por-feature",
+            "valor": null
+          },
+          {
+            "id": "execucoes-por-feature",
+            "valor": 9
+          },
+          {
+            "id": "execucoes-por-projeto",
+            "valor": 14,
+            "nota": "nesta semana",
+            "detalhe": [
+              {
+                "rotulo": "pronto-pra-linha",
+                "valor": 14
+              }
+            ]
+          }
+        ],
+        "conhecimento": [
+          {
+            "id": "notas-criadas",
+            "valor": 1
+          },
+          {
+            "id": "skills-criadas",
+            "valor": 0
+          },
+          {
+            "id": "skills-promovidas",
+            "valor": 0
+          }
+        ]
+      },
+      "features": [
+        {
+          "projeto": "pronto-pra-linha",
+          "nome": "Exemplo: importar escala do mês",
+          "issue": 20,
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/20",
+          "feitas": 1,
+          "total": 5,
+          "estado": "bloqueada",
+          "detalhe": "Requisito ambíguo"
+        }
+      ],
+      "suaVez": [
+        {
+          "projeto": "pronto-pra-linha",
+          "acao": "destravar-tarefa",
+          "titulo": "Destravar a tarefa #23",
+          "detalhe": "Motivo: requisito ambíguo",
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+        }
+      ],
+      "agentes": [
+        {
+          "projeto": "pronto-pra-linha",
+          "agente": "orquestrador",
+          "alvo": "tarefa #23 bloqueada",
+          "estado": "esperando-voce"
+        },
+        {
+          "projeto": "todos",
+          "agente": "mantenedor-diario",
+          "alvo": "execução diária",
+          "estado": "ativo"
+        }
+      ],
+      "prs": [
+        {
+          "projeto": "pronto-pra-linha",
+          "numero": 24,
+          "titulo": "Exemplo: leitor do arquivo de escala",
+          "link": "https://github.com/airbruno/pronto-pra-linha/pull/24",
+          "tipo": "tarefa",
+          "estado": "aprovado",
+          "rodada": 2,
+          "prova": "Lint e testes ok"
+        }
+      ],
+      "issues": [
+        {
+          "projeto": "pronto-pra-linha",
+          "pronto": 3,
+          "emAndamento": 0,
+          "revisao": 0,
+          "aguardandoMerge": 1,
+          "bloqueada": 1
+        }
+      ]
+    },
+    "yield-maker": {
+      "quebrou": [
+        {
+          "tipo": "prova-falhou",
+          "projeto": "yield-maker",
+          "titulo": "Prova da feature falhou no PR final #18",
+          "detalhe": "Tarefa de correção aberta",
+          "tentativa": 1,
+          "link": "https://github.com/airbruno/yield-maker/pull/18"
+        }
+      ],
+      "metricas": {
+        "vazao": [
+          {
+            "id": "prs-tarefa-por-dia",
+            "valor": 0.4,
+            "nota": "média dos 7 dias"
+          },
+          {
+            "id": "features-por-semana",
+            "valor": 1,
+            "nota": "nesta semana"
+          },
+          {
+            "id": "ciclo-tarefa",
+            "valor": 3.9,
+            "nota": "de pronta ao merge na feature"
+          },
+          {
+            "id": "ciclo-feature",
+            "valor": 52.0,
+            "nota": "do pedido à branch principal"
+          }
+        ],
+        "qualidade": [
+          {
+            "id": "rodadas-por-pr",
+            "valor": 1.5
+          },
+          {
+            "id": "aprovados-de-primeira",
+            "valor": 0.5
+          },
+          {
+            "id": "tarefas-bloqueadas",
+            "valor": 0.0,
+            "detalhe": []
+          },
+          {
+            "id": "falhas-prova-feature",
+            "valor": 1
+          },
+          {
+            "id": "tentativas-correcao",
+            "valor": 1
+          },
+          {
+            "id": "nao-verificados-por-pr",
+            "valor": 2.0
+          }
+        ],
+        "planejamento": [
+          {
+            "id": "conflitos-por-feature",
+            "valor": 0.0
+          },
+          {
+            "id": "correcoes-depois-do-plano",
+            "valor": 1
+          },
+          {
+            "id": "ajustes-revisor-de-plano",
+            "valor": 0
+          }
+        ],
+        "atencao": [
+          {
+            "id": "espera-pelo-dono",
+            "valor": 6.25,
+            "nota": "média por chamada"
+          },
+          {
+            "id": "chamadas-por-feature",
+            "valor": 1
+          }
+        ],
+        "saude": [
+          {
+            "id": "features-paradas",
+            "valor": 0
+          },
+          {
+            "id": "ci-externo-por-feature",
+            "valor": 2.0
+          },
+          {
+            "id": "execucoes-por-feature",
+            "valor": 10
+          },
+          {
+            "id": "execucoes-por-projeto",
+            "valor": 11,
+            "nota": "nesta semana",
+            "detalhe": [
+              {
+                "rotulo": "yield-maker",
+                "valor": 11
+              }
+            ]
+          }
+        ],
+        "conhecimento": [
+          {
+            "id": "notas-criadas",
+            "valor": 2
+          },
+          {
+            "id": "skills-criadas",
+            "valor": 0
+          },
+          {
+            "id": "skills-promovidas",
+            "valor": 1
+          }
+        ]
+      },
+      "features": [
+        {
+          "projeto": "yield-maker",
+          "nome": "Exemplo: resumo de rendimento",
+          "issue": 15,
+          "link": "https://github.com/airbruno/yield-maker/issues/15",
+          "feitas": 3,
+          "total": 3,
+          "estado": "prova-falhou",
+          "detalhe": "Tentativa 1 de 2"
+        },
+        {
+          "projeto": "yield-maker",
+          "nome": "Exemplo: alerta de vencimento",
+          "issue": 19,
+          "link": "https://github.com/airbruno/yield-maker/issues/19",
+          "feitas": 0,
+          "total": 3,
+          "estado": "aguardando-plano"
+        }
+      ],
+      "suaVez": [
+        {
+          "projeto": "yield-maker",
+          "acao": "aprovar-plano",
+          "titulo": "Aprovar o plano da issue #19",
+          "detalhe": "Revisor de plano: plano aprovado",
+          "link": "https://github.com/airbruno/yield-maker/issues/19"
+        }
+      ],
+      "agentes": [
+        {
+          "projeto": "yield-maker",
+          "agente": "orquestrador",
+          "alvo": "PR final #18",
+          "estado": "esperando-ci"
+        },
+        {
+          "projeto": "todos",
+          "agente": "mantenedor-diario",
+          "alvo": "execução diária",
+          "estado": "ativo"
+        }
+      ],
+      "prs": [
+        {
+          "projeto": "yield-maker",
+          "numero": 18,
+          "titulo": "Exemplo: resumo de rendimento",
+          "link": "https://github.com/airbruno/yield-maker/pull/18",
+          "tipo": "final",
+          "estado": "prova-falhou",
+          "prova": "Prova da feature falhou; tentativa 1 de 2"
+        }
+      ],
+      "issues": [
+        {
+          "projeto": "yield-maker",
+          "pronto": 2,
+          "emAndamento": 1,
+          "revisao": 0,
+          "aguardandoMerge": 0,
+          "bloqueada": 0
+        }
+      ]
+    }
+  }
+}

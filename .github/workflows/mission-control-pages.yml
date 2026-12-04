@@ -1,0 +1,58 @@
+name: Mission Control no GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mission-control/**'
+      - '.github/workflows/mission-control-pages.yml'
+  pull_request:
+    paths:
+      - 'mission-control/**'
+      - '.github/workflows/mission-control-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testes da lógica
+        working-directory: mission-control
+        run: node --test
+
+  publicar:
+    needs: testar
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o site sem os testes
+        run: |
+          mkdir _site
+          cp -R mission-control/. _site/
+          rm -rf _site/test _site/ESQUEMA.md
+          sed -i "s/const VERSAO = 'mc-dev';/const VERSAO = 'mc-${GITHUB_SHA::12}';/" _site/sw.js
+          grep -q "mc-${GITHUB_SHA::12}" _site/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

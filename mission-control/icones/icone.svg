@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Mission Control">
+  <rect width="512" height="512" fill="#0B1220"/>
+  <circle cx="256" cy="256" r="150" fill="#121A2B" stroke="#24304A" stroke-width="10"/>
+  <circle cx="256" cy="256" r="96" fill="none" stroke="#24304A" stroke-width="10"/>
+  <path d="M256 106a150 150 0 0 1 150 150" fill="none" stroke="#7CC4FF" stroke-width="22" stroke-linecap="round"/>
+  <path d="M256 256 362 150" fill="none" stroke="#7CC4FF" stroke-width="22" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="30" fill="#7CC4FF"/>
+  <circle cx="188" cy="324" r="20" fill="#F5B14C"/>
+</svg>

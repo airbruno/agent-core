@@ -9,7 +9,9 @@ A implementação acontece em sessões do Claude Code nos repositórios, na orde
 3. **template-repository:** vira o esqueleto inicial, com o `config.md`, o gancho de início de sessão que puxa o agent-core na versão marcada e os modelos de issue.
 4. **Repositório de teste:** pequeno, com uma feature de exemplo que percorre o fluxo do pedido até o PR. Junto com este passo, o teste do Claude Duet (abaixo).
 5. **Logbook:** rodar o setup e aplicar os ajustes específicos dele (abaixo).
-6. **Métricas e Mission Control:** o script de métricas do agent-core e o painel web que lê o resultado dele. Só depois que o fluxo tiver rodado de verdade e houver dados.
+6. **Métricas e Mission Control:** o script de métricas do agent-core e o painel web que lê o resultado dele. Dividido em duas partes:
+   - **6a. Painel (feito):** o Mission Control em `mission-control/`, lendo um `metricas.json` de exemplo no formato de `mission-control/ESQUEMA.md`.
+   - **6b. Script de métricas:** só depois que o fluxo tiver rodado de verdade e houver dados. Gera o `metricas.json` real no repositório privado de dados.
 
 ## Teste do Claude Duet
 

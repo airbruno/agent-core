@@ -1,0 +1,138 @@
+# Esquema do `metricas.json`
+
+O script de métricas do agent-core gera um único `metricas.json`; o Mission Control só lê e mostra. O painel não calcula nada: toda conta, inclusive o escopo `geral`, vem pronta do script. Fonte das regras: `docs/CONTRATO.md`, seções "Métricas do workflow" e "Mission Control". Este arquivo não cria regra; em caso de diferença, vale o contrato.
+
+Versão do esquema: `1`. Um arquivo com outro valor em `esquema` é recusado pelo painel.
+
+## Raiz
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `esquema` | número | Sempre `1` nesta versão. |
+| `geradoEm` | texto | Data e hora da leitura do GitHub pelo script, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
+| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}`: a semana do resumo. |
+| `exemplo` | booleano, opcional | `true` só no arquivo de exemplo; o painel mostra o selo "Dados de exemplo". |
+| `projetos` | lista | `[{"id": "logbook", "nome": "logbook"}]`, na ordem dos botões. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
+| `escopos` | objeto | Uma chave `geral` e uma chave por `id` de projeto, cada uma com um escopo. |
+
+## Escopo
+
+Todos os campos são obrigatórios; lista vazia é válida.
+
+### `quebrou`
+
+O que quebrou, na lista fechada do contrato: prova da feature que falhou, tarefa bloqueada (com o motivo) e feature parada.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `tipo` | texto | `prova-falhou`, `tarefa-bloqueada` ou `feature-parada`. |
+| `projeto` | texto | `id` do projeto. |
+| `titulo` | texto | Linha principal, por exemplo "Prova da feature falhou no PR final #21". |
+| `detalhe` | texto | Linha secundária. |
+| `motivo` | número, só em `tarefa-bloqueada` | 1 a 6, a lista fechada de motivos de bloqueio do contrato. |
+| `tentativa` | número, só em `prova-falhou` | N de "Tentativa N de 2". |
+| `link` | texto | URL da issue ou do PR. |
+
+### `metricas`
+
+Seis grupos: `vazao`, `qualidade`, `planejamento`, `atencao`, `saude`, `conhecimento`. Cada grupo é uma lista de métricas; o `id` vem da tabela abaixo, uma métrica do contrato por linha. O painel ignora um `id` que não conhece e mostra "sem dados" para um `id` da tabela que não veio.
+
+Cada métrica:
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `id` | texto | Da tabela abaixo. |
+| `valor` | número ou `null` | `null` = sem dados. A unidade é a da tabela. |
+| `nota` | texto, opcional | Linha de apoio do cartão. |
+| `detalhe` | lista, opcional | `[{"rotulo": "…", "valor": número}]`, para as métricas com detalhamento. |
+
+| Grupo | `id` | Unidade de `valor` | `detalhe` |
+| --- | --- | --- | --- |
+| vazao | `prs-tarefa-por-dia` | PRs por dia | — |
+| vazao | `features-por-semana` | features | — |
+| vazao | `ciclo-tarefa` | horas | — |
+| vazao | `ciclo-feature` | horas | — |
+| qualidade | `rodadas-por-pr` | rodadas | — |
+| qualidade | `aprovados-de-primeira` | fração de 0 a 1 | — |
+| qualidade | `tarefas-bloqueadas` | fração de 0 a 1 | por motivo: `rotulo` = número do motivo (1 a 6) em texto |
+| qualidade | `falhas-prova-feature` | falhas | — |
+| qualidade | `tentativas-correcao` | tentativas | — |
+| qualidade | `nao-verificados-por-pr` | itens por PR | — |
+| planejamento | `conflitos-por-feature` | conflitos | — |
+| planejamento | `correcoes-depois-do-plano` | tarefas | — |
+| planejamento | `ajustes-revisor-de-plano` | ajustes | — |
+| atencao | `espera-pelo-dono` | horas | — |
+| atencao | `chamadas-por-feature` | chamadas | — |
+| saude | `features-paradas` | features | — |
+| saude | `ci-externo-por-feature` | execuções | — |
+| saude | `execucoes-por-feature` | execuções | — |
+| saude | `execucoes-por-projeto` | execuções | por projeto: `rotulo` = `id` do projeto |
+| conhecimento | `notas-criadas` | notas | — |
+| conhecimento | `skills-criadas` | skills | — |
+| conhecimento | `skills-promovidas` | skills | — |
+
+### `features`
+
+Features em andamento.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `projeto` | texto | `id` do projeto. |
+| `nome` | texto | Título da issue mãe. |
+| `issue` | número | Número da issue mãe. |
+| `link` | texto | URL da issue mãe. |
+| `feitas`, `total` | número | Tarefas feitas sobre o total. |
+| `estado` | texto | `em-andamento`, `aguardando-plano`, `aguardando-merge`, `bloqueada` ou `prova-falhou`. |
+| `detalhe` | texto, opcional | Por exemplo o motivo do bloqueio ou "Tentativa 1 de 2". |
+
+### `suaVez`
+
+Só o que depende do dono do projeto, uma linha por item.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `projeto` | texto | `id` do projeto. |
+| `acao` | texto | `fazer-merge`, `aprovar-plano`, `destravar-tarefa` ou `retomar-feature` (escrito pela vigia de features paradas). |
+| `titulo` | texto | Por exemplo "Fazer merge do PR final #44". |
+| `detalhe` | texto | Linha secundária. |
+| `link` | texto | URL da issue ou do PR. |
+
+### `agentes`
+
+Cada agente ativo, em que está trabalhando e o estado.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `projeto` | texto | `id` do projeto, ou `todos` para o mantenedor diário. |
+| `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`. |
+| `alvo` | texto | Em que está trabalhando, por exemplo "feature #41". |
+| `estado` | texto | `ativo`, `esperando-voce`, `esperando-ci` ou `parado`. |
+
+### `prs`
+
+PRs abertos.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `projeto` | texto | `id` do projeto. |
+| `numero` | número | Número do PR. |
+| `titulo` | texto | Título do PR. |
+| `link` | texto | URL do PR. |
+| `tipo` | texto | `tarefa` ou `final`. |
+| `estado` | texto | `em-revisao`, `aprovado`, `aguardando-merge`, `prova-pendente` ou `prova-falhou`. |
+| `rodada` | número, opcional | N de "Rodada N de 3", em PR de tarefa. |
+| `prova` | texto | Resumo da prova de verificação, por exemplo "Lint e testes ok; compilação não verificada". |
+
+### `issues`
+
+Issues abertas por estado, uma linha por projeto. No escopo de um projeto, só a linha dele.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `projeto` | texto | `id` do projeto. |
+| `pronto`, `emAndamento`, `revisao`, `aguardandoMerge`, `bloqueada` | número | Contagem por etiqueta `agente:*`. |
+
+## Onde o arquivo fica
+
+- Exemplo: `mission-control/exemplo/metricas.json`, publicado junto com o painel. Só dados inventados.
+- Real: no repositório privado `airbruno/mission-control-dados`, caminho `metricas.json`. O painel lê pela API do GitHub com um token fine-grained só de leitura (Contents: read, só esse repositório, validade curta), colado no aparelho. Nunca publicar o arquivo real no GitHub Pages: o agent-core é público.
