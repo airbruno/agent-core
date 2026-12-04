@@ -158,8 +158,13 @@ def contar_nao_verificados(corpo):
 # Coleta -------------------------------------------------------------------------
 
 
-def descobrir_projetos(gh, dono):
-    repos = gh.paginar("/user/repos", {"affiliation": "owner,collaborator", "sort": "full_name"})
+def descobrir_projetos(gh, dono, lista=None):
+    """Projetos do dono. Com `lista`, consulta só esses repositórios, um a um: sessões
+    na nuvem só aceitam rotas por repositório e recusam /user/repos."""
+    if lista:
+        repos = [r for r in (gh.get(f"/repos/{dono}/{nome}") for nome in lista) if r]
+    else:
+        repos = gh.paginar("/user/repos", {"affiliation": "owner,collaborator", "sort": "full_name"})
     projetos = []
     for r in repos:
         if r["owner"]["login"] != dono or r.get("archived") or r.get("is_template"):
@@ -553,6 +558,8 @@ def main(argv=None):
     a = argparse.ArgumentParser(description="Gera o metricas.json do Mission Control a partir do GitHub.")
     a.add_argument("--saida", required=True, help="caminho do metricas.json")
     a.add_argument("--dono", default="airbruno", help="dono dos repositórios")
+    a.add_argument("--repos", help="repositórios a consultar, separados por vírgula (sem o dono); "
+                   "sem a opção, lista os repositórios da conta")
     a.add_argument("--fim", help="último dia do período (AAAA-MM-DD); padrão: hoje, em UTC")
     args = a.parse_args(argv)
     agora = datetime.now(timezone.utc)
@@ -561,7 +568,8 @@ def main(argv=None):
     avisos = []
     try:
         gh = GitHub(token_padrao())
-        projetos = descobrir_projetos(gh, args.dono)
+        lista = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else None
+        projetos = descobrir_projetos(gh, args.dono, lista)
         if not projetos:
             raise ErroMetricas(f"nenhum repositório de {args.dono} com config.md e versao-agent-core.")
         brutos = [coletar_projeto(gh, p, desde) for p in projetos]

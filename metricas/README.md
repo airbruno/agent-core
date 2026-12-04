@@ -9,6 +9,7 @@ python3 metricas/metricas.py --saida metricas.json
 ```
 
 - `--dono`: dono dos repositórios (padrão `airbruno`).
+- `--repos`: lista de repositórios a consultar, separados por vírgula (por exemplo `logbook,jarvis`). Use numa sessão na nuvem, que só aceita consultas por repositório. Sem a opção, o script lista os repositórios da conta.
 - `--fim`: último dia do resumo (padrão: hoje, em UTC). O período são os 7 dias até ele.
 - Token: `GH_TOKEN` ou `GITHUB_TOKEN`; sem eles, `gh auth token`. A conta precisa ler os projetos e o `knowledge-vault`.
 
@@ -16,7 +17,7 @@ Depois de gerar, o arquivo vai para o repositório privado `airbruno/mission-con
 
 ## Quem roda
 
-O mantenedor diário, uma vez por dia: ele roda o script e publica o `metricas.json` direto no repositório de dados, com commit, sem PR.
+O mantenedor diário, uma vez por dia, a partir da `main` do agent-core e com `--repos`: ele roda o script e publica o `metricas.json` direto no repositório de dados, com commit, sem PR.
 
 ## Projetos
 
