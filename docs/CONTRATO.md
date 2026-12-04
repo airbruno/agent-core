@@ -341,3 +341,13 @@ Motivos de bloqueio (lista fechada):
 ### Mission Control
 
 Um painel web lê o resultado do script de métricas e mostra, no geral e por projeto: as métricas, o estado das features, das issues e dos PRs abertos, o estado dos agentes e o que quebrou. Ele só lê; não muda nada no GitHub.
+
+- **Dados:** o script gera um único `metricas.json`, com um escopo `geral` já somado e um escopo por projeto. O painel não calcula nada. O formato está em `mission-control/ESQUEMA.md`.
+- **Seções, nesta ordem:** o que quebrou; as métricas da tabela acima, em cartões agrupados pelos seis grupos; features em andamento (tarefas feitas sobre o total e estado); "Sua vez" (fazer merge, aprovar plano, destravar tarefa), o mesmo bloco da issue mãe; agentes; PRs abertos (tipo tarefa ou final, estado e prova de verificação); issues abertas por etiqueta `agente:*`, uma linha por projeto.
+- **O que quebrou:** prova da feature que falhou, tarefa bloqueada (com o motivo da lista fechada) e feature parada, detectada pela vigia de features paradas.
+- **Estado de um agente:** ativo, esperando o dono do projeto, esperando o CI ou parado.
+- **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas).
+- **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono, bloqueada ou prova da feature falhou.
+- **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono, prova da feature em andamento ou prova da feature falhou.
+- **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público, então o `metricas.json` real fica num repositório privado e o painel o lê pela API do GitHub, com um token fine-grained só de leitura daquele repositório, colado no aparelho. Nenhum token entra em arquivo.
+- **Estado atual:** o painel lê um `metricas.json` de exemplo até o script de métricas existir.

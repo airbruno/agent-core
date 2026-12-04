@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0B1220">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mission Control">
+<title>Mission Control</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icones/icone.svg">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<link rel="preload" href="fontes/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="src/app.mjs"></script>
+</head>
+<body>
+<div class="pagina">
+
+<header class="cabecalho">
+  <div class="cabecalho-linha">
+    <div class="marca">
+      <h1>Mission Control</h1>
+      <span id="selo-exemplo" class="selo" hidden>Dados de exemplo</span>
+    </div>
+    <div class="acoes">
+      <button type="button" id="btn-atualizar" class="botao">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"></path><path d="M4 4v4h4"></path><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"></path><path d="M20 20v-4h-4"></path></svg>
+        <span id="btn-atualizar-texto">Atualizar</span>
+      </button>
+      <button type="button" id="btn-config" class="botao" aria-haspopup="dialog">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9"></path><path d="M16 7l3 3"></path></svg>
+        <span>Configurações</span>
+      </button>
+    </div>
+  </div>
+  <dl id="leitura" class="leitura" hidden>
+    <div><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
+    <div><dt>Última leitura</dt><dd id="ultima-leitura"></dd></div>
+    <div><dt>Período</dt><dd id="periodo"></dd></div>
+  </dl>
+  <nav id="escopos" class="escopos" aria-label="Projeto"></nav>
+</header>
+
+<div id="aviso" class="aviso" role="status" aria-live="polite" hidden>
+  <div class="aviso-texto">
+    <p id="aviso-mensagem" class="aviso-mensagem"></p>
+    <p id="aviso-extra" class="aviso-extra" hidden></p>
+  </div>
+  <button type="button" id="aviso-acao" class="botao" hidden></button>
+</div>
+
+<div id="vazio" class="painel vazio">
+  <p id="vazio-texto">Lendo os dados…</p>
+</div>
+
+<main id="conteudo" hidden>
+
+  <section class="painel" aria-labelledby="t-quebrou">
+    <div class="titulo-secao">
+      <svg class="icone-erro" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"></path><path d="M12 10v4"></path><path d="M12 17h.01"></path></svg>
+      <h2 id="t-quebrou">O que quebrou</h2>
+      <span id="escopo-nome" class="apoio"></span>
+    </div>
+    <div id="quebrou"></div>
+  </section>
+
+  <section class="metricas" aria-labelledby="t-metricas">
+    <h2 id="t-metricas">Métricas</h2>
+    <div id="metricas" class="grupos"></div>
+  </section>
+
+  <div class="colunas">
+    <section class="painel coluna-larga" aria-labelledby="t-features">
+      <h2 id="t-features">Features em andamento</h2>
+      <div id="features"></div>
+    </section>
+    <div class="coluna-estreita">
+      <section class="painel" aria-labelledby="t-vez">
+        <h2 id="t-vez">Sua vez</h2>
+        <div id="sua-vez"></div>
+      </section>
+      <section class="painel" aria-labelledby="t-agentes">
+        <h2 id="t-agentes">Agentes</h2>
+        <div id="agentes"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="colunas">
+    <section class="painel coluna-larga" aria-labelledby="t-prs">
+      <h2 id="t-prs">PRs abertos</h2>
+      <div id="prs"></div>
+    </section>
+    <section class="painel coluna-estreita" aria-labelledby="t-issues">
+      <h2 id="t-issues">Issues abertas por estado</h2>
+      <div id="issues"></div>
+    </section>
+  </div>
+
+</main>
+
+<footer class="rodape">
+  <p>Este painel só lê o resumo do script de métricas do agent-core. Ele não muda nada no GitHub.</p>
+</footer>
+
+</div>
+
+<dialog id="config" class="dialogo" aria-labelledby="config-titulo">
+  <form id="config-form" novalidate>
+    <h2 id="config-titulo">Configurações</h2>
+    <p class="apoio">Para ver os dados reais, cole um token do GitHub do tipo fine-grained, com acesso só a este repositório, permissão só de Contents: read e validade curta. Ele fica guardado só neste aparelho.</p>
+    <p id="config-estado" class="config-estado"></p>
+
+    <div class="campo">
+      <label for="campo-token">Token</label>
+      <input id="campo-token" name="token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+    <div class="campo">
+      <label for="campo-repo">Repositório</label>
+      <input id="campo-repo" name="repo" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="dono/nome">
+    </div>
+    <div class="campo">
+      <label for="campo-caminho">Caminho do arquivo</label>
+      <input id="campo-caminho" name="caminho" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+
+    <div class="dialogo-acoes">
+      <button type="submit" class="botao botao-principal">Salvar</button>
+      <button type="button" id="config-fechar" class="botao">Fechar</button>
+    </div>
+    <div class="dialogo-perigo">
+      <button type="button" id="config-apagar" class="botao botao-perigo">Apagar token e dados</button>
+      <p class="apoio">Remove deste aparelho o token, o repositório, o caminho, a última leitura e o projeto escolhido.</p>
+    </div>
+  </form>
+</dialog>
+
+</body>
+</html>
