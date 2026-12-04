@@ -1,0 +1,41 @@
+# Workflow do despachante (teste). Copiar para .github/workflows/despachante.yml do projeto.
+# Cada evento da tabela abre uma sessão no Claude Managed Agents e termina; o trabalho segue lá.
+# Segredos do repositório: ANTHROPIC_API_KEY e DESPACHANTE_GITHUB_TOKEN.
+# Variáveis do repositório: DESPACHANTE_DONOS (logins separados por vírgula).
+name: Despachante
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: despachante-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  despachar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: airbruno/agent-core
+          ref: despachante-managed
+          sparse-checkout: despachante
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet anthropic
+      - name: Despachar
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DESPACHANTE_GITHUB_TOKEN: ${{ secrets.DESPACHANTE_GITHUB_TOKEN }}
+          DESPACHANTE_DONOS: ${{ vars.DESPACHANTE_DONOS }}
+        run: python3 despachante/despachante.py despachar
