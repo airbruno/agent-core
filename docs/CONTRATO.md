@@ -327,7 +327,7 @@ Primeiro adaptador, com o implementador como piloto.
 
 ## Métricas do workflow
 
-Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. Um script do agent-core calcula, sem modelo, e publica um resumo semanal por projeto e um geral.
+Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. Um script do agent-core (`metricas/metricas.py`) calcula, sem modelo, e publica um resumo semanal por projeto e um geral.
 
 | Grupo | Métrica | O que mostra |
 | --- | --- | --- |
