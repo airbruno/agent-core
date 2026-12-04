@@ -33,3 +33,4 @@ O revisor devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista d
 - Cada veredito começa com a linha `Rodada N de 3`.
 - A conferência de um conflito de merge usa outro cabeçalho e não entra na conta.
 - Nenhum PR é marcado como pronto sem passar pelo revisor.
+- Quando o orquestrador aciona o jurídico ou o de segurança, o veredito deles também vai ao PR ("Jurídico — Rodada N de 3", "Segurança — Rodada N de 3"), e o PR só entra na branch da feature com todos os vereditos acionados aprovados. O jurídico tem um terceiro veredito, DONO DECIDE.

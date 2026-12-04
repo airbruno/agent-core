@@ -104,7 +104,7 @@ Cada agente ativo, em que está trabalhando e o estado.
 | Campo | Tipo | Valor |
 | --- | --- | --- |
 | `projeto` | texto | `id` do projeto, ou `todos` para o mantenedor diário. |
-| `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`. |
+| `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `juridico`, `seguranca`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`. |
 | `alvo` | texto | Em que está trabalhando, por exemplo "feature #41". |
 | `estado` | texto | `ativo`, `esperando-voce`, `esperando-ci` ou `parado`. |
 
