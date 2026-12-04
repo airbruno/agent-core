@@ -1,6 +1,6 @@
-# Esquema do `metricas.json`
+# Esquema do documento do painel (`metricas.json`)
 
-O script de métricas do agent-core gera um único `metricas.json`; o Mission Control só lê e mostra. O painel não calcula nada: toda conta, inclusive o escopo `geral`, vem pronta do script. Fonte das regras: `docs/CONTRATO.md`, seções "Métricas do workflow" e "Mission Control". Este arquivo não cria regra; em caso de diferença, vale o contrato.
+O Mission Control monta este documento em memória, a cada leitura ao vivo do GitHub (`src/calcular.mjs`); o arquivo de exemplo tem o mesmo formato. A tela só desenha o documento: o escopo `geral` já vem somado. Fonte das regras: `docs/CONTRATO.md`, seções "Métricas do workflow" e "Mission Control". Este arquivo não cria regra; em caso de diferença, vale o contrato.
 
 Versão do esquema: `1`. Um arquivo com outro valor em `esquema` é recusado pelo painel.
 
@@ -9,7 +9,7 @@ Versão do esquema: `1`. Um arquivo com outro valor em `esquema` é recusado pel
 | Campo | Tipo | Valor |
 | --- | --- | --- |
 | `esquema` | número | Sempre `1` nesta versão. |
-| `geradoEm` | texto | Data e hora da leitura do GitHub pelo script, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
+| `geradoEm` | texto | Data e hora do cálculo, a cada leitura do GitHub, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
 | `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}`: os 7 dias do resumo. |
 | `exemplo` | booleano, opcional | `true` só no arquivo de exemplo; o painel mostra o selo "Dados de exemplo". |
 | `projetos` | lista | `[{"id": "logbook", "nome": "logbook"}]`, na ordem dos botões. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
@@ -132,7 +132,7 @@ Issues abertas por estado, uma linha por projeto. No escopo de um projeto, só a
 | `projeto` | texto | `id` do projeto. |
 | `pronto`, `emAndamento`, `revisao`, `aguardandoMerge`, `bloqueada` | número | Contagem por etiqueta `agente:*`. |
 
-## Onde o arquivo fica
+## De onde vem
 
-- Exemplo: `mission-control/exemplo/metricas.json`, publicado junto com o painel. Só dados inventados.
-- Real: no repositório privado `airbruno/mission-control-dados`, caminho `metricas.json`. O painel lê pela API do GitHub com um token fine-grained só de leitura (Contents: read, só esse repositório, validade curta), colado no aparelho. Nunca publicar o arquivo real no GitHub Pages: o agent-core é público.
+- Ao vivo: o painel lê o GitHub (repositórios dos projetos e `knowledge-vault`) com o token do aparelho e monta o documento. Não existe arquivo real, nem repositório de dados.
+- Exemplo: `mission-control/exemplo/metricas.json`, publicado junto com o painel e mostrado sem token. Só dados inventados.

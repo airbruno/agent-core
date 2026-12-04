@@ -59,8 +59,6 @@ Cada item é um par `verbo: alvo`, com um modificador opcional `via: pr`.
 | `agentes` | Os outros agentes. |
 | `comandos-de-verificacao` | Os comandos de verificação do `config.md`. |
 | `atualizacao-do-vault` | A atualização da cópia do vault. |
-| `script-de-metricas` | O script de métricas do agent-core. |
-| `repositorio-de-dados` | O repositório privado com o `metricas.json` do Mission Control. |
 | `web` | Páginas públicas da web, para consultar fontes oficiais. |
 | `qualquer` | Qualquer alvo. |
 

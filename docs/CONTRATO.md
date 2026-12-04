@@ -225,7 +225,7 @@ Como o orquestrador conduz a feature, na versão 1:
 
 1. **Papel e objetivo:** uma vez por dia, mantém em ordem as skills, o vault e a versão do agent-core em cada projeto.
 2. **Recebe e devolve:** não recebe pedido; roda agendado. Devolve PRs de três tipos: promoção de skills genéricas para o repositório compartilhado, limpeza do vault e atualização de versão em cada projeto.
-3. **Permissões:** lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de features paradas, escreve direto na issue mãe; executa o script de métricas do agent-core e publica o resultado direto no repositório de dados. Nunca apaga nada diretamente.
+3. **Permissões:** lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de features paradas, escreve direto na issue mãe. Nunca apaga nada diretamente.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
    - Decidir quais skills são genéricas e promovê-las.
@@ -234,7 +234,7 @@ Como o orquestrador conduz a feature, na versão 1:
    - PRs de skills e de vault entram pelo merge automático do CI; o PR de atualização de versão espera o merge do dono do projeto.
    - No início, o dono do projeto dispara a feature de exemplo no repositório de teste ao lançar uma versão; o mantenedor só confere o resultado.
 
-O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez". E roda, uma vez por dia, o script de métricas do agent-core e publica o `metricas.json` no repositório de dados.
+O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
 
 ## Devolução ao dono do projeto
 
@@ -327,7 +327,7 @@ Primeiro adaptador, com o implementador como piloto.
 
 ## Métricas do workflow
 
-Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. Um script do agent-core (`metricas/metricas.py`) calcula, sem modelo, e publica todo dia um resumo dos últimos 7 dias, por projeto e geral, no repositório privado de dados (`airbruno/mission-control-dados`).
+Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. O próprio Mission Control (`mission-control/src/calcular.mjs`) calcula, sem modelo e ao vivo, um resumo dos últimos 7 dias, por projeto e geral, direto do GitHub. Não há repositório de dados nem publicação diária.
 
 | Grupo | Métrica | O que mostra |
 | --- | --- | --- |
@@ -367,14 +367,14 @@ Motivos de bloqueio (lista fechada):
 
 ### Mission Control
 
-Um painel web lê o resultado do script de métricas e mostra, no geral e por projeto: as métricas, o estado das features, das issues e dos PRs abertos, o estado dos agentes e o que quebrou. Ele só lê; não muda nada no GitHub.
+Um painel web lê o GitHub ao vivo e mostra, no geral e por projeto: as métricas, o estado das features, das issues e dos PRs abertos, o estado dos agentes e o que quebrou. Ele só lê; não muda nada no GitHub.
 
-- **Dados:** o script gera um único `metricas.json`, com um escopo `geral` já somado e um escopo por projeto. O painel não calcula nada. O formato está em `mission-control/ESQUEMA.md`.
+- **Dados:** o painel consulta a API do GitHub de tempos em tempos (15, 30 ou 60 segundos, só com a aba visível; padrão 30), calcula tudo no aparelho e monta um documento em memória, com um escopo `geral` somado e um escopo por projeto. Usa ETag: leitura sem mudança não conta no limite da API. O formato do documento está em `mission-control/ESQUEMA.md`. A fonte fica isolada em `vivo.mjs`, para poder trocar por um relé de webhooks com SSE sem mexer na tela.
 - **Seções, nesta ordem:** o que quebrou; as métricas da tabela acima, em cartões agrupados pelos seis grupos; features em andamento (tarefas feitas sobre o total e estado); "Sua vez" (fazer merge, aprovar plano, destravar tarefa), o mesmo bloco da issue mãe; agentes; PRs abertos (tipo tarefa ou final, estado e prova de verificação); issues abertas por etiqueta `agente:*`, uma linha por projeto.
 - **O que quebrou:** prova da feature que falhou, tarefa bloqueada (com o motivo da lista fechada) e feature parada, detectada pela vigia de features paradas.
 - **Estado de um agente:** ativo, esperando o dono do projeto, esperando o CI ou parado.
 - **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas).
 - **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono, bloqueada ou prova da feature falhou.
 - **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono, prova da feature em andamento ou prova da feature falhou.
-- **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público, então o `metricas.json` real fica num repositório privado e o painel o lê pela API do GitHub, com um token fine-grained só de leitura daquele repositório, colado no aparelho. Nenhum token entra em arquivo.
-- **Estado atual:** o painel lê um `metricas.json` de exemplo até o script de métricas existir.
+- **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público e nenhum dado real é publicado: o painel lê os repositórios dos projetos e o knowledge-vault pela API do GitHub, com um token fine-grained só de leitura (Contents, Issues, Pull requests, Checks e Metadata), de validade curta, colado no aparelho. Nenhum token entra em arquivo.
+- **Sem token:** o painel mostra dados de exemplo.

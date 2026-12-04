@@ -1,5 +1,5 @@
-// Lógica pura do Mission Control: valida o metricas.json, monta a visão de um
-// escopo e lê o arquivo (exemplo local ou repositório privado pela API do GitHub).
+// Lógica pura do Mission Control: valida o documento, monta a visão de um escopo
+// e lê o exemplo local. Os dados reais vêm do vivo.mjs, calculados no aparelho.
 // Sem DOM e sem armazenamento: roda no navegador e no `node --test`.
 // Fonte das regras: docs/CONTRATO.md e mission-control/ESQUEMA.md.
 
@@ -291,7 +291,7 @@ function formatarDia(aaaammdd) {
 // ---------- Leitura ----------
 
 // Resultado: { ok: true, doc } ou { ok: false, erro, mensagem }.
-// erro: rede | token | caminho | limite | formato | esquema
+// erro: rede | caminho | formato | esquema
 async function interpretar(resposta) {
   let doc;
   try { doc = await resposta.json(); } catch { return { ok: false, erro: 'formato', mensagem: 'O arquivo não é um JSON válido.' }; }
@@ -304,34 +304,5 @@ export async function lerExemplo(url, fetchFn = fetch) {
   let r;
   try { r = await fetchFn(url, { cache: 'no-cache' }); } catch { return { ok: false, erro: 'rede', mensagem: 'Sem conexão para ler o exemplo.' }; }
   if (!r.ok) return { ok: false, erro: 'caminho', mensagem: `Exemplo não encontrado (HTTP ${r.status}).` };
-  return interpretar(r);
-}
-
-// repo no formato "dono/nome"; caminho dentro do repositório. Só GET, nunca escreve.
-export async function lerRemoto({ token, repo, caminho }, fetchFn = fetch) {
-  const segmentos = String(repo ?? '').split('/');
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '') || segmentos.some((x) => x === '.' || x === '..')) return { ok: false, erro: 'caminho', mensagem: 'Repositório inválido: use dono/nome.' };
-  const partes = String(caminho ?? '').split('/').filter(Boolean);
-  if (!partes.length || partes.some((x) => x === '.' || x === '..')) return { ok: false, erro: 'caminho', mensagem: 'Caminho do arquivo inválido.' };
-  const url = `https://api.github.com/repos/${repo}/contents/${partes.map(encodeURIComponent).join('/')}`;
-  let r;
-  try {
-    r = await fetchFn(url, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    });
-  } catch {
-    return { ok: false, erro: 'rede', mensagem: 'Sem conexão com o GitHub.' };
-  }
-  if (r.status === 401) return { ok: false, erro: 'token', mensagem: 'Token inválido ou expirado.' };
-  if (r.status === 403 || r.status === 429) {
-    const restante = r.headers?.get?.('x-ratelimit-remaining');
-    const espera = r.headers?.get?.('retry-after');
-    if (r.status === 429 || restante === '0' || espera) return { ok: false, erro: 'limite', mensagem: 'Limite de uso da API do GitHub atingido. Tente mais tarde.' };
-    return { ok: false, erro: 'token', mensagem: 'O token não tem acesso a este repositório.' };
-  }
-  if (r.status === 404) return { ok: false, erro: 'caminho', mensagem: 'Arquivo não encontrado. Confira o repositório, o caminho e o acesso do token.' };
-  if (!r.ok) return { ok: false, erro: 'rede', mensagem: `O GitHub respondeu HTTP ${r.status}.` };
   return interpretar(r);
 }

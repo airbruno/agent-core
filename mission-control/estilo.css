@@ -129,6 +129,30 @@ input:focus-visible,
   white-space: nowrap;
 }
 
+.selo-vivo {
+  --tom: var(--destaque);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto);
+  border: 1px solid var(--tom);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+.selo-vivo::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tom);
+}
+.selo-vivo[data-tom='atencao'] { --tom: var(--alerta); }
+.selo-vivo[data-tom='erro'] { --tom: var(--erro); }
+.selo-vivo[hidden] { display: none; }
+
 .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .botao {
@@ -424,7 +448,7 @@ tbody th { font-weight: 400; font-size: 14px; color: var(--texto); padding: 12px
 
 .campo { display: flex; flex-direction: column; gap: 6px; }
 .campo label { font-size: 14px; font-weight: 600; }
-.campo input {
+.campo input, .campo select {
   min-height: 44px;
   width: 100%;
   padding: 0 12px;
@@ -434,6 +458,7 @@ tbody th { font-weight: 400; font-size: 14px; color: var(--texto); padding: 12px
   border: 1px solid var(--borda-forte);
   border-radius: var(--raio-menor);
 }
+.campo select { padding: 0 8px; }
 .campo input::placeholder { color: var(--secundario); opacity: 1; }
 
 .dialogo-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -476,5 +501,7 @@ tbody th { font-weight: 400; font-size: 14px; color: var(--texto); padding: 12px
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .selo-vivo[data-tom='ok']::before { animation: pulso 2s ease-in-out infinite; }
+  @keyframes pulso { 50% { opacity: 0.35; } }
   .botao, .escopo { transition: background-color 120ms ease, border-color 120ms ease; }
 }

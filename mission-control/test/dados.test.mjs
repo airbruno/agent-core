@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GRUPOS, validar, montarEscopo, listarEscopos, formatarValor, lerRemoto, lerExemplo } from '../src/dados.mjs';
+import { GRUPOS, validar, montarEscopo, listarEscopos, formatarValor, lerExemplo } from '../src/dados.mjs';
 
 const caminhoExemplo = fileURLToPath(new URL('../exemplo/metricas.json', import.meta.url));
 const exemplo = () => JSON.parse(readFileSync(caminhoExemplo, 'utf8'));
@@ -103,37 +103,6 @@ test('formatarValor', () => {
   assert.equal(formatarValor('inteiro', null), 'sem dados');
 });
 
-test('lerRemoto: GET na API de contents com o token só no cabeçalho', async () => {
-  let pedido;
-  const r = await lerRemoto({ token: 'tk', repo: 'dono/dados', caminho: 'pasta/metricas.json' }, async (url, op) => {
-    pedido = { url, op };
-    return resposta(200, exemplo());
-  });
-  assert.equal(r.ok, true);
-  assert.equal(pedido.url, 'https://api.github.com/repos/dono/dados/contents/pasta/metricas.json');
-  assert.equal(pedido.op.method, 'GET');
-  assert.equal(pedido.op.headers.Authorization, 'Bearer tk');
-  assert.ok(!pedido.url.includes('tk'));
-});
-
-test('lerRemoto: erros por status', async () => {
-  const com = (status, cab) => lerRemoto({ token: 't', repo: 'a/b', caminho: 'm.json' }, async () => resposta(status, {}, cab));
-  assert.equal((await com(401)).erro, 'token');
-  assert.equal((await com(403, { 'x-ratelimit-remaining': '10' })).erro, 'token');
-  assert.equal((await com(403, { 'x-ratelimit-remaining': '0' })).erro, 'limite');
-  assert.equal((await com(429)).erro, 'limite');
-  assert.equal((await com(404)).erro, 'caminho');
-  assert.equal((await com(500)).erro, 'rede');
-  const semRede = await lerRemoto({ token: 't', repo: 'a/b', caminho: 'm.json' }, async () => { throw new TypeError('offline'); });
-  assert.equal(semRede.erro, 'rede');
-});
-
-test('lerRemoto: recusa repositório e caminho inválidos sem chamar a rede', async () => {
-  const nunca = async () => { throw new Error('não devia chamar'); };
-  assert.equal((await lerRemoto({ token: 't', repo: 'sem-barra', caminho: 'm.json' }, nunca)).erro, 'caminho');
-  assert.equal((await lerRemoto({ token: 't', repo: 'a/b', caminho: '../x' }, nunca)).erro, 'caminho');
-});
-
 test('lerExemplo: JSON inválido e esquema inválido', async () => {
   const quebrado = { ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } };
   assert.equal((await lerExemplo('x', async () => quebrado)).erro, 'formato');
@@ -162,12 +131,4 @@ test('ação retomar-feature da vigia é aceita', () => {
   const doc = exemplo();
   doc.escopos.geral.suaVez.push({ projeto: 'logbook', acao: 'retomar-feature', titulo: 'Retomar a feature #52', detalhe: 'Parada há 13 h', link: 'https://github.com/x/y/issues/52' });
   assert.deepEqual(validar(doc), []);
-});
-
-test('lerRemoto: limite secundário (403 com retry-after) e repositório com ..', async () => {
-  const r = await lerRemoto({ token: 't', repo: 'a/b', caminho: 'm.json' }, async () => resposta(403, {}, { 'retry-after': '60', 'x-ratelimit-remaining': '5' }));
-  assert.equal(r.erro, 'limite');
-  const nunca = async () => { throw new Error('não devia chamar'); };
-  assert.equal((await lerRemoto({ token: 't', repo: '../users', caminho: 'm.json' }, nunca)).erro, 'caminho');
-  assert.equal((await lerRemoto({ token: 't', repo: 'a/b', caminho: './m.json' }, nunca)).erro, 'caminho');
 });

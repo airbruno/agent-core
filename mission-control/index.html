@@ -27,6 +27,7 @@
     <div class="marca">
       <h1>Mission Control</h1>
       <span id="selo-exemplo" class="selo" hidden>Dados de exemplo</span>
+      <span id="selo-vivo" class="selo-vivo" data-tom="ok" role="status" hidden></span>
     </div>
     <div class="acoes">
       <button type="button" id="btn-atualizar" class="botao">
@@ -40,8 +41,8 @@
     </div>
   </div>
   <dl id="leitura" class="leitura" hidden>
-    <div><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
-    <div><dt>Última leitura</dt><dd id="ultima-leitura"></dd></div>
+    <div id="bloco-gerado"><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
+    <div><dt>Atualizado</dt><dd id="ultima-leitura"></dd></div>
     <div><dt>Período</dt><dd id="periodo"></dd></div>
   </dl>
   <nav id="escopos" class="escopos" aria-label="Projeto"></nav>
@@ -106,7 +107,7 @@
 </main>
 
 <footer class="rodape">
-  <p>Este painel só lê o resumo do script de métricas do agent-core. Ele não muda nada no GitHub.</p>
+  <p>Este painel lê o GitHub ao vivo e calcula tudo neste aparelho. Ele não muda nada no GitHub.</p>
 </footer>
 
 </div>
@@ -114,7 +115,7 @@
 <dialog id="config" class="dialogo" aria-labelledby="config-titulo">
   <form id="config-form" novalidate>
     <h2 id="config-titulo">Configurações</h2>
-    <p class="apoio">Para ver os dados reais, cole um token do GitHub do tipo fine-grained, com acesso só a este repositório, permissão só de Contents: read e validade curta. Ele fica guardado só neste aparelho.</p>
+    <p class="apoio">Para ver os dados ao vivo, cole um token do GitHub do tipo fine-grained, só de leitura (Contents, Issues, Pull requests, Checks e Metadata: read), com acesso aos repositórios dos projetos e ao knowledge-vault, e validade curta. Ele fica guardado só neste aparelho.</p>
     <p id="config-estado" class="config-estado"></p>
 
     <div class="campo">
@@ -122,12 +123,21 @@
       <input id="campo-token" name="token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     </div>
     <div class="campo">
-      <label for="campo-repo">Repositório</label>
-      <input id="campo-repo" name="repo" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="dono/nome">
+      <label for="campo-dono">Dono dos repositórios</label>
+      <input id="campo-dono" name="dono" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     </div>
     <div class="campo">
-      <label for="campo-caminho">Caminho do arquivo</label>
-      <input id="campo-caminho" name="caminho" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="campo-repos">Repositórios (opcional)</label>
+      <input id="campo-repos" name="repos" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="logbook, jarvis">
+      <p class="apoio">Vazio: o painel descobre os repositórios do dono que têm config.md com versao-agent-core.</p>
+    </div>
+    <div class="campo">
+      <label for="campo-intervalo">Atualizar a cada</label>
+      <select id="campo-intervalo" name="intervalo">
+        <option value="15">15 segundos</option>
+        <option value="30">30 segundos</option>
+        <option value="60">60 segundos</option>
+      </select>
     </div>
 
     <div class="dialogo-acoes">
@@ -136,7 +146,7 @@
     </div>
     <div class="dialogo-perigo">
       <button type="button" id="config-apagar" class="botao botao-perigo">Apagar token e dados</button>
-      <p class="apoio">Remove deste aparelho o token, o repositório, o caminho, a última leitura e o projeto escolhido.</p>
+      <p class="apoio">Remove deste aparelho o token, o dono, os repositórios, o intervalo, a última leitura e o projeto escolhido.</p>
     </div>
   </form>
 </dialog>

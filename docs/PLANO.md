@@ -9,9 +9,9 @@ A implementação acontece em sessões do Claude Code nos repositórios, na orde
 3. **template-repository:** vira o esqueleto inicial, com o `config.md`, o gancho de início de sessão que puxa o agent-core na versão marcada e os modelos de issue.
 4. **Repositório de teste:** pequeno, com uma feature de exemplo que percorre o fluxo do pedido até o PR. Junto com este passo, o teste do Claude Duet (abaixo).
 5. **Logbook:** rodar o setup e aplicar os ajustes específicos dele (abaixo).
-6. **Métricas e Mission Control:** o script de métricas do agent-core e o painel web que lê o resultado dele. Dividido em duas partes:
+6. **Métricas e Mission Control:** o painel web que lê o GitHub ao vivo e calcula as métricas no aparelho. Dividido em duas partes:
    - **6a. Painel (feito):** o Mission Control em `mission-control/`, lendo um `metricas.json` de exemplo no formato de `mission-control/ESQUEMA.md`.
-   - **6b. Script de métricas (feito):** `metricas/metricas.py` gera o `metricas.json` real, publicado no repositório privado `airbruno/mission-control-dados`. O mantenedor diário roda e publica todo dia.
+   - **6b. Métricas ao vivo (feito):** o painel coleta e calcula (`coletar.mjs`, `calcular.mjs`) direto do GitHub, com ETag e atualização a cada 15 a 60 segundos. Substitui o script diário e o repositório privado `mission-control-dados`. Evolução prevista: relé de webhooks com SSE, trocando só a fonte em `vivo.mjs`.
 
 ## Teste do Claude Duet
 

@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { criarGitHub, emParalelo, ErroGitHub } from '../src/github.mjs';
+import { criarFonte, listaDeRepos } from '../src/vivo.mjs';
+
+const cab = (o = {}) => ({ get: (k) => o[k.toLowerCase()] ?? null });
+const resp = (status, corpo, c = {}) => ({ ok: status >= 200 && status < 300, status, headers: cab(c), json: async () => corpo });
+
+test('github: ETag volta no cabeçalho e 304 reaproveita a resposta', async () => {
+  const pedidos = [];
+  const gh = criarGitHub({ token: 'segredo', fetchFn: async (url, op) => {
+    pedidos.push({ url, op });
+    return op.headers['If-None-Match'] === '"a"' ? resp(304, null) : resp(200, { x: 1 }, { etag: '"a"' });
+  } });
+  assert.deepEqual(await gh.get('/x'), { x: 1 });
+  assert.deepEqual(await gh.get('/x'), { x: 1 });
+  assert.equal(pedidos[1].op.headers['If-None-Match'], '"a"');
+  assert.equal(gh.estado.reaproveitadas, 1);
+  assert.ok(pedidos.every((p) => p.op.method === 'GET' && p.op.headers.Authorization === 'Bearer segredo' && !p.url.includes('segredo')));
+});
+
+test('github: paginação, parada antecipada e Link fora da API', async () => {
+  const paginas = {
+    'https://api.github.com/x?per_page=100': resp(200, [1, 2], { link: '<https://api.github.com/x?page=2>; rel="next"' }),
+    'https://api.github.com/x?page=2': resp(200, [3], { link: '<https://evil.example/x>; rel="next"' }),
+  };
+  const gh = criarGitHub({ token: 't', fetchFn: async (url) => { if (!paginas[url]) throw new Error(`pediu ${url}`); return paginas[url]; } });
+  await assert.rejects(() => gh.paginar('/x'), (e) => e instanceof ErroGitHub && e.codigo === 'caminho');
+  assert.deepEqual(await gh.paginar('/x', {}, (i) => i === 2), [1]);
+});
+
+test('github: erros por status', async () => {
+  const com = (status, c, agora) => criarGitHub({ token: 't', agora, fetchFn: async () => resp(status, {}, c) }).get('/x').catch((e) => e);
+  assert.equal((await com(401)).codigo, 'token');
+  assert.equal((await com(403, { 'x-ratelimit-remaining': '10' })).codigo, 'token');
+  const limite = await com(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '2000' });
+  assert.equal(limite.codigo, 'limite');
+  assert.equal(limite.ate, 2_000_000);
+  const secundario = await com(403, { 'retry-after': '60', 'x-ratelimit-remaining': '5' }, () => 1000);
+  assert.equal(secundario.codigo, 'limite');
+  assert.equal(secundario.ate, 61_000);
+  assert.equal((await com(429)).codigo, 'limite');
+  assert.equal((await com(500)).codigo, 'rede');
+  const semRede = await criarGitHub({ token: 't', fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
+  assert.equal(semRede.codigo, 'rede');
+  assert.equal(await criarGitHub({ token: 't', fetchFn: async () => resp(404, {}) }).get('/x'), null);
+});
+
+test('emParalelo respeita o limite e a ordem', async () => {
+  let ativos = 0;
+  let pico = 0;
+  const r = await emParalelo([1, 2, 3, 4, 5], 2, async (n) => {
+    ativos += 1; pico = Math.max(pico, ativos);
+    await new Promise((ok) => setTimeout(ok, 5));
+    ativos -= 1;
+    return n * 2;
+  });
+  assert.deepEqual(r, [2, 4, 6, 8, 10]);
+  assert.equal(pico, 2);
+});
+
+test('listaDeRepos separa por vírgula e espaço', () => {
+  assert.deepEqual(listaDeRepos('logbook, jarvis  yield'), ['logbook', 'jarvis', 'yield']);
+  assert.deepEqual(listaDeRepos(''), []);
+});
+
+// Um GitHub de mentira com um projeto, uma feature e um PR final aberto.
+function githubFalso() {
+  const config = Buffer.from('projeto: demo\nversao-agent-core: v5\n').toString('base64');
+  const mae = { number: 2, title: 'Feature demo', state: 'open', created_at: '2026-12-01T10:00:00Z', closed_at: null, updated_at: '2026-12-04T10:00:00Z',
+    labels: [], html_url: 'https://github.com/airbruno/demo/issues/2',
+    body: '## Sua vez\n- Fazer merge do PR final [#7](https://github.com/airbruno/demo/pull/7)\n\n## Objetivo\nx\n\n## Tarefas\n- #3 a\n' };
+  const tarefa = { number: 3, title: 'Tarefa a', state: 'closed', created_at: '2026-12-01T11:00:00Z', closed_at: '2026-12-02T11:00:00Z', updated_at: '2026-12-02T11:00:00Z',
+    labels: [], html_url: 'https://github.com/airbruno/demo/issues/3', body: '## Critério de pronto\ny' };
+  const prFinal = { number: 7, title: 'Feature #2', state: 'open', created_at: '2026-12-03T10:00:00Z', updated_at: '2026-12-04T10:00:00Z', merged_at: null,
+    base: { ref: 'main' }, head: { sha: 'abc' }, html_url: 'https://github.com/airbruno/demo/pull/7', body: 'Feature #2' };
+  const rotas = {
+    '/repos/airbruno/demo': { name: 'demo', full_name: 'airbruno/demo', owner: { login: 'airbruno' } },
+    '/repos/airbruno/demo/contents/config.md': { encoding: 'base64', content: config },
+    '/repos/airbruno/demo/issues': [mae, tarefa],
+    '/repos/airbruno/demo/pulls': [prFinal],
+    '/repos/airbruno/demo/issues/comments': [],
+    '/repos/airbruno/demo/issues/7/events': [],
+    '/repos/airbruno/demo/issues/2/events': [{ event: 'assigned', created_at: '2026-12-04T09:00:00Z', assignee: { login: 'airbruno' } }],
+    '/repos/airbruno/knowledge-vault/pulls': [],
+  };
+  const pedidos = [];
+  const fetchFn = async (url, op) => {
+    const u = new URL(url);
+    pedidos.push(u.pathname + u.search);
+    const dados = rotas[u.pathname];
+    if (dados === undefined) return resp(404, {});
+    const etag = `"${JSON.stringify(dados).length}"`;
+    if (op.headers['If-None-Match'] === etag) return resp(304, null);
+    return resp(200, dados, { etag });
+  };
+  return { fetchFn, pedidos, rotas };
+}
+
+test('fonte ao vivo: descobre, calcula e reaproveita o ETag na leitura seguinte', async () => {
+  const { fetchFn, pedidos } = githubFalso();
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  const r = await fonte.ler();
+  assert.equal(r.ok, true, r.mensagem);
+  const e = r.doc.escopos.demo;
+  assert.equal(e.features[0].estado, 'aguardando-merge');
+  assert.equal(e.features[0].feitas, 1);
+  assert.equal(e.prs[0].estado, 'aguardando-merge');
+  assert.equal(e.suaVez[0].acao, 'fazer-merge');
+  const primeira = pedidos.length;
+  const r2 = await fonte.ler();
+  assert.equal(r2.ok, true);
+  assert.equal(r2.uso.reaproveitadas > 0, true);
+  assert.equal(pedidos.length - primeira > 0, true);
+  // a descoberta não se repete dentro de 10 minutos
+  assert.equal(pedidos.slice(primeira).filter((p) => p.endsWith('/contents/config.md')).length, 0);
+  assert.deepEqual(r2.doc.escopos.demo.features, e.features);
+});
+
+test('fonte ao vivo: mudança no GitHub aparece na leitura seguinte', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') });
+  assert.equal((await fonte.ler()).doc.escopos.demo.prs.length, 1);
+  rotas['/repos/airbruno/demo/pulls'] = [];
+  assert.equal((await fonte.ler()).doc.escopos.demo.prs.length, 0);
+});
+
+test('fonte ao vivo: erros viram resultado, sem lançar e sem o token', async () => {
+  const f401 = criarFonte({ token: 'segredo', dono: 'airbruno', repos: ['demo'], fetchFn: async () => resp(401, {}) });
+  const r = await f401.ler();
+  assert.equal(r.ok, false);
+  assert.equal(r.erro, 'token');
+  assert.ok(!JSON.stringify(r).includes('segredo'));
+  const vazio = await criarFonte({ token: 't', dono: 'airbruno', repos: ['x'], fetchFn: async () => resp(404, {}) }).ler();
+  assert.equal(vazio.erro, 'caminho');
+  const invalido = await criarFonte({ token: 't', dono: '../x', fetchFn: async () => { throw new Error('não devia chamar'); } }).ler();
+  assert.equal(invalido.erro, 'caminho');
+});
+
+test('fonte ao vivo: vault fora do alcance do token só tira as notas', async () => {
+  const { fetchFn } = githubFalso();
+  const com403 = async (url, op) => (url.includes('knowledge-vault') ? resp(403, {}, { 'x-ratelimit-remaining': '50' }) : fetchFn(url, op));
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: com403, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true);
+  assert.equal(r.doc.escopos.geral.metricas.conhecimento[0].valor, 0);
+});

@@ -13,8 +13,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução e o gancho de bloqueio. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
-| `metricas/` | O script de métricas, que gera o `metricas.json` do Mission Control. |
-| `mission-control/` | O Mission Control: painel web só de leitura (PWA), o esquema do `metricas.json` e um arquivo de exemplo. |
+| `mission-control/` | O Mission Control: painel web só de leitura (PWA) que lê o GitHub ao vivo, o esquema do documento e um arquivo de exemplo. |
 
 ## Fichas
 
@@ -30,11 +29,11 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 ## Estado
 
-Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de teste e Logbook) e o painel do passo 6a. Passo 6b: o script de métricas.
+Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de teste e Logbook) e o painel do passo 6a. Passo 6b: métricas calculadas ao vivo pelo próprio painel, sem repositório de dados.
 
 ## Mission Control
 
-Painel em `mission-control/`, publicado pelo GitHub Pages em https://airbruno.github.io/agent-core/ (quando o Pages estiver ativo, com a fonte "GitHub Actions"). Sem token, mostra os dados de exemplo. Para ver os dados reais, abra as configurações do painel e cole um token fine-grained só de leitura (Contents: read) restrito ao repositório privado de dados, com validade curta. O token fica só no aparelho. No iPhone, abra no Safari e use Compartilhar › Adicionar à Tela de Início; cole o token dentro do app instalado, que tem armazenamento próprio.
+Painel em `mission-control/`, publicado pelo GitHub Pages em https://airbruno.github.io/agent-core/ (quando o Pages estiver ativo, com a fonte "GitHub Actions"). Sem token, mostra os dados de exemplo. Para ver os dados ao vivo, abra as configurações do painel e cole um token fine-grained só de leitura (Contents, Issues, Pull requests, Checks e Metadata: read), com acesso aos repositórios dos projetos e ao `knowledge-vault`, e validade curta. O token fica só no aparelho. O painel consulta o GitHub a cada 15, 30 (padrão) ou 60 segundos enquanto a aba está visível, usa ETag para não gastar o limite da API e calcula tudo no aparelho. Não existe repositório de dados nem script diário. No iPhone, abra no Safari e use Compartilhar › Adicionar à Tela de Início; cole o token dentro do app instalado, que tem armazenamento próprio.
 
 Rodar localmente: `python3 -m http.server 8765 -d mission-control` e abrir http://localhost:8765/.
 

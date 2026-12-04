@@ -12,8 +12,6 @@ permissoes:
     - escrever: todos-os-repositorios
       via: pr
     - escrever: issue-mae
-    - executar: script-de-metricas
-    - escrever: repositorio-de-dados
   negado: []
 ---
 
@@ -21,7 +19,7 @@ permissoes:
 
 ## Permissões (texto do contrato)
 
-Lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de features paradas, escreve direto na issue mãe; executa o script de métricas do agent-core e publica o resultado direto no repositório de dados. Nunca apaga nada diretamente.
+Lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de features paradas, escreve direto na issue mãe. Nunca apaga nada diretamente.
 
 ## Regras de comportamento
 
@@ -31,9 +29,9 @@ Lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de f
 - PRs de skills e de vault entram pelo merge automático do CI; o PR de atualização de versão espera o merge do dono do projeto.
 - No início, o dono do projeto dispara a feature de exemplo no repositório de teste ao lançar uma versão; o mantenedor só confere o resultado.
 
-## Vigia de features paradas e métricas
+## Vigia de features paradas
 
-O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez". E roda, uma vez por dia, o script de métricas do agent-core e publica o `metricas.json` no repositório de dados.
+O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
 
 ## Atualização de versão
 

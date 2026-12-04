@@ -1,15 +1,20 @@
-// Tela do Mission Control: lê o metricas.json (exemplo ou repositório privado) e
-// desenha o escopo escolhido. Só leitura. Toda a lógica de dados está em dados.mjs.
-// Regras de segurança: dado do JSON só entra por textContent; link só para
+// Tela do Mission Control: lê o GitHub ao vivo (ou o exemplo, sem token), calcula
+// no aparelho e desenha o escopo escolhido. Só leitura. A lógica de dados está em
+// dados.mjs (visão), vivo.mjs (fonte ao vivo), coletar.mjs, calcular.mjs e github.mjs.
+// Regras de segurança: dado do GitHub só entra por textContent; link só para
 // https://github.com/; o token nunca vai para URL, console ou DOM.
 
-import { validar, listarEscopos, montarEscopo, lerExemplo, lerRemoto, formatarData } from './dados.mjs';
+import { validar, listarEscopos, montarEscopo, lerExemplo, formatarData } from './dados.mjs';
+import { criarFonte, listaDeRepos } from './vivo.mjs';
 
-const CHAVES = { token: 'mc.token', repo: 'mc.repo', caminho: 'mc.caminho', ultimo: 'mc.ultimo', escopo: 'mc.escopo' };
-const PADRAO = { repo: 'airbruno/mission-control-dados', caminho: 'metricas.json' };
+const CHAVES = { token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', intervalo: 'mc.intervalo', ultimo: 'mc.ultimo', escopo: 'mc.escopo' };
+const CHAVES_ANTIGAS = ['mc.repo', 'mc.caminho']; // do tempo do repositório de dados
+const PADRAO = { dono: 'airbruno', repos: '', intervalo: 30 };
+const INTERVALOS = [15, 30, 60]; // segundos entre leituras
 const EXEMPLO = 'exemplo/metricas.json';
 const PREFIXO_LINK = 'https://github.com/';
-const INTERVALO_MINIMO_MS = 30_000; // entre leituras automáticas ao voltar para o app
+const ESPERA_MAXIMA_MS = 300_000;   // teto do recuo quando a rede falha
+const LIMITE_BAIXO = 300;           // chamadas restantes abaixo disso: espaça as leituras
 
 // ---------- Armazenamento (pode falhar em aba privada) ----------
 
@@ -32,7 +37,7 @@ function apagarTudo() {
 function lerUltimo() {
   try {
     const u = JSON.parse(guardado(CHAVES.ultimo) ?? 'null');
-    if (!u || typeof u !== 'object' || typeof u.lidoEm !== 'string') return null;
+    if (!u || typeof u !== 'object' || typeof u.lidoEm !== 'string' || u.fonte !== 'vivo') return null;
     if (validar(u.doc).length) return null;
     return u;
   } catch { return null; }
@@ -72,13 +77,19 @@ const classeTom = (tom) => (tom === 'erro' ? 'tom-erro' : tom === 'atencao' ? 't
 
 const estado = {
   doc: null,       // documento em tela
-  lidoEm: null,    // quando o painel leu esse documento (ISO)
+  lidoEm: null,    // quando o painel atualizou esse documento (ISO)
   aviso: null,     // { tipo: 'erro' | 'info', mensagem, extra, acao: 'config' | 'repetir' | null }
   carregando: false,
+  situacao: 'exemplo', // exemplo | ao-vivo | pausado | reconectando | limite | parado
+  ate: null,       // limite: instante em que a API volta
   escopo: escopoInicial(),
 };
 let geracao = 0;          // descarta respostas de leituras antigas
-let ultimaTentativa = 0;
+let chaveDoc = '';        // o documento sem a hora, para só redesenhar quando algo mudou
+let fonte = null;         // fonte ao vivo (guarda os ETags entre as leituras)
+let temporizador = null;
+let falhas = 0;           // leituras seguidas com falha de rede
+let ultimoUso = null;
 
 function escopoDoHash() {
   try { return decodeURIComponent(location.hash.replace(/^#/, '')); } catch { return ''; }
@@ -87,40 +98,113 @@ function escopoInicial() {
   return escopoDoHash() || guardado(CHAVES.escopo) || 'geral';
 }
 
-// ---------- Leitura ----------
+// ---------- Configuração ----------
+
+const dono = () => guardado(CHAVES.dono) || PADRAO.dono;
+const repos = () => guardado(CHAVES.repos) ?? PADRAO.repos;
+function intervaloMs() {
+  const n = Number(guardado(CHAVES.intervalo));
+  return (INTERVALOS.includes(n) ? n : PADRAO.intervalo) * 1000;
+}
+
+function novaFonte() {
+  const token = guardado(CHAVES.token);
+  fonte = token ? criarFonte({ token, dono: dono(), repos: listaDeRepos(repos()) }) : null;
+  ultimoUso = null;
+  falhas = 0;
+}
+
+const semHora = (doc) => JSON.stringify({ ...doc, geradoEm: null });
+
+// ---------- Leitura ao vivo ----------
 
 async function atualizar({ avisoSeDerCerto = null } = {}) {
   if (estado.carregando) return;
   const minha = ++geracao;
   estado.carregando = true;
-  ultimaTentativa = Date.now();
   desenharCabecalho();
 
-  const token = guardado(CHAVES.token);
-  const r = token
-    ? await lerRemoto({ token, repo: guardado(CHAVES.repo) || PADRAO.repo, caminho: guardado(CHAVES.caminho) || PADRAO.caminho })
-    : await lerExemplo(EXEMPLO);
+  const r = fonte ? await fonte.ler() : await lerExemplo(EXEMPLO);
   if (minha !== geracao) return; // as configurações mudaram no meio da leitura
 
   estado.carregando = false;
   if (r.ok) {
-    estado.doc = r.doc;
+    falhas = 0;
+    const mudou = !estado.doc || chaveDoc !== semHora(r.doc);
     estado.lidoEm = new Date().toISOString();
-    estado.aviso = avisoSeDerCerto;
-    if (token) guardar(CHAVES.ultimo, JSON.stringify({ doc: r.doc, lidoEm: estado.lidoEm }));
-  } else {
-    // O último documento bom continua na tela: o que já está aberto, senão o guardado.
-    const ultimo = estado.doc ? { doc: estado.doc, lidoEm: estado.lidoEm } : (token ? lerUltimo() : null);
-    estado.doc = ultimo ? ultimo.doc : null;
-    estado.lidoEm = ultimo ? ultimo.lidoEm : null;
-    estado.aviso = {
-      tipo: 'erro',
-      mensagem: r.mensagem,
-      extra: ultimo && ultimo.lidoEm ? `Mostrando a última leitura de ${formatarData(ultimo.lidoEm)}.` : '',
-      acao: token && (r.erro === 'token' || r.erro === 'caminho') ? 'config' : 'repetir',
-    };
+    estado.situacao = fonte ? 'ao-vivo' : 'exemplo';
+    estado.ate = null;
+    ultimoUso = r.uso ?? null;
+    const avisos = r.avisos ?? [];
+    estado.aviso = avisoSeDerCerto ?? (avisos.length
+      ? { tipo: 'info', mensagem: `${avisos.length} ${avisos.length === 1 ? 'aviso' : 'avisos'} nos dados`, extra: avisos.slice(0, 2).join(' '), acao: null }
+      : null);
+    if (mudou) {
+      estado.doc = r.doc;
+      chaveDoc = semHora(r.doc);
+      if (fonte) guardar(CHAVES.ultimo, JSON.stringify({ doc: r.doc, lidoEm: estado.lidoEm, fonte: 'vivo' }));
+      desenhar();
+    } else {
+      desenharCabecalho();
+      desenharAviso();
+    }
+    return;
   }
+
+  // O último documento bom continua na tela: o que já está aberto, senão o guardado.
+  const ultimo = estado.doc ? { doc: estado.doc, lidoEm: estado.lidoEm } : (fonte ? lerUltimo() : null);
+  estado.doc = ultimo ? ultimo.doc : null;
+  estado.lidoEm = ultimo ? ultimo.lidoEm : null;
+  if (estado.doc) chaveDoc = semHora(estado.doc);
+  const precisaConfig = fonte && (r.erro === 'token' || r.erro === 'caminho');
+  estado.situacao = !fonte ? 'exemplo' : precisaConfig ? 'parado' : r.erro === 'limite' ? 'limite' : 'reconectando';
+  estado.ate = r.erro === 'limite' ? r.ate ?? null : null;
+  if (r.erro === 'rede' || r.erro === 'formato' || r.erro === 'esquema') falhas += 1;
+  estado.aviso = {
+    tipo: 'erro',
+    mensagem: r.mensagem,
+    extra: ultimo && ultimo.lidoEm ? `Mostrando a última leitura de ${formatarData(ultimo.lidoEm)}.` : '',
+    acao: precisaConfig ? 'config' : 'repetir',
+  };
   desenhar();
+}
+
+// Espera até a próxima leitura; null = não ler sozinho (sem token ou configuração a corrigir).
+function proximaEspera() {
+  if (!fonte || estado.situacao === 'parado') return null;
+  const base = intervaloMs();
+  if (estado.situacao === 'limite') {
+    const ate = estado.ate ? estado.ate - Date.now() + 1000 : 0;
+    return Math.min(Math.max(ate, 60_000), 3_600_000);
+  }
+  if (falhas > 0) return Math.min(base * 2 ** falhas, ESPERA_MAXIMA_MS);
+  if (ultimoUso && ultimoUso.restante !== null && ultimoUso.restante < LIMITE_BAIXO) return Math.max(base, 120_000);
+  return base;
+}
+
+function agendar() {
+  clearTimeout(temporizador);
+  temporizador = null;
+  if (document.visibilityState !== 'visible') return; // volta ao vivo ao reabrir a aba
+  const espera = proximaEspera();
+  if (espera !== null) temporizador = setTimeout(ciclo, espera);
+}
+
+async function ciclo() {
+  clearTimeout(temporizador);
+  temporizador = null;
+  await atualizar();
+  agendar();
+}
+
+function aoMudarVisibilidade() {
+  if (document.visibilityState === 'visible') {
+    if (fonte) ciclo(); // reabriu: atualiza já, depois segue no ritmo
+  } else {
+    clearTimeout(temporizador);
+    temporizador = null;
+    if (fonte && estado.situacao === 'ao-vivo') { estado.situacao = 'pausado'; desenharCabecalho(); }
+  }
 }
 
 // ---------- Desenho ----------
@@ -157,13 +241,15 @@ function desenharCabecalho() {
 
   const doc = estado.doc;
   $('selo-exemplo').hidden = !(doc && doc.exemplo === true);
+  desenharSeloVivo();
   $('leitura').hidden = !doc;
   const nav = $('escopos');
   if (!doc) { limpar(nav); return; }
 
   const v = montarEscopo(doc, estado.escopo);
   $('gerado-em').textContent = v.geradoEm;
-  $('ultima-leitura').textContent = formatarData(estado.lidoEm);
+  $('bloco-gerado').hidden = !v.exemplo; // ao vivo, "gerado em" é a própria atualização
+  $('ultima-leitura').textContent = v.exemplo ? formatarData(estado.lidoEm) : horaDe(estado.lidoEm);
   $('periodo').textContent = v.periodo;
 
   const focado = document.activeElement?.dataset?.escopo;
@@ -177,6 +263,33 @@ function desenharCabecalho() {
     nav.append(b);
     if (focado === e.id) b.focus();
   }
+}
+
+const horaDe = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+};
+
+const SELOS = {
+  'ao-vivo': ['Ao vivo', 'ok'],
+  'pausado': ['Pausado: aba em segundo plano', 'atencao'],
+  'reconectando': ['Reconectando…', 'atencao'],
+  'limite': ['Limite da API do GitHub', 'atencao'],
+  'parado': ['Parado: confira as configurações', 'erro'],
+};
+
+function desenharSeloVivo() {
+  const selo = $('selo-vivo');
+  const def = fonte ? SELOS[estado.situacao] : null;
+  selo.hidden = !def;
+  if (!def) return;
+  let texto = def[0];
+  if (estado.situacao === 'limite' && estado.ate) texto += ` até ${horaDe(new Date(estado.ate).toISOString()).slice(0, 5)}`;
+  selo.textContent = texto;
+  selo.dataset.tom = def[1];
+  selo.title = ultimoUso
+    ? `Leituras: ${ultimoUso.requisicoes}, das quais ${ultimoUso.reaproveitadas} sem custo (nada mudou). Limite restante da API: ${ultimoUso.restante ?? 'desconhecido'}.`
+    : '';
 }
 
 function desenharAviso() {
@@ -377,8 +490,9 @@ function abrirConfig() {
   const campoToken = $('campo-token');
   campoToken.value = '';
   campoToken.placeholder = temToken ? 'token salvo' : '';
-  $('campo-repo').value = guardado(CHAVES.repo) || PADRAO.repo;
-  $('campo-caminho').value = guardado(CHAVES.caminho) || PADRAO.caminho;
+  $('campo-dono').value = dono();
+  $('campo-repos').value = repos();
+  $('campo-intervalo').value = String(intervaloMs() / 1000);
   $('config-estado').textContent = temToken
     ? 'Há um token salvo neste aparelho. Deixe o campo vazio para manter o mesmo.'
     : 'Nenhum token salvo: o painel mostra dados de exemplo.';
@@ -395,12 +509,13 @@ function fecharConfig() {
 function salvarConfig(evento) {
   evento.preventDefault(); // nada é enviado: os valores só vão para o localStorage
   const token = $('campo-token').value.trim();
-  const repo = $('campo-repo').value.trim() || PADRAO.repo;
-  const caminho = $('campo-caminho').value.trim() || PADRAO.caminho;
-  // Fonte nova (token, repositório ou caminho): a última leitura guardada não vale mais.
-  const mudouFonte = Boolean(token) || repo !== (guardado(CHAVES.repo) || PADRAO.repo) || caminho !== (guardado(CHAVES.caminho) || PADRAO.caminho);
+  const novoDono = $('campo-dono').value.trim() || PADRAO.dono;
+  const novosRepos = listaDeRepos($('campo-repos').value).join(', ');
+  const intervalo = INTERVALOS.includes(Number($('campo-intervalo').value)) ? $('campo-intervalo').value : String(PADRAO.intervalo);
+  // Fonte nova (token, dono ou repositórios): a última leitura guardada não vale mais.
+  const mudouFonte = Boolean(token) || novoDono !== dono() || novosRepos !== repos();
   if (mudouFonte) { try { localStorage.removeItem(CHAVES.ultimo); } catch { /* sem armazenamento */ } }
-  let salvou = guardar(CHAVES.repo, repo) && guardar(CHAVES.caminho, caminho);
+  let salvou = guardar(CHAVES.dono, novoDono) && guardar(CHAVES.repos, novosRepos) && guardar(CHAVES.intervalo, intervalo);
   if (token) salvou = guardar(CHAVES.token, token) && salvou;
   fecharConfig();
   if (!salvou) {
@@ -422,22 +537,27 @@ function apagarConfig() {
 // Depois de mudar as configurações: larga a leitura em curso e o que está em tela.
 function recomecar(avisoSeDerCerto = null) {
   geracao += 1;
+  clearTimeout(temporizador);
   estado.carregando = false;
-  const ultimo = guardado(CHAVES.token) ? lerUltimo() : null;
+  novaFonte();
+  const ultimo = fonte ? lerUltimo() : null;
   estado.doc = ultimo ? ultimo.doc : null;
   estado.lidoEm = ultimo ? ultimo.lidoEm : null;
+  chaveDoc = ultimo ? semHora(ultimo.doc) : '';
+  estado.situacao = fonte ? 'reconectando' : 'exemplo';
   estado.aviso = null;
-  atualizar({ avisoSeDerCerto });
   desenhar();
+  ciclo().then(() => { if (avisoSeDerCerto && estado.situacao === 'exemplo') { estado.aviso = avisoSeDerCerto; desenharAviso(); } });
 }
 
 // ---------- Início ----------
 
 function iniciar() {
-  $('btn-atualizar').addEventListener('click', () => atualizar());
+  CHAVES_ANTIGAS.forEach((k) => { try { localStorage.removeItem(k); } catch { /* sem armazenamento */ } });
+  $('btn-atualizar').addEventListener('click', () => ciclo());
   $('btn-config').addEventListener('click', abrirConfig);
   $('aviso-acao').addEventListener('click', (e) => {
-    if (e.currentTarget.dataset.acao === 'config') abrirConfig(); else atualizar();
+    if (e.currentTarget.dataset.acao === 'config') abrirConfig(); else ciclo();
   });
   $('config-form').addEventListener('submit', salvarConfig);
   $('config-fechar').addEventListener('click', fecharConfig);
@@ -448,15 +568,22 @@ function iniciar() {
     const id = escopoDoHash();
     if (id && id !== estado.escopo) escolherEscopo(id, { doHash: true });
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - ultimaTentativa > INTERVALO_MINIMO_MS) atualizar();
+  document.addEventListener('visibilitychange', aoMudarVisibilidade);
+  window.addEventListener('online', () => { if (fonte && document.visibilityState === 'visible') ciclo(); });
+  window.addEventListener('offline', () => {
+    if (!fonte) return;
+    clearTimeout(temporizador);
+    estado.situacao = 'reconectando';
+    desenharCabecalho();
   });
 
+  novaFonte();
   // Com token, mostra logo a última leitura guardada enquanto busca a nova.
-  const ultimo = guardado(CHAVES.token) ? lerUltimo() : null;
-  if (ultimo) { estado.doc = ultimo.doc; estado.lidoEm = ultimo.lidoEm; }
-  atualizar();
+  const ultimo = fonte ? lerUltimo() : null;
+  if (ultimo) { estado.doc = ultimo.doc; estado.lidoEm = ultimo.lidoEm; chaveDoc = semHora(ultimo.doc); }
+  estado.situacao = fonte ? 'reconectando' : 'exemplo';
   desenhar();
+  ciclo();
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* sw.js ainda não publicado */ });
 }
