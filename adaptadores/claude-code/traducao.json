@@ -26,6 +26,7 @@
     "executar:comandos-de-verificacao": ["Bash"],
     "executar:atualizacao-do-vault": ["Bash"],
     "executar:script-de-metricas": ["Bash"],
+    "escrever:repositorio-de-dados": ["Bash"],
     "comentar:issue-mae": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
     "comentar:sub-issue-da-tarefa": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
     "comentar:pr-da-tarefa": ["mcp__github__pull_request_read", "mcp__github__add_issue_comment", "Bash"],

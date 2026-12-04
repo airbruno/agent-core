@@ -13,6 +13,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução e o gancho de bloqueio. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
+| `metricas/` | O script de métricas, que gera o `metricas.json` do Mission Control. |
 | `mission-control/` | O Mission Control: painel web só de leitura (PWA), o esquema do `metricas.json` e um arquivo de exemplo. |
 
 ## Fichas
@@ -29,7 +30,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 ## Estado
 
-Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de teste e Logbook) e o painel do passo 6a. Próximo: o script de métricas (6b).
+Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de teste e Logbook) e o painel do passo 6a. Passo 6b: o script de métricas.
 
 ## Mission Control
 
