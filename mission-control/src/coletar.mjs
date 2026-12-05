@@ -2,7 +2,7 @@
 // normalizados (datas como Date); quem calcula é o calcular.mjs.
 // Fonte das regras: docs/CONTRATO.md ("Métricas do workflow").
 
-import { emParalelo } from './github.mjs';
+import { emParalelo, ErroGitHub } from './github.mjs';
 import { eMae, maeDoFinal } from './calcular.mjs';
 
 export const REPOSITORIO_VAULT = 'knowledge-vault';
@@ -91,13 +91,21 @@ export async function coletarProjeto(gh, projeto, desde) {
   });
 
   const checks = {};
+  const avisos = [];
   if (projeto.cfg['ci-externo']) {
     await emParalelo(finais, PARALELO, async (p) => {
-      const dados = (await gh.get(`/repos/${repo}/commits/${p.sha}/check-runs`, { per_page: 100 })) ?? {};
-      checks[p.numero] = (dados.check_runs ?? []).map((c) => ({ app: c.app?.slug ?? '', estado: c.status, conclusao: c.conclusion ?? null }));
+      try {
+        const dados = (await gh.get(`/repos/${repo}/commits/${p.sha}/check-runs`, { per_page: 100 })) ?? {};
+        checks[p.numero] = (dados.check_runs ?? []).map((c) => ({ app: c.app?.slug ?? '', estado: c.status, conclusao: c.conclusion ?? null }));
+      } catch (e) {
+        // Token sem a permissão Checks: o painel segue, só sem o estado do CI externo.
+        if (!(e instanceof ErroGitHub) || e.codigo !== 'token') throw e;
+        checks[p.numero] = [];
+        if (!avisos.length) avisos.push(`${repo}: o token não lê os checks do CI externo; o estado do CI não aparece.`);
+      }
     });
   }
-  return { id: projeto.id, repo, cfg: projeto.cfg, issues, prs, comentarios, eventos, checks };
+  return { id: projeto.id, repo, cfg: projeto.cfg, issues, prs, comentarios, eventos, checks, avisos };
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.

@@ -145,3 +145,13 @@ test('fonte ao vivo: vault fora do alcance do token só tira as notas', async ()
   assert.equal(r.ok, true);
   assert.equal(r.doc.escopos.geral.metricas.conhecimento[0].valor, 0);
 });
+
+test('fonte ao vivo: token sem Checks não derruba o painel e vira aviso', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo/contents/config.md'] = { encoding: 'base64', content: Buffer.from('projeto: demo\nversao-agent-core: v5\nci-externo: xcode-cloud\n').toString('base64') };
+  const sem = async (url, op) => (url.includes('/check-runs') ? resp(403, {}, { 'x-ratelimit-remaining': '50' }) : fetchFn(url, op));
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: sem, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.equal(r.doc.escopos.demo.prs.length, 1);
+  assert.match(r.avisos[0], /checks do CI externo/);
+});

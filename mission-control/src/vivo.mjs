@@ -50,6 +50,7 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         throw e;
       });
       const { doc, avisos } = montar(brutos, notas, t, t, dono);
+      avisos.push(...brutos.flatMap((b) => b.avisos ?? []));
       const erros = validar(doc);
       if (erros.length) return { ok: false, erro: 'esquema', mensagem: `O cálculo gerou um documento fora do esquema: ${erros.slice(0, 2).join(' ')}` };
       return { ok: true, doc, avisos, uso: { ...gh.estado } };
