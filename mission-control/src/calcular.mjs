@@ -2,10 +2,10 @@
 // coletar.mjs leu do GitHub. Sem DOM, sem rede e sem armazenamento.
 // Tudo sai de etiquetas, PRs, issues e dos marcadores fixos do contrato
 // ("Rodada N de 3", "Tentativa N de 2", "Motivo:", "Execução: <agente>").
-// Gera o documento no formato de mission-control/ESQUEMA.md (esquema 1).
+// Gera o documento no formato de mission-control/ESQUEMA.md (esquema 2).
 // Fonte das regras: docs/CONTRATO.md ("Métricas do workflow").
 
-export const ESQUEMA = 1;
+export const ESQUEMA = 2;
 export const DIAS_PERIODO = 7;
 export const MARGEM_DIAS = 30; // quanto antes do período ainda se lê para achar rodadas, tentativas e criações
 
@@ -93,34 +93,55 @@ export function maeDoFinal(pr, maes) {
 
 // ---------- Métricas ----------
 
-function metrica(id, valor, nota = null, detalhe = undefined) {
+const DIA_MS = 86_400_000;
+const TOQUES_PREVISTOS = 2; // aprovar o plano e fazer o merge: o resto é intervenção não prevista
+
+// Percentil por posição (o menor valor que cobre a fração p dos dados).
+export function percentil(valores, p, casas = 2) {
+  const v = valores.filter((x) => x !== null && x !== undefined).sort((a, b) => a - b);
+  return v.length ? arredondar(v[Math.max(0, Math.ceil(p * v.length) - 1)], casas) : null;
+}
+
+function metrica(id, valor, nota = null, detalhe = undefined, p90 = undefined) {
   const m = { id, valor };
   if (nota) m.nota = nota;
   if (detalhe !== undefined) m.detalhe = detalhe;
+  if (p90 !== undefined && p90 !== null) m.p90 = p90;
   return m;
 }
 
+// Métricas de uma janela [inicio, fim]. Só as que dependem de eventos dentro da
+// janela podem ser recalculadas para outras janelas (ver SEM_TENDENCIA).
 export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
   const noPeriodo = (d) => d !== null && d !== undefined && inicio <= d && d <= fim;
+  const dias = Math.max(1, Math.round((fim - inicio + 1) / DIA_MS));
   const tarefasMescladas = [];
   const finaisMesclados = [];
   const ciclosTarefa = [];
   const ciclosFeature = [];
   const rodadasPrs = [];
   const naoVerificados = [];
+  const temposRetrabalho = [];
+  const recuperacoes = [];
   const esperas = [];
+  const paresEspera = []; // [espera, ciclo] do mesmo PR final
   const chamadas = [];
   const ciExt = [];
   const execFeature = [];
   const execProjeto = [];
   const falhasCi = [];       // [projeto, chave do PR] de cada execução com falha
   let execucoesCi = 0;       // execuções concluídas (sucesso ou falha)
+  let reexecucoesCi = 0;
   let falhas = 0;
   let tentativasFechadas = 0;
   let subAtivas = 0;
   let bloqueadas = 0;
   let ajustes = 0;
   let paradas = 0;
+  let featuresAtivas = 0;
+  let featuresComRetrabalho = 0;
+  let entregues = 0;         // features concluídas que tinham uma issue mãe
+  let entreguesComFalha = 0; // ...e precisaram de tarefa de correção
   let temCi = false;
   const porMotivo = {};
 
@@ -128,11 +149,16 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
     const issues = new Map(p.issues.map((i) => [i.numero, i]));
     const maes = p.issues.filter(eMae);
     const com = p.comentarios;
+    const comCorrecao = (mae) => tarefasDaMae(mae).some((n) => issues.has(n) && tentativa(issues.get(n), com));
     for (const pr of p.prs) {
       if (pr.tipo === 'tarefa' && noPeriodo(pr.mesclado)) {
         tarefasMescladas.push(pr);
         const r = rodadas(pr, com);
         if (r) rodadasPrs.push(r);
+        if (r > 1) {
+          const primeiro = (com[pr.numero] ?? []).filter((c) => numeros(RE_RODADA, c.corpo).length).map((c) => c.criado.getTime());
+          if (primeiro.length) temposRetrabalho.push(horas(Math.min(...primeiro), pr.mesclado));
+        }
         const n = contarNaoVerificados(pr.corpo);
         if (n !== null) naoVerificados.push(n);
         for (const numero of fecha(pr)) {
@@ -145,15 +171,28 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
       if (pr.tipo === 'final' && noPeriodo(pr.mesclado)) {
         finaisMesclados.push(pr);
         const mae = maeDoFinal(pr, maes);
-        if (mae) ciclosFeature.push(horas(mae.criada, pr.mesclado));
+        if (mae) {
+          ciclosFeature.push(horas(mae.criada, pr.mesclado));
+          entregues += 1;
+          if (comCorrecao(mae)) entreguesComFalha += 1;
+        }
         const pedidos = (p.eventos[pr.numero] ?? [])
           .filter((e) => e.evento === 'assigned' && e.atribuido === dono && e.criado <= pr.mesclado)
           .map((e) => e.criado.getTime());
-        if (pedidos.length) esperas.push(horas(new Date(Math.max(...pedidos)), pr.mesclado));
+        if (pedidos.length) {
+          const espera = horas(Math.max(...pedidos), pr.mesclado);
+          esperas.push(espera);
+          if (mae) paresEspera.push([espera, horas(mae.criada, pr.mesclado)]);
+        }
       }
     }
     for (const i of p.issues) {
-      if (!eTarefa(i) || !(i.aberta || noPeriodo(i.criada) || noPeriodo(i.fechada))) continue;
+      if (!eTarefa(i)) continue;
+      if (!i.aberta && noPeriodo(i.fechada)) {
+        const marcas = (com[i.numero] ?? []).filter((c) => numeros(RE_MOTIVO, c.corpo).length).map((c) => c.criado.getTime());
+        if (marcas.length) recuperacoes.push(horas(Math.min(...marcas), i.fechada));
+      }
+      if (!(i.aberta || noPeriodo(i.criada) || noPeriodo(i.fechada))) continue;
       subAtivas += 1;
       const m = motivo(i.numero, com);
       if (m || i.etiquetas.includes('agente:bloqueada')) {
@@ -165,6 +204,10 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
     for (const mae of maes) {
       const ativa = mae.aberta || noPeriodo(mae.fechada) || noPeriodo(mae.criada);
       if (!ativa) continue;
+      featuresAtivas += 1;
+      const refs = tarefasDaMae(mae);
+      const maisDeUmaRodada = p.prs.some((pr) => pr.tipo === 'tarefa' && fecha(pr).some((n) => refs.includes(n)) && rodadas(pr, com) > 1);
+      if (comCorrecao(mae) || maisDeUmaRodada) featuresComRetrabalho += 1;
       ajustes += (com[mae.numero] ?? []).filter((c) => noPeriodo(c.criado) && c.corpo.includes('AJUSTES NECESSÁRIOS')).length;
       if (mae.aberta && secao(mae.corpo, 'Sua vez').includes('retomar esta feature')) paradas += 1;
       const ex = execucoes(mae, com);
@@ -177,6 +220,7 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
     for (const r of p.runs ?? []) {
       if (!noPeriodo(r.criado) || !CONCLUSOES_CI.includes(r.conclusao)) continue;
       execucoesCi += 1;
+      if ((r.tentativa ?? 1) > 1) reexecucoesCi += 1;
       if (CONCLUSOES_FALHA.includes(r.conclusao)) falhasCi.push([p.id, `${p.id}#${r.pr ?? r.sha}`]);
     }
     if (p.cfg['ci-externo']) {
@@ -189,67 +233,98 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
           execucoesCi += 1;
           if (CONCLUSOES_FALHA.includes(c.conclusao)) falhasCi.push([p.id, `${p.id}#${pr.numero}`]);
         }
-      }
-      for (const pr of p.prs) {
-        if (pr.tipo === 'final' && (pr.aberto || noPeriodo(pr.mesclado))) {
-          ciExt.push((p.checks[pr.numero] ?? []).filter((c) => c.app !== 'github-actions').length);
-        }
+        ciExt.push((p.checks[pr.numero] ?? []).filter((c) => c.app !== 'github-actions').length);
       }
     }
   }
 
   const idsProjetos = new Set(projetos.map((p) => p.id));
   const notas = notasVault.filter((n) => noPeriodo(n.mesclado) && (projetos.length > 1 || idsProjetos.has(n.arquivo.split('/')[0])));
-  const porProjeto = {};
-  for (const [id, n] of execProjeto) porProjeto[id] = (porProjeto[id] ?? 0) + n;
-  const falhasPorProjeto = {};
-  for (const [id] of falhasCi) falhasPorProjeto[id] = (falhasPorProjeto[id] ?? 0) + 1;
+  const somaPorProjeto = (pares) => {
+    const out = {};
+    for (const [id, n] of pares) out[id] = (out[id] ?? 0) + n;
+    return out;
+  };
+  const porProjeto = somaPorProjeto(execProjeto);
+  const falhasPorProjeto = somaPorProjeto(falhasCi.map(([id]) => [id, 1]));
   const prsComFalha = new Set(falhasCi.map(([, chave]) => chave)).size;
   const ordenado = (obj) => Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const sobreCiclo = soma(paresEspera.map(([, c]) => c));
 
   return {
     vazao: [
-      metrica('prs-tarefa-por-dia', arredondar(tarefasMescladas.length / DIAS_PERIODO, 1), 'média dos 7 dias'),
-      metrica('features-por-semana', finaisMesclados.length, 'PRs finais mesclados na semana'),
-      metrica('ciclo-tarefa', media(ciclosTarefa, 2), 'da criação da sub-issue ao merge na branch da feature'),
-      metrica('ciclo-feature', media(ciclosFeature, 2), 'da criação da issue mãe ao merge na principal'),
+      metrica('prs-tarefa-por-dia', arredondar(tarefasMescladas.length / dias, 1), 'PRs de tarefa mesclados por dia'),
+      metrica('features-por-semana', finaisMesclados.length, 'PRs finais mesclados: a frequência de entrega'),
+      metrica('ciclo-tarefa', percentil(ciclosTarefa, 0.5), 'mediana, da criação da sub-issue ao merge na branch da feature', undefined, percentil(ciclosTarefa, 0.9)),
+      metrica('ciclo-feature', percentil(ciclosFeature, 0.5), 'mediana (lead time), da criação da issue mãe ao merge na principal', undefined, percentil(ciclosFeature, 0.9)),
     ],
-    qualidade: [
+    dependencia: [
+      metrica('autonomia', fracao(chamadas.filter((c) => c <= TOQUES_PREVISTOS).length, chamadas.length),
+        `features sem intervenção além de aprovar o plano e fazer o merge (${chamadas.length} ativas)`),
+      metrica('intervencoes-nao-previstas', media(chamadas.map((c) => Math.max(0, c - TOQUES_PREVISTOS))), 'chamadas além dos 2 toques previstos, por feature'),
+      metrica('parcela-espera-dono', sobreCiclo ? Math.min(1, arredondar(soma(paresEspera.map(([e]) => e)) / sobreCiclo, 2)) : null,
+        'parcela do lead time gasta esperando por você'),
+      metrica('espera-pelo-dono', percentil(esperas, 0.5), 'mediana, da marcação como responsável ao merge do PR final', undefined, percentil(esperas, 0.9)),
+      metrica('chamadas-por-feature', media(chamadas), 'vezes em que você foi marcado como responsável, por feature'),
+    ],
+    retrabalho: [
       metrica('rodadas-por-pr', media(rodadasPrs), `${rodadasPrs.length} PRs de tarefa com veredito`),
-      metrica('aprovados-de-primeira', fracao(rodadasPrs.filter((r) => r === 1).length, rodadasPrs.length)),
+      metrica('aprovados-de-primeira', fracao(rodadasPrs.filter((r) => r === 1).length, rodadasPrs.length), 'PRs de tarefa aprovados na rodada 1'),
+      metrica('tempo-em-retrabalho', percentil(temposRetrabalho, 0.5), 'mediana, do primeiro veredito ao merge, só PRs com mais de 1 rodada', undefined, percentil(temposRetrabalho, 0.9)),
+      metrica('taxa-de-correcao', fracao(falhas, subAtivas), `${falhas} tarefas de correção em ${subAtivas} tarefas`),
+      metrica('features-com-retrabalho', fracao(featuresComRetrabalho, featuresAtivas), `${featuresComRetrabalho} de ${featuresAtivas} features, por correção ou mais de 1 rodada`),
+      metrica('ajustes-revisor-de-plano', ajustes, 'vereditos AJUSTES NECESSÁRIOS'),
+      metrica('reexecucoes-de-ci', reexecucoesCi, 'execuções de CI em PRs que precisaram de nova tentativa'),
+      metrica('nao-verificados-por-pr', media(naoVerificados), 'itens declarados como não verificados, por PR de tarefa'),
+    ],
+    confiabilidade: [
+      metrica('taxa-falha-de-mudanca', fracao(entreguesComFalha, entregues), `${entreguesComFalha} de ${entregues} features entregues precisaram de tarefa de correção`),
+      metrica('tempo-de-recuperacao', percentil(recuperacoes, 0.5), 'mediana, do bloqueio ou falha ao fechamento da tarefa', undefined, percentil(recuperacoes, 0.9)),
       metrica('tarefas-bloqueadas', fracao(bloqueadas, subAtivas), `${bloqueadas} de ${subAtivas} tarefas`,
         ordenado(porMotivo).map(([k, v]) => ({ rotulo: String(k), valor: v }))),
-      metrica('falhas-prova-feature', falhas, 'tarefas de correção abertas na semana'),
-      metrica('tentativas-correcao', tentativasFechadas, 'tarefas de correção mescladas na semana'),
-      metrica('nao-verificados-por-pr', media(naoVerificados), 'itens declarados por PR de tarefa'),
-    ],
-    planejamento: [
-      metrica('conflitos-por-feature', null, 'sem marcador fixo no contrato'),
-      metrica('correcoes-depois-do-plano', falhas, 'tarefas de correção (Tentativa N de 2)'),
-      metrica('ajustes-revisor-de-plano', ajustes, 'vereditos AJUSTES NECESSÁRIOS na semana'),
-    ],
-    atencao: [
-      metrica('espera-pelo-dono', media(esperas, 2), 'da marcação como responsável ao merge do PR final'),
-      metrica('chamadas-por-feature', media(chamadas), 'vezes em que o dono foi marcado como responsável'),
+      metrica('execucoes-ci-com-falha', falhasCi.length, 'execuções de CI em PRs que falharam',
+        ordenado(falhasPorProjeto).map(([k, v]) => ({ rotulo: k, valor: v }))),
+      metrica('taxa-falha-ci', fracao(falhasCi.length, execucoesCi), `${falhasCi.length} de ${execucoesCi} execuções concluídas (Actions e CI externo)`),
+      metrica('prs-com-falha-de-ci', prsComFalha, 'PRs com ao menos uma execução de CI que falhou'),
+      metrica('ci-externo-por-feature', temCi ? media(ciExt) : null, temCi ? 'checks do CI externo no PR final' : 'nenhum projeto declara CI externo'),
     ],
     saude: [
       metrica('features-paradas', paradas, 'marcadas pela vigia'),
-      metrica('ci-externo-por-feature', temCi ? media(ciExt) : null,
-        temCi ? 'checks do CI externo no PR final' : 'nenhum projeto declara CI externo'),
       metrica('execucoes-por-feature', media(execFeature), 'linhas Execução: na issue mãe'),
-      metrica('execucoes-por-projeto', soma(Object.values(porProjeto)), 'features ativas na semana',
+      metrica('execucoes-por-projeto', soma(Object.values(porProjeto)), 'features ativas no período',
         ordenado(porProjeto).map(([k, v]) => ({ rotulo: k, valor: v }))),
-      metrica('execucoes-ci-com-falha', falhasCi.length, 'execuções de CI em PRs que falharam na semana',
-        ordenado(falhasPorProjeto).map(([k, v]) => ({ rotulo: k, valor: v }))),
-      metrica('taxa-falha-ci', fracao(falhasCi.length, execucoesCi), `${falhasCi.length} de ${execucoesCi} execuções concluídas (Actions e CI externo)`),
-      metrica('prs-com-falha-de-ci', prsComFalha, 'PRs com ao menos uma execução de CI que falhou na semana'),
     ],
     conhecimento: [
-      metrica('notas-criadas', notas.length, 'notas novas no vault na semana'),
+      metrica('notas-criadas', notas.length, 'notas novas no vault'),
       metrica('skills-criadas', null, 'sem fonte ainda'),
       metrica('skills-promovidas', null, 'sem fonte ainda'),
     ],
   };
+}
+
+// Métricas que dependem do estado de agora (itens abertos), não só de eventos
+// da janela: não têm período anterior nem série diária.
+export const SEM_TENDENCIA = new Set(['autonomia', 'intervencoes-nao-previstas', 'chamadas-por-feature', 'taxa-de-correcao',
+  'features-com-retrabalho', 'tarefas-bloqueadas', 'ci-externo-por-feature', 'features-paradas', 'execucoes-por-feature',
+  'execucoes-por-projeto', 'skills-criadas', 'skills-promovidas']);
+
+// Valor atual com o período anterior e a série diária (7 pontos, do mais antigo ao mais novo).
+export function calcularComTendencia(projetos, notasVault, inicio, fim, dono) {
+  const atual = calcularMetricas(projetos, notasVault, inicio, fim, dono);
+  const anterior = calcularMetricas(projetos, notasVault, new Date(inicio.getTime() - DIAS_PERIODO * DIA_MS), new Date(inicio.getTime() - 1), dono);
+  const diarias = Array.from({ length: DIAS_PERIODO }, (_, k) => {
+    const ini = new Date(inicio.getTime() + k * DIA_MS);
+    return calcularMetricas(projetos, notasVault, ini, new Date(ini.getTime() + DIA_MS - 1), dono);
+  });
+  for (const [grupo, lista] of Object.entries(atual)) {
+    for (const m of lista) {
+      if (SEM_TENDENCIA.has(m.id)) continue;
+      const em = (g) => g[grupo].find((x) => x.id === m.id);
+      m.anterior = em(anterior)?.valor ?? null;
+      m.serie = diarias.map((d) => em(d)?.valor ?? null);
+    }
+  }
+  return atual;
 }
 
 // ---------- Listas ----------
@@ -278,10 +353,11 @@ function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
     if (m) { chaves.add(`${v.acao}|mae${m[1]}`); maesCobertas.add(Number(m[1])); }
   };
   suaVez.forEach(marcar);
-  const juntar = (acao, titulo, detalhe, link, mae = null) => {
+  const juntar = (acao, titulo, detalhe, link, mae = null, desde = null) => {
     if (chaves.has(`${acao}|${link}`) || (mae !== null && chaves.has(`${acao}|mae${mae}`))) return;
     if (acao === 'revisar' && links.has(link)) return; // já aparece com uma ação mais específica
     const item = { projeto: p.id, acao, titulo: titulo.slice(0, 140), detalhe: detalhe.slice(0, 140), link };
+    if (desde) item.desde = isoZ(desde);
     suaVez.push(item);
     marcar({ ...item, detalhe: mae !== null ? `Feature #${mae}` : item.detalhe });
     if (mae !== null) maesCobertas.add(mae);
@@ -289,15 +365,15 @@ function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
 
   for (const { mae, estado, finais, refs } of infos) {
     const detalhe = `Feature #${mae.numero}: ${mae.titulo}`;
-    if (estado === 'aguardando-merge' && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}`, detalhe, finais[0].link, mae.numero);
-    if (estado === 'aguardando-plano') juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero);
+    if (estado === 'aguardando-merge' && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}`, detalhe, finais[0].link, mae.numero, ultimaMarca(p, [mae.numero, finais[0].numero], dono) ?? mae.atualizada);
+    if (estado === 'aguardando-plano') juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero, ultimaMarca(p, [mae.numero], dono) ?? mae.atualizada);
     for (const i of abertas) {
-      if (refs.includes(i.numero) && eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, `${detalhe} · ${i.titulo}`, i.link);
+      if (refs.includes(i.numero) && eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, `${detalhe} · ${i.titulo}`, i.link, null, i.atualizada);
     }
   }
   // Tarefa bloqueada que nenhuma feature em andamento traz.
   for (const i of abertas) {
-    if (eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, i.titulo, i.link);
+    if (eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, i.titulo, i.link, null, i.atualizada);
   }
   if (dono) {
     for (const pr of prsAbertos) {
@@ -306,19 +382,27 @@ function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
       for (const r of [...(p.reviews?.[pr.numero] ?? [])].sort((a, b) => a.quando - b.quando)) {
         if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.estado)) ultimos.set(r.usuario, r.estado);
       }
-      if (seu && [...ultimos.values()].includes('CHANGES_REQUESTED')) juntar('responder-revisao', `Responder à revisão do PR #${pr.numero}`, pr.titulo, pr.link);
-      else if ((pr.revisores ?? []).includes(dono) && !pr.rascunho) juntar('revisar', `Revisar o PR #${pr.numero}`, pr.titulo, pr.link);
-      else if ((pr.atribuidos ?? []).includes(dono)) juntar('revisar', `PR #${pr.numero} atribuído a você`, pr.titulo, pr.link);
+      if (seu && [...ultimos.values()].includes('CHANGES_REQUESTED')) juntar('responder-revisao', `Responder à revisão do PR #${pr.numero}`, pr.titulo, pr.link, null, pr.criado);
+      else if ((pr.revisores ?? []).includes(dono) && !pr.rascunho) juntar('revisar', `Revisar o PR #${pr.numero}`, pr.titulo, pr.link, null, pr.criado);
+      else if ((pr.atribuidos ?? []).includes(dono)) juntar('revisar', `PR #${pr.numero} atribuído a você`, pr.titulo, pr.link, null, pr.criado);
     }
     for (const i of abertas) {
       const meu = (i.atribuidos ?? []).includes(dono);
-      if (meu && !eMae(i) && !i.etiquetas.includes('agente:bloqueada')) juntar('revisar', `Issue #${i.numero} atribuída a você`, i.titulo, i.link);
-      if (meu && eMae(i) && !maesCobertas.has(i.numero)) juntar('revisar', `Feature #${i.numero} atribuída a você`, i.titulo, i.link);
+      if (meu && !eMae(i) && !i.etiquetas.includes('agente:bloqueada')) juntar('revisar', `Issue #${i.numero} atribuída a você`, i.titulo, i.link, null, i.atualizada);
+      if (meu && eMae(i) && !maesCobertas.has(i.numero)) juntar('revisar', `Feature #${i.numero} atribuída a você`, i.titulo, i.link, null, ultimaMarca(p, [i.numero], dono) ?? i.atualizada);
     }
   }
   for (const r of p.aguardando ?? []) {
-    juntar('aprovar-execucao', `Aprovar a execução "${r.nome}"`, `${r.ramo}${r.pr ? ` · PR #${r.pr}` : ''}`, r.link);
+    juntar('aprovar-execucao', `Aprovar a execução "${r.nome}"`, `${r.ramo}${r.pr ? ` · PR #${r.pr}` : ''}`, r.link, null, r.criado);
   }
+}
+
+const isoZ = (d) => (d ? d.toISOString().replace(/\.\d{3}Z$/, 'Z') : null);
+
+// Quando o dono foi marcado pela última vez como responsável nestas issues e PRs.
+function ultimaMarca(p, numeros, dono) {
+  const datas = numeros.flatMap((n) => (p.eventos[n] ?? []).filter((e) => e.evento === 'assigned' && e.atribuido === dono).map((e) => e.criado.getTime()));
+  return datas.length ? new Date(Math.max(...datas)) : null;
 }
 
 export function listasDoProjeto(p, avisos, dono = null) {
@@ -372,9 +456,10 @@ export function listasDoProjeto(p, avisos, dono = null) {
       const texto = semComentarios(linha).trim().replace(/^[-* ]+/, '').trim();
       if (!texto || texto.toLowerCase().includes('nada pendente')) continue;
       const url = /https:\/\/github\.com\/\S+?(?=[)\s]|$)/.exec(texto);
+      const desde = ultimaMarca(p, [mae.numero, ...finais.map((f_) => f_.numero)], dono) ?? mae.atualizada;
       suaVez.push({ projeto: p.id, acao: classificarAcao(texto),
         titulo: texto.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').slice(0, 140),
-        detalhe: `Feature #${mae.numero}: ${mae.titulo}`.slice(0, 140), link: url ? url[0] : mae.link });
+        detalhe: `Feature #${mae.numero}: ${mae.titulo}`.slice(0, 140), link: url ? url[0] : mae.link, desde: isoZ(desde) });
     }
 
     const esperandoVoce = Boolean(corpoVez) && !corpoVez.toLowerCase().includes('nada pendente');
@@ -423,26 +508,44 @@ export function listasDoProjeto(p, avisos, dono = null) {
 
 const dia = (d) => d.toISOString().slice(0, 10);
 
+// Métricas do que está esperando por você agora: contagem e item mais antigo.
+function metricasDaFila(suaVez, agora) {
+  const porAcao = {};
+  for (const v of suaVez) porAcao[v.acao] = (porAcao[v.acao] ?? 0) + 1;
+  const idades = suaVez.filter((v) => v.desde).map((v) => (agora - new Date(v.desde)) / 3_600_000);
+  return [
+    metrica('fila-sua-vez', suaVez.length, 'itens esperando por você agora',
+      Object.entries(porAcao).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => ({ rotulo: k, valor: v }))),
+    metrica('item-mais-antigo', idades.length ? arredondar(Math.max(...idades), 2) : null, 'há quanto tempo o item mais antigo espera'),
+  ];
+}
+
 // `fim` é um Date (só vale o dia, em UTC). Devolve { doc, avisos }.
 export function montar(projetos, notasVault, fim, geradoEm, dono) {
   const avisos = [];
   const fimDia = new Date(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth(), fim.getUTCDate()));
-  const inicioDia = new Date(fimDia.getTime() - (DIAS_PERIODO - 1) * 86_400_000);
-  const inicio = inicioDia;
-  const fimInstante = new Date(fimDia.getTime() + 86_400_000 - 1);
+  const inicioDia = new Date(fimDia.getTime() - (DIAS_PERIODO - 1) * DIA_MS);
+  const fimInstante = new Date(fimDia.getTime() + DIA_MS - 1);
+  const anteriorInicio = new Date(inicioDia.getTime() - DIAS_PERIODO * DIA_MS);
+  const anteriorFim = new Date(inicioDia.getTime() - DIA_MS);
   const listas = Object.fromEntries(projetos.map((p) => [p.id, listasDoProjeto(p, avisos, dono)]));
+  const escopo = (ps, lista) => {
+    const metricas = calcularComTendencia(ps, notasVault, inicioDia, fimInstante, dono);
+    metricas.dependencia.push(...metricasDaFila(lista.suaVez, geradoEm));
+    return { ...lista, metricas };
+  };
   const escopos = {};
   const geral = { quebrou: [], features: [], suaVez: [], agentes: [], prs: [], issues: [] };
   for (const p of projetos) {
-    escopos[p.id] = { ...listas[p.id], metricas: calcularMetricas([p], notasVault, inicio, fimInstante, dono) };
+    escopos[p.id] = escopo([p], listas[p.id]);
     for (const k of Object.keys(geral)) geral[k].push(...listas[p.id][k]);
   }
-  escopos.geral = { ...geral, metricas: calcularMetricas(projetos, notasVault, inicio, fimInstante, dono) };
+  escopos.geral = escopo(projetos, geral);
   return {
     doc: {
       esquema: ESQUEMA,
       geradoEm: geradoEm.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      periodo: { inicio: dia(inicioDia), fim: dia(fimDia) },
+      periodo: { inicio: dia(inicioDia), fim: dia(fimDia), anterior: { inicio: dia(anteriorInicio), fim: dia(anteriorFim) } },
       projetos: projetos.map((p) => ({ id: p.id, nome: p.id })),
       escopos,
     },

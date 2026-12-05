@@ -172,7 +172,7 @@ test('fonte ao vivo: lê execuções do Actions (lista embrulhada) e aprovaçõe
   void rotas;
   const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: comActions, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
   assert.equal(r.ok, true, r.mensagem);
-  const m = (id) => r.doc.escopos.demo.metricas.saude.find((x) => x.id === id);
+  const m = (id) => Object.values(r.doc.escopos.demo.metricas).flat().find((x) => x.id === id);
   assert.equal(m('execucoes-ci-com-falha').valor, 1);
   assert.equal(m('taxa-falha-ci').valor, 0.5);
   assert.ok(r.doc.escopos.demo.suaVez.some((v) => v.acao === 'aprovar-execucao' && v.link.endsWith('/runs/9')));
@@ -184,5 +184,5 @@ test('fonte ao vivo: token sem Actions não derruba o painel e vira um aviso só
   const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: sem, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
   assert.equal(r.ok, true, r.mensagem);
   assert.equal(r.avisos.filter((a) => a.includes('Actions')).length, 1);
-  assert.equal(r.doc.escopos.demo.metricas.saude.find((x) => x.id === 'execucoes-ci-com-falha').valor, 0);
+  assert.equal(Object.values(r.doc.escopos.demo.metricas).flat().find((x) => x.id === 'execucoes-ci-com-falha').valor, 0);
 });

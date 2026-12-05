@@ -325,6 +325,28 @@ function desenharQuebrou(itens) {
   no.append(lista);
 }
 
+const NS_SVG = 'http://www.w3.org/2000/svg';
+
+// Série diária em linha fina, só para ver o formato; o número está no texto.
+function sparkline(serie, tom) {
+  const pontos = serie.map((v, i) => [i, v]).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
+  if (pontos.length < 3) return null;
+  const valores = pontos.map(([, v]) => v);
+  const min = Math.min(...valores);
+  const faixa = Math.max(...valores) - min || 1;
+  const x = (i) => ((i / Math.max(1, serie.length - 1)) * 100).toFixed(1);
+  const y = (v) => (22 - ((v - min) / faixa) * 20).toFixed(1);
+  const svg = document.createElementNS(NS_SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 24');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('class', `spark tendencia-${tom}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const linha = document.createElementNS(NS_SVG, 'polyline');
+  linha.setAttribute('points', pontos.map(([i, v]) => `${x(i)},${y(v)}`).join(' '));
+  svg.append(linha);
+  return svg;
+}
+
 function desenharMetricas(grupos) {
   const no = limpar($('metricas'));
   for (const g of grupos) {
@@ -337,7 +359,13 @@ function desenharMetricas(grupos) {
     for (const c of g.cartoes) {
       const li = el('li', 'cartao');
       if (c.semDados) li.classList.add('cartao-sem-dados');
-      li.append(el('div', 'cartao-rotulo', c.rotulo), el('div', 'cartao-valor', c.valor));
+      const linhaValor = el('div', 'cartao-linha');
+      linhaValor.append(el('div', 'cartao-valor', c.valor));
+      if (c.p90) linhaValor.append(el('div', 'cartao-p90', c.p90));
+      li.append(el('div', 'cartao-rotulo', c.rotulo), linhaValor);
+      if (c.tendencia) li.append(el('div', `cartao-tendencia tendencia-${c.tendencia.tom}`, c.tendencia.texto));
+      const spark = sparkline(c.serie, c.tendencia?.tom ?? 'neutro');
+      if (spark) li.append(spark);
       if (c.nota) li.append(el('div', 'cartao-nota', c.nota));
       if (c.detalhe.length) {
         li.classList.add('cartao-com-detalhe');
@@ -390,7 +418,7 @@ function desenharSuaVez(itens) {
     const li = el('li', 'vez');
     const titulo = el('div', 'item-titulo');
     titulo.append(textoOuLink(v.titulo, v.link));
-    li.append(titulo, el('div', 'item-detalhe', `${v.projeto} · ${v.detalhe}`));
+    li.append(titulo, el('div', 'item-detalhe', `${v.projeto} · ${v.detalhe}${v.idade ? ` · ${v.idade}` : ''}`));
     lista.append(li);
   }
   no.append(lista);

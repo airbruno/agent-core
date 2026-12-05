@@ -61,7 +61,7 @@ const projeto = () => ({
   checks: { 7: [{ app: 'xcode-cloud', estado: 'in_progress', conclusao: null }, { app: 'github-actions', estado: 'completed', conclusao: 'success' }] },
 });
 
-const metrica = (doc, escopo, grupo, id) => doc.escopos[escopo].metricas[grupo].find((m) => m.id === id);
+const metrica = (doc, escopo, _grupo, id) => Object.values(doc.escopos[escopo].metricas).flat().find((m) => m.id === id);
 const notas = [{ arquivo: 'teste/decisao.md', mesclado: dt(3) }, { arquivo: 'outro/x.md', mesclado: dt(3) }];
 
 test('marcadores: seção, config e itens não verificados', () => {
@@ -75,7 +75,8 @@ test('marcadores: seção, config e itens não verificados', () => {
 
 test('documento: raiz, projetos e escopos', () => {
   const { doc } = montar([projeto()], notas, FIM, FIM, 'airbruno');
-  assert.deepEqual(doc.periodo, { inicio: '2026-11-28', fim: '2026-12-04' });
+  assert.deepEqual(doc.periodo, { inicio: '2026-11-28', fim: '2026-12-04', anterior: { inicio: '2026-11-21', fim: '2026-11-27' } });
+  assert.equal(doc.esquema, 2);
   assert.deepEqual(doc.projetos, [{ id: 'teste', nome: 'teste' }]);
   assert.deepEqual(Object.keys(doc.escopos).sort(), ['geral', 'teste']);
   assert.equal(doc.geradoEm, '2026-12-04T18:00:00Z');
@@ -92,7 +93,7 @@ test('métricas de um projeto', () => {
   const bloq = metrica(doc, 'teste', 'qualidade', 'tarefas-bloqueadas');
   assert.equal(bloq.valor, 0.33);
   assert.deepEqual(bloq.detalhe, [{ rotulo: '2', valor: 1 }]);
-  assert.equal(v('qualidade', 'falhas-prova-feature'), 1);
+  assert.equal(v('retrabalho', 'taxa-de-correcao'), 0.33); // 1 tarefa de correção em 3
   assert.equal(v('qualidade', 'nao-verificados-por-pr'), 2);
   assert.equal(v('planejamento', 'ajustes-revisor-de-plano'), 1);
   assert.equal(v('atencao', 'chamadas-por-feature'), 2);
@@ -100,7 +101,6 @@ test('métricas de um projeto', () => {
   assert.equal(v('saude', 'ci-externo-por-feature'), 1);
   assert.equal(v('conhecimento', 'notas-criadas'), 1);
   assert.equal(v('conhecimento', 'notas-criadas', 'geral'), 1);
-  assert.equal(v('planejamento', 'conflitos-por-feature'), null);
 });
 
 test('listas de um projeto', () => {
@@ -191,4 +191,64 @@ test('review dispensado ou aprovado depois não pede resposta', () => {
   p.reviews = { 10: [{ usuario: 'rev', estado: 'CHANGES_REQUESTED', quando: dt(3) }, { usuario: 'rev', estado: 'APPROVED', quando: dt(4) }] };
   const { doc } = montar([p], [], FIM, FIM, 'airbruno');
   assert.equal(doc.escopos.teste.suaVez.filter((v) => v.acao === 'responder-revisao').length, 0);
+});
+
+test('v2 dependência: autonomia, intervenções, parcela de espera e fila com idade', () => {
+  const { doc } = montar([projeto()], notas, FIM, FIM, 'airbruno');
+  const v = (id) => metrica(doc, 'teste', null, id).valor;
+  assert.equal(v('chamadas-por-feature'), 2);          // 2 marcações na feature #2
+  assert.equal(v('autonomia'), 1);                      // 2 toques = só os previstos
+  assert.equal(v('intervencoes-nao-previstas'), 0);
+  assert.equal(v('fila-sua-vez'), doc.escopos.teste.suaVez.length);
+  const antigo = metrica(doc, 'teste', null, 'item-mais-antigo');
+  assert.ok(antigo.valor > 0);                          // o item do bloco tem `desde`
+  assert.ok(doc.escopos.teste.suaVez.every((i) => i.desde));
+});
+
+test('v2 dependência: marcações extras viram intervenções não previstas', () => {
+  const p = projeto();
+  p.eventos[2].push({ evento: 'assigned', criado: dt(3), atribuido: 'airbruno' }, { evento: 'assigned', criado: dt(3, 20), atribuido: 'airbruno' });
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  assert.equal(metrica(doc, 'teste', null, 'chamadas-por-feature').valor, 4);
+  assert.equal(metrica(doc, 'teste', null, 'intervencoes-nao-previstas').valor, 2);
+  assert.equal(metrica(doc, 'teste', null, 'autonomia').valor, 0);
+});
+
+test('v2 dependência: parcela do lead time esperando por você', () => {
+  const p = projeto();
+  p.prs[1] = { ...pr(7, 'Feature #2', 'main', { mesclado: 4, titulo: 'Feature #2: x' }) }; // merge em 4/12 12h
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  // issue mãe criada 1/12 12h; marcação em 4/12 12h (mesmo instante do merge): espera 0 de 72 h
+  assert.equal(metrica(doc, 'teste', null, 'ciclo-feature').valor, 72);
+  assert.equal(metrica(doc, 'teste', null, 'espera-pelo-dono').valor, 0);
+  assert.equal(metrica(doc, 'teste', null, 'parcela-espera-dono').valor, 0);
+});
+
+test('v2 retrabalho e SRE: tempo em retrabalho, p90, falha de mudança e recuperação', () => {
+  const p = projeto();
+  p.prs[1] = { ...pr(7, 'Feature #2', 'main', { mesclado: 4, titulo: 'Feature #2: x' }) };
+  p.issues[3] = issue(4, TAREFA, { aberta: false, criada: 2, fechada: 4, etiquetas: [] }); // a bloqueada voltou e fechou
+  p.issues.push(issue(5, `${TAREFA}\nTentativa 1 de 2\n`, { criada: 3 }));
+  p.issues[2] = issue(5, `${TAREFA}\nTentativa 1 de 2\n`, { criada: 3 });
+  p.issues.splice(3, 1);
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  const m = (id) => metrica(doc, 'teste', null, id);
+  assert.equal(m('tempo-em-retrabalho').valor, 3);      // 1º veredito 3/12 9h, merge 3/12 12h
+  assert.equal(m('tempo-em-retrabalho').p90, 3);
+  assert.equal(m('ciclo-feature').p90, 72);
+  assert.equal(m('features-com-retrabalho').valor, 1);
+  assert.ok(m('rodadas-por-pr').valor > 1);
+});
+
+test('v2 tendência: período anterior e série diária só nas métricas por evento', () => {
+  const p = projeto();
+  p.prs.push(pr(20, 'Closes #3', 'feature/2-x', { mesclado: 3 }));
+  p.prs.push({ ...pr(21, 'x', 'feature/2-x'), mesclado: new Date(Date.UTC(2026, 10, 24, 12)) }); // semana anterior
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  const dia = metrica(doc, 'teste', null, 'prs-tarefa-por-dia');
+  assert.equal(dia.serie.length, 7);
+  assert.equal(dia.anterior, 0.1);                       // 1 PR em 7 dias
+  assert.equal(metrica(doc, 'teste', null, 'autonomia').serie, undefined);   // estado de agora: sem série
+  assert.equal(metrica(doc, 'teste', null, 'tarefas-bloqueadas').anterior, undefined);
+  assert.deepEqual(validar(doc), []);
 });

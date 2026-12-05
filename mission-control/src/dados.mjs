@@ -3,49 +3,58 @@
 // Sem DOM e sem armazenamento: roda no navegador e no `node --test`.
 // Fonte das regras: docs/CONTRATO.md e mission-control/ESQUEMA.md.
 
-export const ESQUEMA = 1;
+export const ESQUEMA = 2;
 
 // Tabelas sem protótipo: "constructor" ou "toString" não passam por chave válida.
 const tabela = (o) => Object.freeze(Object.assign(Object.create(null), o));
 const temChave = (o, k) => o !== null && typeof o === 'object' && Object.hasOwn(o, k);
 
+// `melhor`: para onde o número deve ir (colore a tendência). `p90`: mostra o percentil 90.
+// `tendencia: false`: métrica de estado de agora, sem período anterior nem série.
 export const GRUPOS = [
-  { id: 'vazao', rotulo: 'Vazão', metricas: [
-    { id: 'prs-tarefa-por-dia', rotulo: 'PRs de tarefa mesclados por dia', unidade: 'decimal' },
-    { id: 'features-por-semana', rotulo: 'Features concluídas por semana', unidade: 'inteiro' },
-    { id: 'ciclo-tarefa', rotulo: 'Tempo de ciclo da tarefa', unidade: 'horas' },
-    { id: 'ciclo-feature', rotulo: 'Tempo de ciclo da feature', unidade: 'dias' },
+  { id: 'vazao', rotulo: 'Vazão e lead time', metricas: [
+    { id: 'prs-tarefa-por-dia', rotulo: 'PRs de tarefa mesclados por dia', unidade: 'decimal', melhor: 'maior' },
+    { id: 'features-por-semana', rotulo: 'Features entregues na semana', unidade: 'inteiro', melhor: 'maior' },
+    { id: 'ciclo-tarefa', rotulo: 'Tempo de ciclo da tarefa', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'ciclo-feature', rotulo: 'Lead time da feature', unidade: 'dias', melhor: 'menor', p90: true },
   ] },
-  { id: 'qualidade', rotulo: 'Qualidade', metricas: [
-    { id: 'rodadas-por-pr', rotulo: 'Rodadas de revisão por PR', unidade: 'decimal' },
-    { id: 'aprovados-de-primeira', rotulo: 'Aprovados de primeira', unidade: 'fracao' },
-    { id: 'tarefas-bloqueadas', rotulo: 'Tarefas bloqueadas', unidade: 'fracao', detalhe: 'motivo' },
-    { id: 'falhas-prova-feature', rotulo: 'Falhas da prova da feature', unidade: 'inteiro' },
-    { id: 'tentativas-correcao', rotulo: 'Tentativas de correção', unidade: 'inteiro' },
-    { id: 'nao-verificados-por-pr', rotulo: 'Itens não verificados por PR', unidade: 'decimal' },
+  { id: 'dependencia', rotulo: 'Dependência de você', metricas: [
+    { id: 'autonomia', rotulo: 'Autonomia', unidade: 'fracao', melhor: 'maior', tendencia: false },
+    { id: 'intervencoes-nao-previstas', rotulo: 'Intervenções não previstas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
+    { id: 'parcela-espera-dono', rotulo: 'Lead time gasto esperando você', unidade: 'fracao', melhor: 'menor' },
+    { id: 'espera-pelo-dono', rotulo: 'Tempo de espera por você', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'chamadas-por-feature', rotulo: 'Chamadas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
+    { id: 'fila-sua-vez', rotulo: 'Fila esperando você', unidade: 'inteiro', melhor: 'menor', tendencia: false, detalhe: 'acao' },
+    { id: 'item-mais-antigo', rotulo: 'Item mais antigo na fila', unidade: 'horas', melhor: 'menor', tendencia: false },
   ] },
-  { id: 'planejamento', rotulo: 'Planejamento', metricas: [
-    { id: 'conflitos-por-feature', rotulo: 'Conflitos de merge por feature', unidade: 'decimal' },
-    { id: 'correcoes-depois-do-plano', rotulo: 'Tarefas de correção depois do plano', unidade: 'inteiro' },
-    { id: 'ajustes-revisor-de-plano', rotulo: 'Ajustes pedidos pelo revisor de plano', unidade: 'inteiro' },
+  { id: 'retrabalho', rotulo: 'Retrabalho', metricas: [
+    { id: 'rodadas-por-pr', rotulo: 'Rodadas de revisão por PR', unidade: 'decimal', melhor: 'menor' },
+    { id: 'aprovados-de-primeira', rotulo: 'Aprovados de primeira', unidade: 'fracao', melhor: 'maior' },
+    { id: 'tempo-em-retrabalho', rotulo: 'Tempo em retrabalho', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'taxa-de-correcao', rotulo: 'Tarefas de correção', unidade: 'fracao', melhor: 'menor', tendencia: false },
+    { id: 'features-com-retrabalho', rotulo: 'Features com retrabalho', unidade: 'fracao', melhor: 'menor', tendencia: false },
+    { id: 'ajustes-revisor-de-plano', rotulo: 'Ajustes pedidos pelo revisor de plano', unidade: 'inteiro', melhor: 'menor' },
+    { id: 'reexecucoes-de-ci', rotulo: 'Reexecuções de CI', unidade: 'inteiro', melhor: 'menor' },
+    { id: 'nao-verificados-por-pr', rotulo: 'Itens não verificados por PR', unidade: 'decimal', melhor: 'menor' },
   ] },
-  { id: 'atencao', rotulo: 'Sua atenção', metricas: [
-    { id: 'espera-pelo-dono', rotulo: 'Espera por você', unidade: 'horas' },
-    { id: 'chamadas-por-feature', rotulo: 'Chamadas por feature', unidade: 'decimal' },
+  { id: 'confiabilidade', rotulo: 'Confiabilidade', metricas: [
+    { id: 'taxa-falha-de-mudanca', rotulo: 'Taxa de falha de mudança', unidade: 'fracao', melhor: 'menor' },
+    { id: 'tempo-de-recuperacao', rotulo: 'Tempo de recuperação', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'tarefas-bloqueadas', rotulo: 'Tarefas bloqueadas', unidade: 'fracao', melhor: 'menor', tendencia: false, detalhe: 'motivo' },
+    { id: 'execucoes-ci-com-falha', rotulo: 'Execuções de CI com falha', unidade: 'inteiro', melhor: 'menor', detalhe: 'projeto' },
+    { id: 'taxa-falha-ci', rotulo: 'Taxa de falha do CI', unidade: 'fracao', melhor: 'menor' },
+    { id: 'prs-com-falha-de-ci', rotulo: 'PRs com falha de CI', unidade: 'inteiro', melhor: 'menor' },
+    { id: 'ci-externo-por-feature', rotulo: 'Checks do CI externo por PR final', unidade: 'decimal', melhor: null, tendencia: false },
   ] },
-  { id: 'saude', rotulo: 'Saúde', metricas: [
-    { id: 'features-paradas', rotulo: 'Features paradas', unidade: 'inteiro' },
-    { id: 'ci-externo-por-feature', rotulo: 'Execuções do CI externo por feature', unidade: 'decimal' },
-    { id: 'execucoes-por-feature', rotulo: 'Execuções de agente por feature', unidade: 'decimal' },
-    { id: 'execucoes-por-projeto', rotulo: 'Execuções de agente por projeto', unidade: 'inteiro', detalhe: 'projeto' },
-    { id: 'execucoes-ci-com-falha', rotulo: 'Execuções de CI com falha', unidade: 'inteiro', detalhe: 'projeto' },
-    { id: 'taxa-falha-ci', rotulo: 'Taxa de falha do CI', unidade: 'fracao' },
-    { id: 'prs-com-falha-de-ci', rotulo: 'PRs com falha de CI', unidade: 'inteiro' },
+  { id: 'saude', rotulo: 'Saúde dos agentes', metricas: [
+    { id: 'features-paradas', rotulo: 'Features paradas', unidade: 'inteiro', melhor: 'menor', tendencia: false },
+    { id: 'execucoes-por-feature', rotulo: 'Execuções de agente por feature', unidade: 'decimal', melhor: null, tendencia: false },
+    { id: 'execucoes-por-projeto', rotulo: 'Execuções de agente por projeto', unidade: 'inteiro', melhor: null, tendencia: false, detalhe: 'projeto' },
   ] },
   { id: 'conhecimento', rotulo: 'Conhecimento', metricas: [
-    { id: 'notas-criadas', rotulo: 'Notas criadas', unidade: 'inteiro' },
-    { id: 'skills-criadas', rotulo: 'Skills criadas', unidade: 'inteiro' },
-    { id: 'skills-promovidas', rotulo: 'Skills promovidas', unidade: 'inteiro' },
+    { id: 'notas-criadas', rotulo: 'Notas criadas', unidade: 'inteiro', melhor: 'maior' },
+    { id: 'skills-criadas', rotulo: 'Skills criadas', unidade: 'inteiro', melhor: 'maior', tendencia: false },
+    { id: 'skills-promovidas', rotulo: 'Skills promovidas', unidade: 'inteiro', melhor: 'maior', tendencia: false },
   ] },
 ];
 
@@ -91,6 +100,10 @@ const ESTADOS_PR = tabela({
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
   'prova-pendente': ['Prova da feature em andamento', 'atencao'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
+});
+const ROTULO_ACAO = tabela({
+  'fazer-merge': 'Fazer merge', 'aprovar-plano': 'Aprovar plano', 'destravar-tarefa': 'Destravar tarefa', 'retomar-feature': 'Retomar feature',
+  'aprovar-execucao': 'Aprovar execução', 'revisar': 'Revisar', 'responder-revisao': 'Responder à revisão',
 });
 const TIPOS_QUEBRA = ['prova-falhou', 'tarefa-bloqueada', 'feature-parada'];
 const ACOES = ['fazer-merge', 'aprovar-plano', 'destravar-tarefa', 'retomar-feature', 'aprovar-execucao', 'revisar', 'responder-revisao'];
@@ -153,6 +166,12 @@ function validarEscopo(e, onde, erro) {
     lista.forEach((m, i) => {
       if (!ehObjeto(m) || !ehTexto(m.id)) { erro(`${onde}.metricas.${g.id}[${i}] inválida.`); return; }
       if (m.valor !== null && !ehNumero(m.valor)) erro(`${onde}.metricas.${g.id}[${i}]: valor deve ser número ou null.`);
+      for (const campo of ['p90', 'anterior']) {
+        if (m[campo] !== undefined && m[campo] !== null && !ehNumero(m[campo])) erro(`${onde}.metricas.${g.id}[${i}]: ${campo} deve ser número ou null.`);
+      }
+      if (m.serie !== undefined && !(Array.isArray(m.serie) && m.serie.length <= 31 && m.serie.every((v) => v === null || ehNumero(v)))) {
+        erro(`${onde}.metricas.${g.id}[${i}]: serie inválida.`);
+      }
       if (m.detalhe !== undefined && !(Array.isArray(m.detalhe) && m.detalhe.every((d) => ehObjeto(d) && ehTexto(d.rotulo) && ehNumero(d.valor)))) {
         erro(`${onde}.metricas.${g.id}[${i}]: detalhe inválido.`);
       }
@@ -166,6 +185,7 @@ function validarEscopo(e, onde, erro) {
   validarLista(e, 'suaVez', onde, erro, (v, falha) => {
     exigirTextos(v, ['projeto', 'titulo', 'detalhe', 'link'], falha);
     if (!ACOES.includes(v.acao)) falha(`acao desconhecida (${v.acao}).`);
+    if (v.desde !== undefined && v.desde !== null && (!ehTexto(v.desde) || Number.isNaN(Date.parse(v.desde)))) falha('desde inválido.');
   });
   validarLista(e, 'agentes', onde, erro, (a, falha) => {
     exigirTextos(a, ['projeto', 'alvo'], falha);
@@ -214,6 +234,29 @@ export function formatarData(iso) {
   return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+// Há quanto tempo, em palavras curtas ("há 3 h", "há 2 dias").
+export function formatarIdade(agoraIso, desdeIso) {
+  const min = Math.round((new Date(agoraIso) - new Date(desdeIso)) / 60_000);
+  if (!Number.isFinite(min)) return '';
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  if (min < 48 * 60) return `há ${Math.round(min / 60)} h`;
+  return `há ${Math.round(min / 1440)} dias`;
+}
+
+// Variação contra o período anterior. tom: ok | erro | neutro, pela direção que é melhor.
+export function calcularTendencia(valor, anterior, melhor) {
+  if (!ehNumero(valor) || !ehNumero(anterior)) return null;
+  const delta = valor - anterior;
+  if (anterior === 0 && valor === 0) return { texto: 'igual à semana anterior', tom: 'neutro' };
+  if (anterior === 0) return { texto: 'novo: era 0 na semana anterior', tom: melhor === 'menor' ? 'erro' : melhor === 'maior' ? 'ok' : 'neutro' };
+  const pct = Math.round((Math.abs(delta) / Math.abs(anterior)) * 100);
+  if (pct < 5) return { texto: 'estável vs semana anterior', tom: 'neutro' };
+  const sobe = delta > 0;
+  const tom = !melhor ? 'neutro' : (melhor === 'maior') === sobe ? 'ok' : 'erro';
+  return { texto: `${sobe ? '▲' : '▼'} ${pct}% vs semana anterior`, tom };
+}
+
 // ---------- Visão ----------
 
 export function listarEscopos(doc) {
@@ -256,9 +299,13 @@ export function montarEscopo(doc, id) {
             valor: formatarValor(def.unidade, valor),
             semDados: valor === null,
             nota: m?.nota ?? '',
+            p90: ehNumero(m?.p90) ? `p90 ${formatarValor(def.unidade, m.p90)}` : '',
+            tendencia: def.tendencia === false ? null : calcularTendencia(valor, m?.anterior, def.melhor),
+            serie: def.tendencia === false || !Array.isArray(m?.serie) ? [] : m.serie,
             detalhe: (m?.detalhe ?? []).map((d) => ({
-              rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
-              valor: formatarValor(def.detalhe === 'motivo' ? 'inteiro' : def.unidade, d.valor),
+              rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
+                : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
+              valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
             })),
           };
         }),
@@ -270,7 +317,8 @@ export function montarEscopo(doc, id) {
       return { nome: f.nome, projeto: nomeProjeto(f.projeto), issue: `#${f.issue}`, link: f.link, feitas: f.feitas, total: f.total,
         pct, estado: f.detalhe ? `${estado}: ${f.detalhe}` : estado, tom };
     }),
-    suaVez: e.suaVez.map((v) => ({ acao: v.acao, titulo: v.titulo, projeto: nomeProjeto(v.projeto), detalhe: v.detalhe, link: v.link })),
+    suaVez: e.suaVez.map((v) => ({ acao: v.acao, titulo: v.titulo, projeto: nomeProjeto(v.projeto), detalhe: v.detalhe, link: v.link,
+      idade: v.desde ? formatarIdade(doc.geradoEm, v.desde) : '' })),
     agentes: e.agentes.map((a) => {
       const [estado, tom] = ESTADOS_AGENTE[a.estado];
       return { nome: AGENTES[a.agente], projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom };

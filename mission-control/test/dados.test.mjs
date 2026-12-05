@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GRUPOS, validar, montarEscopo, listarEscopos, formatarValor, lerExemplo } from '../src/dados.mjs';
+import { GRUPOS, validar, montarEscopo, listarEscopos, formatarValor, formatarIdade, calcularTendencia, lerExemplo } from '../src/dados.mjs';
 
 const caminhoExemplo = fileURLToPath(new URL('../exemplo/metricas.json', import.meta.url));
 const exemplo = () => JSON.parse(readFileSync(caminhoExemplo, 'utf8'));
@@ -30,7 +30,7 @@ test('o exemplo traz todas as métricas do catálogo em cada escopo', () => {
 
 test('esquema com outra versão é recusado', () => {
   const doc = exemplo();
-  doc.esquema = 2;
+  doc.esquema = 1;
   assert.match(validar(doc)[0], /Versão do esquema não suportada/);
 });
 
@@ -67,7 +67,7 @@ test('montarEscopo: geral, sem dados e detalhe por motivo', () => {
   const ciclo = v.grupos[0].cartoes.find((c) => c.id === 'ciclo-feature');
   assert.equal(ciclo.valor, 'sem dados');
   assert.equal(ciclo.semDados, true);
-  const bloq = v.grupos[1].cartoes.find((c) => c.id === 'tarefas-bloqueadas');
+  const bloq = v.grupos.flatMap((g) => g.cartoes).find((c) => c.id === 'tarefas-bloqueadas');
   assert.deepEqual(bloq.detalhe, [{ rotulo: 'Requisito ambíguo', valor: '1' }]);
   assert.equal(v.quebrou[0].detalhe.startsWith('Motivo: requisito ambíguo'), true);
 });
@@ -131,4 +131,47 @@ test('ação retomar-feature da vigia é aceita', () => {
   const doc = exemplo();
   doc.escopos.geral.suaVez.push({ projeto: 'logbook', acao: 'retomar-feature', titulo: 'Retomar a feature #52', detalhe: 'Parada há 13 h', link: 'https://github.com/x/y/issues/52' });
   assert.deepEqual(validar(doc), []);
+});
+
+test('formatarIdade', () => {
+  const agora = '2026-12-04T12:00:00Z';
+  assert.equal(formatarIdade(agora, '2026-12-04T11:59:40Z'), 'agora');
+  assert.equal(formatarIdade(agora, '2026-12-04T11:30:00Z'), 'há 30 min');
+  assert.equal(formatarIdade(agora, '2026-12-04T09:00:00Z'), 'há 3 h');
+  assert.equal(formatarIdade(agora, '2026-12-01T12:00:00Z'), 'há 3 dias');
+  assert.equal(formatarIdade(agora, 'lixo'), '');
+});
+
+test('calcularTendencia: direção, cor pelo que é melhor e casos sem base', () => {
+  assert.deepEqual(calcularTendencia(8, 10, 'menor'), { texto: '▼ 20% vs semana anterior', tom: 'ok' });
+  assert.deepEqual(calcularTendencia(12, 10, 'menor'), { texto: '▲ 20% vs semana anterior', tom: 'erro' });
+  assert.equal(calcularTendencia(12, 10, 'maior').tom, 'ok');
+  assert.equal(calcularTendencia(12, 10, null).tom, 'neutro');
+  assert.equal(calcularTendencia(10.2, 10, 'menor').tom, 'neutro'); // menos de 5%: estável
+  assert.equal(calcularTendencia(3, 0, 'menor').tom, 'erro');
+  assert.equal(calcularTendencia(0, 0, 'menor').texto, 'igual à semana anterior');
+  assert.equal(calcularTendencia(null, 5, 'menor'), null);
+  assert.equal(calcularTendencia(5, undefined, 'menor'), null);
+});
+
+test('montarEscopo: p90, tendência, série e idade da fila', () => {
+  const v = montarEscopo(exemplo(), 'geral');
+  const cartao = (id) => v.grupos.flatMap((g) => g.cartoes).find((c) => c.id === id);
+  assert.match(cartao('espera-pelo-dono').p90, /^p90 /);
+  assert.ok(cartao('espera-pelo-dono').tendencia);
+  assert.equal(cartao('espera-pelo-dono').serie.length, 7);
+  assert.equal(cartao('autonomia').tendencia, null); // métrica de estado: sem comparação
+  assert.deepEqual(cartao('autonomia').serie, []);
+  assert.ok(v.suaVez.every((i) => /^(agora|há )/.test(i.idade)));
+  assert.ok(cartao('fila-sua-vez').detalhe.every((d) => /^[A-ZÀ-Ú]/.test(d.rotulo))); // ação em palavras, não o código
+});
+
+test('série e p90 inválidos são recusados', () => {
+  const doc = exemplo();
+  const m = doc.escopos.geral.metricas.vazao[2];
+  m.serie = [1, 'x'];
+  m.p90 = 'alto';
+  const erros = validar(doc);
+  assert.ok(erros.some((e) => e.includes('serie inválida')));
+  assert.ok(erros.some((e) => e.includes('p90 deve ser número')));
 });

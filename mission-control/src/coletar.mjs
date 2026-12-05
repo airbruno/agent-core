@@ -105,7 +105,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   };
   const semActions = `${repo}: o token não lê as execuções do Actions; falhas de CI e aprovações pendentes não aparecem.`;
   const execucao = (r) => ({ id: r.id, nome: r.name ?? r.display_title ?? 'workflow', estado: r.status, conclusao: r.conclusion ?? null,
-    sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), link: r.html_url, evento: r.event });
+    sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), link: r.html_url, evento: r.event, tentativa: r.run_attempt ?? 1 });
   const [brutasRuns, esperando, exigindo] = await Promise.all([
     opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { event: 'pull_request', created: `>=${iso(inicioPeriodo).slice(0, 10)}` }, null, 'workflow_runs')),
     opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'waiting' }, null, 'workflow_runs')),

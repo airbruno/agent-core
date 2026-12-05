@@ -20,7 +20,7 @@ export function listaDeRepos(texto) {
 // para a URL repetir e o ETag valer.
 function desdeDe(agora) {
   const hoje = Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate());
-  return new Date(hoje - (DIAS_PERIODO - 1 + MARGEM_DIAS) * 86_400_000);
+  return new Date(hoje - (2 * DIAS_PERIODO - 1 + MARGEM_DIAS) * 86_400_000); // período atual, o anterior e a margem
 }
 
 // Uma fonte guarda o cliente (com os ETags) e a lista de projetos entre as leituras.
@@ -44,7 +44,7 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         return { ok: false, erro: 'caminho', mensagem: `Nenhum repositório de ${dono} com config.md e versao-agent-core. Confira o dono, a lista de repositórios e o acesso do token.` };
       }
       const desde = desdeDe(t);
-      const inicio = new Date(desde.getTime() + MARGEM_DIAS * 86_400_000); // primeiro dia do período
+      const inicio = new Date(desde.getTime() + MARGEM_DIAS * 86_400_000); // primeiro dia do período anterior
       const brutos = await Promise.all(projetos.map((p) => coletarProjeto(gh, p, desde, inicio, dono)));
       const notas = await coletarVault(gh, dono, desde).catch((e) => {
         if (e instanceof ErroGitHub && (e.codigo === 'token' || e.codigo === 'caminho')) return []; // vault fora do alcance do token: só as notas ficam sem dados
