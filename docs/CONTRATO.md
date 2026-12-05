@@ -329,26 +329,37 @@ Primeiro adaptador, com o implementador como piloto.
 
 Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. O próprio Mission Control (`mission-control/src/calcular.mjs`) calcula, sem modelo e ao vivo, um resumo dos últimos 7 dias, por projeto e geral, direto do GitHub. Não há repositório de dados nem publicação diária.
 
-| Grupo | Métrica | O que mostra |
-| --- | --- | --- |
-| Vazão | PRs de tarefa mesclados por dia | O ritmo do trabalho |
-| Vazão | Features concluídas por semana | A entrega de verdade |
-| Vazão | Tempo de ciclo da tarefa (de pronta ao merge na branch da feature) | Onde as tarefas demoram |
-| Vazão | Tempo de ciclo da feature (do pedido ao merge na principal) | O prazo total que o dono do projeto sente |
-| Qualidade | Rodadas de revisão por PR e parcela aprovada na primeira | Se o implementador entrega certo de primeira |
-| Qualidade | Taxa de tarefas bloqueadas, por motivo | Onde os agentes travam |
-| Qualidade | Falhas da prova da feature e tentativas de correção | O que escapa da verificação na sessão |
-| Qualidade | Itens declarados como não verificados na sessão, por PR | O tamanho do ponto cego da prova da tarefa |
-| Planejamento | Conflitos de merge por feature | Falha na divisão das tarefas |
-| Planejamento | Tarefas de correção criadas depois do plano | Retrabalho |
-| Planejamento | Ajustes pedidos pelo revisor de plano | A qualidade do primeiro plano |
-| Atenção do dono | Tempo de espera pelo dono do projeto (da marcação como responsável até a ação) | Se o gargalo é humano |
-| Atenção do dono | Vezes em que o dono foi chamado, por feature | Quanto o fluxo interrompe |
-| Saúde | Features paradas detectadas pela vigia | Sessões que morreram no meio |
-| Saúde | Execuções do CI externo por feature | O custo de build |
-| Saúde | Execuções de agente por feature e por projeto | Aproximação do consumo da assinatura |
-| Saúde | Execuções de CI com falha em PRs (Actions e CI externo), taxa de falha e PRs com falha | Quanto o CI trava o fluxo; cancelada, pulada e neutra não contam |
-| Conhecimento | Notas e skills criadas, e skills promovidas | Se o aprendizado está sendo registrado |
+Janela: os últimos 7 dias, comparados com os 7 dias anteriores (tendência) e com uma série diária de 7 pontos. Tempos aparecem como **mediana (p50) e p90**, não como média, para a cauda lenta não ficar escondida. Métrica de estado de agora (itens abertos) não tem período anterior nem série. O dono do projeto é marcado como responsável de uma feature em dois momentos previstos: aprovar o plano e fazer o merge. Qualquer marcação além dessas é uma **intervenção não prevista**.
+
+| Grupo | Métrica | Definição | O que mostra |
+| --- | --- | --- | --- |
+| Vazão e lead time | PRs de tarefa mesclados por dia | PRs de tarefa mesclados na janela, divididos pelos dias | O ritmo do trabalho |
+| Vazão e lead time | Features entregues na semana | PRs finais mesclados na janela | A frequência de entrega |
+| Vazão e lead time | Tempo de ciclo da tarefa (p50, p90) | Da criação da sub-issue ao merge na branch da feature | Onde as tarefas demoram |
+| Vazão e lead time | Lead time da feature (p50, p90) | Da criação da issue mãe ao merge na principal | O prazo total que o dono do projeto sente |
+| Dependência de você | Autonomia | Parcela das features ativas com no máximo 2 marcações do dono | Quanto o fluxo anda sem ele |
+| Dependência de você | Intervenções não previstas por feature | Média de marcações do dono além das 2 previstas | Quanto o fluxo interrompe |
+| Dependência de você | Lead time gasto esperando você | Soma da espera pelo dono sobre a soma do lead time, nas features entregues | A parcela do prazo que é humana |
+| Dependência de você | Tempo de espera por você (p50, p90) | Da última marcação do dono como responsável no PR final até o merge | Se o gargalo é humano |
+| Dependência de você | Chamadas por feature | Marcações do dono como responsável, por feature ativa | O total de toques |
+| Dependência de você | Fila esperando você | Itens de "Sua vez" abertos agora, por ação | O que está parado por causa dele |
+| Dependência de você | Item mais antigo na fila | Idade do item de "Sua vez" que espera há mais tempo | O pior caso de espera |
+| Retrabalho | Rodadas de revisão por PR | Maior "Rodada N de 3" dos PRs de tarefa mesclados | Quanto o revisor devolve |
+| Retrabalho | Aprovados de primeira | PRs de tarefa aprovados na rodada 1, sobre os com veredito | Se o implementador entrega certo de primeira |
+| Retrabalho | Tempo em retrabalho (p50, p90) | Do primeiro veredito ao merge, só PRs com mais de 1 rodada | O custo de tempo de cada devolução |
+| Retrabalho | Tarefas de correção | Tarefas "Tentativa N de 2" criadas na janela, sobre as tarefas ativas | O que escapa da verificação na sessão |
+| Retrabalho | Features com retrabalho | Features ativas com tarefa de correção ou PR de tarefa com mais de 1 rodada | O alcance do retrabalho |
+| Retrabalho | Ajustes pedidos pelo revisor de plano | Vereditos AJUSTES NECESSÁRIOS na janela | A qualidade do primeiro plano |
+| Retrabalho | Reexecuções de CI | Execuções de CI em PRs com mais de uma tentativa | Retrabalho da máquina |
+| Retrabalho | Itens não verificados por PR | Itens declarados como não verificados na prova da tarefa | O tamanho do ponto cego da prova |
+| Confiabilidade | Taxa de falha de mudança | Features entregues que precisaram de tarefa de correção, sobre as entregues | O equivalente à taxa de falha de mudança do DORA |
+| Confiabilidade | Tempo de recuperação (p50, p90) | Do primeiro "Motivo:" de bloqueio ao fechamento da tarefa | Quanto demora para voltar ao normal |
+| Confiabilidade | Taxa de tarefas bloqueadas, por motivo | Tarefas ativas com bloqueio, sobre as ativas | Onde os agentes travam |
+| Confiabilidade | Execuções de CI com falha, taxa de falha e PRs com falha | Actions e CI externo; cancelada, pulada e neutra não contam | Quanto o CI trava o fluxo |
+| Confiabilidade | Checks do CI externo por PR final | Checks que não são do GitHub Actions no PR final | O custo de build |
+| Saúde dos agentes | Features paradas detectadas pela vigia | Features com "retomar esta feature" em "Sua vez" | Sessões que morreram no meio |
+| Saúde dos agentes | Execuções de agente por feature e por projeto | Linhas "Execução:" nas issues mães | Aproximação do consumo da assinatura |
+| Conhecimento | Notas e skills criadas, e skills promovidas | Arquivos novos no vault por PR mesclado | Se o aprendizado está sendo registrado |
 
 Para o script conseguir ler, os agentes escrevem marcadores fixos:
 
@@ -374,6 +385,7 @@ Um painel web lê o GitHub ao vivo e mostra, no geral e por projeto: as métrica
 - **Seções, nesta ordem:** o que quebrou; as métricas da tabela acima, em cartões agrupados pelos seis grupos; features em andamento (tarefas feitas sobre o total e estado); "Sua vez" (fazer merge, aprovar plano, destravar tarefa), o mesmo bloco da issue mãe; agentes; PRs abertos (tipo tarefa ou final, estado e prova de verificação); issues abertas por etiqueta `agente:*`, uma linha por projeto.
 - **O que quebrou:** prova da feature que falhou, tarefa bloqueada (com o motivo da lista fechada) e feature parada, detectada pela vigia de features paradas.
 - **Estado de um agente:** ativo, esperando o dono do projeto, esperando o CI ou parado.
+- **Seções, versão 2.0:** o que quebrou; um resumo com os indicadores principais (lead time, taxa de falha de mudança, tempo de recuperação, autonomia, espera por você e falha de CI); dependência de você; retrabalho; confiabilidade; saúde dos agentes; conhecimento; features em andamento; "Sua vez"; agentes; PRs abertos; issues abertas.
 - **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas), mais o que o painel deduz do estado do GitHub, sem depender do texto do agente: aprovar execução de workflow parada em `waiting` ou `action_required`, revisar PR em que o dono é revisor pedido ou issue e PR atribuídos a ele, e responder à revisão de um PR seu com mudanças pedidas. Um item que o bloco da issue mãe já traz não se repete.
 - **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono, bloqueada ou prova da feature falhou.
 - **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono, prova da feature em andamento ou prova da feature falhou.

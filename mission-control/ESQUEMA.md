@@ -2,15 +2,15 @@
 
 O Mission Control monta este documento em memória, a cada leitura ao vivo do GitHub (`src/calcular.mjs`); o arquivo de exemplo tem o mesmo formato. A tela só desenha o documento: o escopo `geral` já vem somado. Fonte das regras: `docs/CONTRATO.md`, seções "Métricas do workflow" e "Mission Control". Este arquivo não cria regra; em caso de diferença, vale o contrato.
 
-Versão do esquema: `1`. Um arquivo com outro valor em `esquema` é recusado pelo painel.
+Versão do esquema: `2`. Um arquivo com outro valor em `esquema` é recusado pelo painel (a versão 1 não é mais lida).
 
 ## Raiz
 
 | Campo | Tipo | Valor |
 | --- | --- | --- |
-| `esquema` | número | Sempre `1` nesta versão. |
+| `esquema` | número | Sempre `2` nesta versão. |
 | `geradoEm` | texto | Data e hora do cálculo, a cada leitura do GitHub, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
-| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}`: os 7 dias do resumo. |
+| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD", "anterior": {"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}}`: os 7 dias do resumo e os 7 dias anteriores, usados na tendência. |
 | `exemplo` | booleano, opcional | `true` só no arquivo de exemplo; o painel mostra o selo "Dados de exemplo". |
 | `projetos` | lista | `[{"id": "logbook", "nome": "logbook"}]`, na ordem dos botões. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
 | `escopos` | objeto | Uma chave `geral` e uma chave por `id` de projeto, cada uma com um escopo. |
@@ -35,44 +35,56 @@ O que quebrou, na lista fechada do contrato: prova da feature que falhou, tarefa
 
 ### `metricas`
 
-Seis grupos: `vazao`, `qualidade`, `planejamento`, `atencao`, `saude`, `conhecimento`. Cada grupo é uma lista de métricas; o `id` vem da tabela abaixo, uma métrica do contrato por linha. O painel ignora um `id` que não conhece e mostra "sem dados" para um `id` da tabela que não veio.
+Seis grupos: `vazao`, `dependencia`, `retrabalho`, `confiabilidade`, `saude`, `conhecimento`. Cada grupo é uma lista de métricas; o `id` vem da tabela abaixo, uma métrica do contrato por linha. O painel ignora um `id` que não conhece e mostra "sem dados" para um `id` da tabela que não veio. As definições estão no `docs/CONTRATO.md`.
 
 Cada métrica:
 
 | Campo | Tipo | Valor |
 | --- | --- | --- |
 | `id` | texto | Da tabela abaixo. |
-| `valor` | número ou `null` | `null` = sem dados. A unidade é a da tabela. |
+| `valor` | número ou `null` | `null` = sem dados. Nas métricas de tempo é a mediana. A unidade é a da tabela. |
+| `p90` | número ou `null`, opcional | Percentil 90, só nas métricas de tempo; mesma unidade de `valor`. |
+| `anterior` | número ou `null`, opcional | O `valor` dos 7 dias anteriores. Ausente nas métricas de estado de agora. |
+| `serie` | lista de 7 números ou `null`, opcional | O valor de cada dia da janela, do mais antigo ao mais novo. Ausente nas métricas de estado de agora. |
 | `nota` | texto, opcional | Linha de apoio do cartão. |
 | `detalhe` | lista, opcional | `[{"rotulo": "…", "valor": número}]`, para as métricas com detalhamento. |
 
-| Grupo | `id` | Unidade de `valor` | `detalhe` |
-| --- | --- | --- | --- |
-| vazao | `prs-tarefa-por-dia` | PRs por dia | — |
-| vazao | `features-por-semana` | features | — |
-| vazao | `ciclo-tarefa` | horas | — |
-| vazao | `ciclo-feature` | horas | — |
-| qualidade | `rodadas-por-pr` | rodadas | — |
-| qualidade | `aprovados-de-primeira` | fração de 0 a 1 | — |
-| qualidade | `tarefas-bloqueadas` | fração de 0 a 1 | por motivo: `rotulo` = número do motivo (1 a 6) em texto |
-| qualidade | `falhas-prova-feature` | falhas | — |
-| qualidade | `tentativas-correcao` | tentativas | — |
-| qualidade | `nao-verificados-por-pr` | itens por PR | — |
-| planejamento | `conflitos-por-feature` | conflitos | — |
-| planejamento | `correcoes-depois-do-plano` | tarefas | — |
-| planejamento | `ajustes-revisor-de-plano` | ajustes | — |
-| atencao | `espera-pelo-dono` | horas | — |
-| atencao | `chamadas-por-feature` | chamadas | — |
-| saude | `features-paradas` | features | — |
-| saude | `ci-externo-por-feature` | execuções | — |
-| saude | `execucoes-por-feature` | execuções | — |
-| saude | `execucoes-por-projeto` | execuções | por projeto: `rotulo` = `id` do projeto |
-| saude | `execucoes-ci-com-falha` | falhas | por projeto: `rotulo` = `id` do projeto |
-| saude | `taxa-falha-ci` | fração de 0 a 1 | — |
-| saude | `prs-com-falha-de-ci` | PRs | — |
-| conhecimento | `notas-criadas` | notas | — |
-| conhecimento | `skills-criadas` | skills | — |
-| conhecimento | `skills-promovidas` | skills | — |
+| Grupo | `id` | Unidade de `valor` | `detalhe` | Tendência |
+| --- | --- | --- | --- | --- |
+| vazao | `prs-tarefa-por-dia` | PRs por dia | — | sim |
+| vazao | `features-por-semana` | features | — | sim |
+| vazao | `ciclo-tarefa` | horas (p50; `p90`) | — | sim |
+| vazao | `ciclo-feature` | horas (p50; `p90`) | — | sim |
+| dependencia | `autonomia` | fração de 0 a 1 | — | não |
+| dependencia | `intervencoes-nao-previstas` | marcações por feature | — | não |
+| dependencia | `parcela-espera-dono` | fração de 0 a 1 | — | sim |
+| dependencia | `espera-pelo-dono` | horas (p50; `p90`) | — | sim |
+| dependencia | `chamadas-por-feature` | marcações por feature | — | não |
+| dependencia | `fila-sua-vez` | itens | por ação: `rotulo` = a `acao` de "Sua vez" | não |
+| dependencia | `item-mais-antigo` | horas | — | não |
+| retrabalho | `rodadas-por-pr` | rodadas | — | sim |
+| retrabalho | `aprovados-de-primeira` | fração de 0 a 1 | — | sim |
+| retrabalho | `tempo-em-retrabalho` | horas (p50; `p90`) | — | sim |
+| retrabalho | `taxa-de-correcao` | fração de 0 a 1 | — | não |
+| retrabalho | `features-com-retrabalho` | fração de 0 a 1 | — | não |
+| retrabalho | `ajustes-revisor-de-plano` | ajustes | — | sim |
+| retrabalho | `reexecucoes-de-ci` | execuções | — | sim |
+| retrabalho | `nao-verificados-por-pr` | itens por PR | — | sim |
+| confiabilidade | `taxa-falha-de-mudanca` | fração de 0 a 1 | — | sim |
+| confiabilidade | `tempo-de-recuperacao` | horas (p50; `p90`) | — | sim |
+| confiabilidade | `tarefas-bloqueadas` | fração de 0 a 1 | por motivo: `rotulo` = número do motivo (1 a 6) em texto | não |
+| confiabilidade | `execucoes-ci-com-falha` | falhas | por projeto: `rotulo` = `id` do projeto | sim |
+| confiabilidade | `taxa-falha-ci` | fração de 0 a 1 | — | sim |
+| confiabilidade | `prs-com-falha-de-ci` | PRs | — | sim |
+| confiabilidade | `ci-externo-por-feature` | checks por PR final | — | não |
+| saude | `features-paradas` | features | — | não |
+| saude | `execucoes-por-feature` | execuções | — | não |
+| saude | `execucoes-por-projeto` | execuções | por projeto: `rotulo` = `id` do projeto | não |
+| conhecimento | `notas-criadas` | notas | — | sim |
+| conhecimento | `skills-criadas` | skills | — | não |
+| conhecimento | `skills-promovidas` | skills | — | não |
+
+Saíram da versão 1: `falhas-prova-feature`, `tentativas-correcao`, `correcoes-depois-do-plano` (viraram `taxa-de-correcao`) e `conflitos-por-feature` (sem fonte no contrato).
 
 ### `features`
 
@@ -99,6 +111,7 @@ Só o que depende do dono do projeto, uma linha por item.
 | `titulo` | texto | Por exemplo "Fazer merge do PR final #44". |
 | `detalhe` | texto | Linha secundária. |
 | `link` | texto | URL da issue ou do PR. |
+| `desde` | texto, opcional | Desde quando o item espera pelo dono, ISO 8601. É a última marcação do dono; sem ela, a última atualização do item. |
 
 ### `agentes`
 
