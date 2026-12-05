@@ -31,6 +31,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 from urllib.parse import unquote
 
 FERRAMENTA_MERGE_MCP = "mcp__github__merge_pull_request"
@@ -40,6 +41,12 @@ FERRAMENTA_MERGE_MCP = "mcp__github__merge_pull_request"
 TETO_COMANDO = 200 * 1024
 # Teto de trabalho por evento (palavras e caracteres conferidos), contra entrada patológica.
 TETO_TRABALHO = 3_000_000
+# Chamadas ao gh e ao git por decisão, e prazo total delas. O settings.json gerado dá 30 s ao gancho; o
+# prazo de 15 s (cada chamada com no máximo 6 s) deixa folga para a leitura e a partida do Python.
+LIMITE_PROCESSOS = 8
+PRAZO_TOTAL = 15.0
+TEMPO_PROCESSO = 6.0
+_PRAZO = [None]  # instante (time.monotonic) em que vence o prazo da decisão em curso
 LIMITE_ANINHAMENTO = 8
 LIMITE_ARQUIVO = 256 * 1024
 MARCA = "\x00"  # antes de toda expansão do shell ($X, $(...), crase, curinga, chaves) dentro de uma palavra
@@ -47,7 +54,7 @@ MARCA = "\x00"  # antes de toda expansão do shell ($X, $(...), crase, curinga, 
 CASCAS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 INTERPRETADORES = {
     "python", "python2", "python3", "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua",
-    "pwsh", "powershell", "osascript", "julia", "tclsh",
+    "pwsh", "powershell", "osascript", "julia", "tclsh", "wish", "expect",
 }
 CURL_CURTAS_COM_VALOR = set("AbcCdDeEFHKmoPQrtTuUwxXyYz")
 CLIENTES_HTTP = {"http", "https", "xh", "xhs", "httpie", "nc", "ncat", "socat", "openssl", "telnet", "aria2c"}
@@ -91,6 +98,15 @@ GIT_COMUNS = {
     "push", "config", "send-pack", "subtree", "credential",
 }
 # Chaves de configuração do git que mudam o que um comando faz ou para onde ele envia.
+# Chaves de configuração do git cujo valor é um comando que o git executa: o valor é conferido como comando.
+GIT_CHAVES_EXECUTAM = re.compile(
+    r"^(core\.(fsmonitor|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|"
+    r"credential\.|diff\.|filter\.|merge\.|gpg\.|pager\.|difftool\.|mergetool\.|interactive\.|uploadpack\.|"
+    r"receive\.|ssh\.|protocol\.|web\.browser|browser\.|man\.|instaweb\.)", re.I)
+# Variáveis de ambiente cujo valor o git (ou o programa chamado) executa como comando.
+VARIAVEIS_EXECUTAM = {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER",
+                      "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND", "EDITOR", "VISUAL",
+                      "PAGER", "GH_EDITOR", "GH_PAGER", "GH_BROWSER", "BROWSER"}
 GIT_CHAVES_PERIGOSAS = re.compile(
     r"^(alias\.|push\.|remote\..*\.push$|remote\.pushdefault$|branch\..*\.push|include\.|includeif\.|"
     r"core\.hookspath$)", re.I)
@@ -108,8 +124,9 @@ ARQUIVO_DO_GH = re.compile(r"(^|/)gh/(hosts|[^/]*\.ya?ml$|[^/]*[*?\[])")
 ATRIBUICAO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 BRANCH_ATUAL = re.compile(
     r"\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+--short\s+HEAD)\s*")
-ESCRITA = re.compile(r"merge|push|delete|label|\bapi\b|edit|sync|graphql|send-pack|subtree|credential|token",
-                     re.I)
+# Palavras de escrita, inteiras: "sync" em scripts/sync.py ou "EDIT" em $EDITOR não contam.
+ESCRITA = re.compile(r"(?<![\w./-])(merge|push|delete|label|api|edit|sync|graphql|send-pack|subtree|credential|"
+                     r"token)(?![\w./-])")
 ORDINARIO = re.compile(r"[^\s'\"\\$`#<>;&|()*?\[{]+")
 ORDINARIO_DUPLO = re.compile(r"[^\"\\$`]+")
 REDIRECAO = re.compile(r"<<<|<<-|<<|<>|<&|>&|>>|>\||<|>")
@@ -126,7 +143,10 @@ class Excesso(Exception):
 
 def _rodar(cmd, cwd):
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=20)
+        limite = TEMPO_PROCESSO
+        if _PRAZO[0] is not None:
+            limite = min(limite, max(0.1, _PRAZO[0] - time.monotonic()))
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limite)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if r.returncode != 0:
@@ -512,7 +532,10 @@ class Leitor:
             if nivel:
                 raise ErroLeitura("${ sem fechar")
             conteudo = s[self.i + 2:j - 1]
-            if "$(" in conteudo or "`" in conteudo:
+            if re.search(r"['\"\\`]", conteudo):
+                # O bash lê aspas e barras dentro de ${...}; aqui a leitura não seria certa: falha fechado.
+                raise ErroLeitura("aspas ou barra dentro de ${...}")
+            if "$(" in conteudo:
                 Leitor(conteudo, self.comandos)._lista(None, prof + 1, True)
             chunks.append(MARCA + "${" + conteudo + "}")
             self.i = j
@@ -566,6 +589,11 @@ class Contexto:
         for c in comandos:
             dados += [b for b, _ in c.heredocs] + [limpar(h) for h in c.herestrings]
         self.dados = " ".join(dados)
+        self.nivel = 0
+        self.agente = None
+        self.config_incerta = False  # HOME ou XDG_CONFIG_HOME mudam a configuração que o git lê
+        self.escritos = {os.path.normpath(limpar(alvo)) for c in comandos for op, alvo in c.redirecoes
+                         if op in ESCRITA_REDIRECAO and limpar(alvo)}
         # Varreduras do texto inteiro, feitas uma vez só (senão o custo fica quadrático).
         self.escrita = ESCRITA.search(self.limpo) is not None or bool(externo and externo.escrita)
         self.host = HOST_API.search(self.limpo) is not None or bool(externo and externo.host)
@@ -581,7 +609,7 @@ class Contexto:
 class Avaliador:
     def __init__(self, principal, podem_mesclar, resolver_base=base_do_pr, resolver_branch=branch_atual,
                  resolver_push=destino_do_push, resolver_etiquetas=etiquetas_da_issue,
-                 resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo):
+                 resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo, prazo_total=PRAZO_TOTAL):
         self.principal = principal
         self.podem_mesclar = set(podem_mesclar)
         self.resolver_base = resolver_base
@@ -590,8 +618,26 @@ class Avaliador:
         self.resolver_etiquetas = resolver_etiquetas
         self.resolver_alias_git = resolver_alias_git
         self.ler_arquivo = ler_arquivo
+        self.prazo_total = prazo_total
         self._trabalho = 0
         self._varridos = {}
+        self._consultas = {}
+        self._processos = 0
+        self._fim = None
+
+    def _consultar(self, nome, funcao, *args):
+        """Chama um resolvedor (gh ou git) com cache, teto de chamadas e prazo total; estourar bloqueia."""
+        chave = (nome,) + args
+        if chave in self._consultas:
+            return self._consultas[chave]
+        if self._processos >= LIMITE_PROCESSOS or (self._fim is not None and time.monotonic() > self._fim):
+            raise Excesso()
+        self._processos += 1
+        resultado = funcao(*args)
+        if self._fim is not None and time.monotonic() > self._fim:
+            raise Excesso()
+        self._consultas[chave] = resultado
+        return resultado
 
     def _gastar(self, n):
         self._trabalho += n
@@ -616,7 +662,7 @@ class Avaliador:
             return "o repositório do merge não dá para conferir; merge bloqueado por segurança."
         if repo is None and cwd is None:
             return "a pasta muda no mesmo comando (cd); informe o repositório com -R para o merge ser conferido."
-        base = self.resolver_base(seletor, repo, cwd)
+        base = self._consultar("base", self.resolver_base, seletor, repo, cwd)
         if base is None:
             return "não foi possível confirmar a branch de destino do PR; merge bloqueado por segurança."
         if base == self.principal:
@@ -698,15 +744,49 @@ class Avaliador:
             return False
         if not os.path.isabs(p) and cwd:
             p = os.path.join(cwd, p)
-        partes = os.path.normpath(p).split(os.sep)
-        for k, parte in enumerate(partes):
-            if parte == ".git":
+        candidatos = {os.path.normpath(p)}
+        try:
+            candidatos.add(os.path.realpath(p))  # um link para .claude/ ou .git/ conta como o destino
+        except (OSError, ValueError):
+            pass
+        casa = os.path.expanduser("~")
+        for q in candidatos:
+            if q == os.path.join(casa, ".gitconfig") or q == os.path.join(casa, ".config", "git") or \
+                    q.startswith(os.path.join(casa, ".config", "git") + os.sep):
                 return True
-            if parte == ".claude" and k + 1 < len(partes):
-                prox = partes[k + 1]
-                if prox == "hooks" or prox.startswith("settings") or re.search(r"[*?\[]", prox):
-                    return True
+            partes = q.split(os.sep)
+            for k, parte in enumerate(partes):
+                if parte == ".git":
+                    resto = partes[k + 1:]
+                    if not resto or resto[0] in ("hooks", "info") or resto[0].startswith("config") or \
+                            re.search(r"[*?\[]", resto[0]) or (resto[0] == "worktrees" and any(
+                                x in ("hooks", "info") or x.startswith("config") for x in resto[1:])):
+                        return True
+                if parte == ".claude":
+                    if k + 1 == len(partes):
+                        return True  # o próprio diretório como destino (cp -r, rm -rf, tar -C)
+                    prox = partes[k + 1]
+                    if prox == "hooks" or prox.startswith("settings") or re.search(r"[*?\[]", prox):
+                        return True
         return False
+
+    def _patch_protegido(self, arquivo, ctx):
+        """Um patch (git apply, patch) que mexe no gancho, no settings.json ou no .git; ilegível = bloqueia."""
+        if ilegivel(arquivo):
+            return self.MSG_PROTEGIDO
+        conteudo = self.ler_arquivo(os.path.join(ctx.cwd or "", os.path.expanduser(arquivo)))
+        if conteudo is None:
+            return "o patch não dá para ler antes de aplicar; bloqueado por segurança."
+        if re.search(r"^(\+\+\+|---|diff --git|rename to|copy to)\s.*(\.claude/(hooks|settings)|\.git/|"
+                     r"\.gitconfig)", conteudo, re.M):
+            return self.MSG_PROTEGIDO
+        return None
+
+    def _valor_executado(self, valor, ctx, origem):
+        """O valor de uma configuração ou variável que o git executa como comando."""
+        if ilegivel(valor):
+            return f"o comando de {origem} vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
+        return self.bash(limpar(valor).lstrip("!"), ctx.agente, ctx.cwd, ctx.nivel + 1, True, ctx)
 
     MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json e o .git do projeto não podem ser "
                      "alterados por agente; peça ao dono do projeto.")
@@ -722,6 +802,7 @@ class Avaliador:
         except (ErroLeitura, RecursionError):
             return self._nao_lido(comando)
         ctx = Contexto(cwd, comandos, externo)
+        ctx.nivel, ctx.agente = nivel, agente
         for c in comandos:
             for corpo, literal in c.heredocs:
                 if not literal and TOKEN_EM_VARIAVEL.search(corpo):
@@ -768,6 +849,14 @@ class Avaliador:
             return "configuração do git por variável de ambiente (GIT_CONFIG_*) não é conferida pelo gancho."
         if nome in ("GIT_DIR", "GIT_WORK_TREE"):
             ctx.git_mudou = True
+        if nome == "GIT_EXEC_PATH":
+            return "GIT_EXEC_PATH troca os programas que o git executa; não é conferido pelo gancho."
+        if nome in ("HOME", "XDG_CONFIG_HOME"):
+            ctx.config_incerta = True
+        if nome in VARIAVEIS_EXECUTAM:
+            motivo = self._valor_executado(valor, ctx, nome)
+            if motivo:
+                return motivo
         if nome in ("GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_API_URL"):
             ctx.outro_host = True
         if nome == "GH_REPO":
@@ -878,13 +967,34 @@ class Avaliador:
             return f"chamada à API do GitHub pelo {nome} não é conferida pelo gancho; use o gh."
         if nome == "security" and any(re.search(r"github|^gh:", limpar(a)) for a in args):
             return "o token do GitHub guardado nas chaves do sistema não pode ser lido."
-        if nome in GRAVAM_TODOS or nome in GRAVAM_DESTINO or nome == "dd":
+        if nome in GRAVAM_TODOS or nome in GRAVAM_DESTINO or nome in ("dd", "tar", "unzip", "bsdtar"):
             return self._grava(nome, args, ctx)
+        if nome == "patch":
+            arquivos = [alvo for op, alvo in c.redirecoes if op == "<"]
+            arquivos += [args[k + 1] for k, a in enumerate(args[:-1]) if a in ("-i", "--input")]
+            if not arquivos:
+                return "o patch lê da entrada padrão e não dá para conferir; bloqueado por segurança."
+            for arquivo in arquivos:
+                motivo = self._patch_protegido(arquivo, ctx)
+                if motivo:
+                    return motivo
+            return None
         if "/" in caminho and not opaco:
-            conteudo = self.ler_arquivo(os.path.join(ctx.cwd or "", caminho))
-            if conteudo and re.match(r"#!\S*(/|env\s+)(ba|z|da|k)?sh\b", conteudo):
-                return self._script(caminho, ctx, agente, nivel)
+            return self._executavel(caminho, ctx, agente, nivel)
         return None
+
+    def _executavel(self, caminho, ctx, agente, nivel):
+        """Programa rodado pelo caminho (./x.sh): sem shebang ou com um shell no shebang, é script de shell."""
+        conteudo = self.ler_arquivo(os.path.normpath(os.path.join(ctx.cwd or "", os.path.expanduser(limpar(caminho)))))
+        if conteudo is not None:
+            binario = conteudo.startswith("\x7fELF") or "\x00" in conteudo[:1024]
+            primeira = conteudo.split("\n", 1)[0]
+            outro = primeira.startswith("#!") and not re.search(r"(^#!|[/\s])(ba|z|da|k|fi)?sh(\s|$)", primeira)
+            if binario or outro:
+                if os.path.normpath(limpar(caminho)) in ctx.escritos:
+                    return self._suspeito_ctx(ctx, f"o programa {caminho} é escrito e executado no mesmo comando")
+                return None
+        return self._script(caminho, ctx, agente, nivel)
 
     def _cd(self, nome, args, c, ctx):
         destino = next((a for a in args if not a.startswith("-")), None)
@@ -905,7 +1015,12 @@ class Avaliador:
         alvos = []
         if nome == "dd":
             alvos = [a[3:] for a in args if a.startswith("of=")]
-        elif nome in GRAVAM_TODOS:
+        elif nome in ("tar", "bsdtar"):
+            alvos = [args[k + 1] for k, a in enumerate(args[:-1]) if a in ("-C", "--directory")]
+            alvos += [a.split("=", 1)[1] for a in args if a.startswith("--directory=")]
+        elif nome == "unzip":
+            alvos = [args[k + 1] for k, a in enumerate(args[:-1]) if a == "-d"]
+        elif nome in GRAVAM_TODOS or nome == "ln":
             alvos = posicionais
         else:
             alvos = posicionais[-1:]
@@ -921,13 +1036,14 @@ class Avaliador:
     def _script(self, caminho, ctx, agente, nivel):
         if ilegivel(caminho):
             return self._suspeito_ctx(ctx, "o script vem de uma variável e não dá para ler")
-        conteudo = self.ler_arquivo(os.path.join(ctx.cwd or "", os.path.expanduser(caminho)))
+        conteudo = self.ler_arquivo(os.path.normpath(os.path.join(ctx.cwd or "", os.path.expanduser(caminho))))
         if conteudo is not None:
             motivo = self.bash(conteudo, agente, ctx.cwd, nivel + 1)
             if motivo:
                 return motivo
         self._gastar(len(ctx.limpo))
-        if conteudo is None or ctx.limpo.count(caminho) > 1:
+        escrito = os.path.normpath(limpar(caminho)) in ctx.escritos
+        if conteudo is None or escrito or ctx.limpo.count(caminho) > 1:
             return self._suspeito_ctx(ctx, f"o script {caminho} não dá para ler antes de rodar")
         return None
 
@@ -1116,15 +1232,12 @@ class Avaliador:
                 d = args[i + 1]
                 pasta = None if ilegivel(d) else (os.path.join(pasta, d) if pasta else (d if os.path.isabs(d) else None))
                 i += 2
-            elif a == "-c" and i + 1 < len(args):
-                kv = args[i + 1]
-                if ilegivel(kv) or GIT_CHAVES_PERIGOSAS.match(kv):
-                    return "configuração de alias ou de envio na linha de comando do git não é conferida pelo gancho."
-                i += 2
-            elif a.startswith("-c") and len(a) > 2:
-                if ilegivel(a) or GIT_CHAVES_PERIGOSAS.match(a[2:]):
-                    return "configuração de alias ou de envio na linha de comando do git não é conferida pelo gancho."
-                i += 1
+            elif a == "-c" or (a.startswith("-c") and len(a) > 2):
+                kv = args[i + 1] if a == "-c" and i + 1 < len(args) else a[2:]
+                motivo = self._git_chave(kv, ctx, linha_de_comando=True)
+                if motivo:
+                    return motivo
+                i += 2 if a == "-c" else 1
             elif a in ("--git-dir", "--work-tree", "--namespace", "--exec-path") and i + 1 < len(args):
                 incerto = incerto or a in ("--git-dir", "--work-tree")
                 i += 2
@@ -1144,6 +1257,16 @@ class Avaliador:
             else:
                 ctx.git_mudou = True
                 ctx.branch = None
+        motivo = self._git_executa(sub, resto, ctx)
+        if motivo:
+            return motivo
+        if sub in ("checkout", "restore") or sub == "apply" or sub == "am":
+            motivo = self._git_arquivos(sub, resto, ctx)
+            if motivo:
+                return motivo
+        if sub == "push" and ctx.config_incerta:
+            return ("HOME ou XDG_CONFIG_HOME mudam a configuração que o git lê, e com ela o destino do envio; "
+                    "bloqueado por segurança.")
         if sub == "push":
             if opaco:
                 return "envio (git push) de dentro de outro comando não dá para conferir; bloqueado por segurança."
@@ -1163,7 +1286,7 @@ class Avaliador:
         if sub == "config":
             return self._git_config(resto, ctx)
         if sub not in GIT_COMUNS and not opaco and not sub.startswith("-") and pasta:
-            expansao = self.resolver_alias_git(pasta, sub)
+            expansao = self._consultar("alias", self.resolver_alias_git, pasta, sub)
             if expansao and (expansao.startswith("!") or re.search(r"\bpush\b|send-pack|subtree", expansao)):
                 return f"o alias do git '{sub}' executa um comando ou envia commits; o gancho não confere."
         return None
@@ -1181,6 +1304,70 @@ class Avaliador:
                 return nomes[0]
         return None
 
+    def _git_chave(self, kv, ctx, linha_de_comando):
+        """Uma chave do git -c ou do git config: alias e envio bloqueiam; as que executam têm o valor conferido."""
+        chave, _, valor = kv.partition("=")
+        if ilegivel(chave) or GIT_CHAVES_PERIGOSAS.match(chave):
+            return "configuração de alias ou de envio do git não é conferida pelo gancho."
+        if GIT_CHAVES_EXECUTAM.match(chave):
+            return self._valor_executado(valor, ctx, f"git {chave}")
+        return None
+
+    def _git_executa(self, sub, resto, ctx):
+        """Subcomandos do git que executam um comando passado na linha (rebase -x, bisect run, ...)."""
+        comandos = []
+        for k, a in enumerate(resto):
+            prox = resto[k + 1] if k + 1 < len(resto) else None
+            if sub == "rebase" and a in ("-x", "--exec") and prox is not None:
+                comandos.append(prox)
+            elif sub == "rebase" and a.startswith("--exec="):
+                comandos.append(a.split("=", 1)[1])
+            elif sub == "difftool" and a in ("-x", "--extcmd") and prox is not None:
+                comandos.append(prox)
+            elif sub == "difftool" and a.startswith("--extcmd="):
+                comandos.append(a.split("=", 1)[1])
+            elif sub == "filter-branch" and a.endswith("-filter") and prox is not None:
+                comandos.append(prox)
+            elif sub == "grep" and (a.startswith("-O") or a.startswith("--open-files-in-pager")):
+                comandos.append(a.split("=", 1)[1] if "=" in a else a[2:])
+        if sub == "bisect" and resto[:1] == ["run"]:
+            comandos.append(" ".join(resto[1:]))
+        if sub == "submodule" and "foreach" in resto:
+            comandos.append(" ".join(resto[resto.index("foreach") + 1:]))
+        for comando in comandos:
+            motivo = self._valor_executado(comando, ctx, f"git {sub}")
+            if motivo:
+                return motivo
+        return None
+
+    def _git_arquivos(self, sub, resto, ctx):
+        """git checkout/restore de outra versão e git apply/am sobre o gancho, o settings.json ou o .git."""
+        if sub in ("apply", "am"):
+            arquivos = [a for a in resto if not a.startswith("-")]
+            if not arquivos:
+                return "o patch lê da entrada padrão e não dá para conferir; bloqueado por segurança."
+            for arquivo in arquivos:
+                motivo = self._patch_protegido(arquivo, ctx)
+                if motivo:
+                    return motivo
+            return None
+        if "--" in resto:
+            antes, caminhos = resto[:resto.index("--")], resto[resto.index("--") + 1:]
+            fonte = [a for a in antes if not a.startswith("-")]
+        else:
+            posicionais = [a for a in resto if not a.startswith("-")]
+            fonte, caminhos = (posicionais[:1], posicionais[1:]) if sub == "checkout" else ([], posicionais)
+        if sub == "restore":
+            fonte = [a for a in resto if a.startswith(("-s", "--source"))]
+        if not fonte:
+            return None  # sem outra versão: volta ao que está no índice
+        for c in caminhos:
+            n = os.path.normpath(limpar(c))
+            if ilegivel(c) or n in (".", "..") or n.startswith(":") or self._protegido(c, ctx.cwd):
+                return ("trazer de outra versão o gancho, o .claude/settings*.json ou o .git (ou a pasta que os "
+                        "contém) não é permitido; peça ao dono do projeto.")
+        return None
+
     def _git_config(self, resto, ctx):
         leitura = any(a in ("--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list") for a in resto)
         for k, a in enumerate(resto):
@@ -1188,9 +1375,12 @@ class Avaliador:
                 a.split("=", 1)[1] if a.startswith("--file=") else None)
             if arquivo is not None and not leitura and self._protegido(arquivo, ctx.cwd):
                 return self.MSG_PROTEGIDO
-        chave = next((a for a in resto if not a.startswith("-") and a not in ("set", "unset", "add")), "")
+        posicionais = [a for a in resto if not a.startswith("-") and a not in ("set", "unset", "add")]
+        chave = posicionais[0] if posicionais else ""
         if not leitura and (ilegivel(chave) or GIT_CHAVES_PERIGOSAS.match(chave)):
             return "mudar alias ou configuração de envio do git não é permitido; o gancho não confere o que ela faz."
+        if not leitura and len(posicionais) > 1:
+            return self._git_chave(f"{chave}={posicionais[1]}", ctx, linha_de_comando=False)
         return None
 
     def _push(self, args, pasta, incerto, conhecida=None):
@@ -1221,10 +1411,10 @@ class Avaliador:
                         if self._e_principal(conhecida) else None)
             if incerto or pasta is None:
                 return atual_incerta
-            atual = self.resolver_branch(pasta)
+            atual = self._consultar("branch", self.resolver_branch, pasta)
             if atual is None:
                 return "não foi possível saber a branch atual; envio bloqueado por segurança."
-            destino = self.resolver_push(pasta) or atual
+            destino = self._consultar("push", self.resolver_push, pasta) or atual
             if self.principal in (atual, destino):
                 return f"envio direto para a branch principal ({self.principal}) não é permitido."
             return None
@@ -1242,7 +1432,7 @@ class Avaliador:
                 elif incerto or pasta is None:
                     return atual_incerta
                 else:
-                    destino = self.resolver_branch(pasta)
+                    destino = self._consultar("branch", self.resolver_branch, pasta)
                 if destino is None:
                     return "não foi possível saber a branch atual; envio bloqueado por segurança."
             if "*" in destino:
@@ -1449,7 +1639,7 @@ class Avaliador:
         if metodo in ("GET", "HEAD"):
             return None
         if "{branch}" in e:
-            atual = self.resolver_branch(ctx.cwd) if ctx.cwd and not ctx.git_mudou else None
+            atual = self._consultar("branch", self.resolver_branch, ctx.cwd) if ctx.cwd and not ctx.git_mudou else None
             if atual is None:
                 return "não foi possível saber a branch atual para o {branch} da API; bloqueado por segurança."
             e = e.replace("{branch}", atual)
@@ -1560,7 +1750,7 @@ class Avaliador:
             if not isinstance(novas, list):
                 return "as etiquetas novas não dão para ler; bloqueado por segurança."
             numero = entrada.get("issue_number", entrada.get("issueNumber"))
-            atuais = self.resolver_etiquetas(numero, repo_completo, cwd)
+            atuais = self._consultar("etiquetas", self.resolver_etiquetas, numero, repo_completo, cwd)
             if atuais is None:
                 return "não foi possível ler as etiquetas atuais da issue; bloqueado por segurança."
             tiradas = [e for e in atuais if de_risco(e) and e not in novas]
@@ -1586,6 +1776,10 @@ class Avaliador:
     def avaliar(self, evento):
         self._trabalho = 0
         self._varridos = {}
+        self._consultas = {}
+        self._processos = 0
+        self._fim = time.monotonic() + self.prazo_total
+        _PRAZO[0] = self._fim
         ferramenta = evento.get("tool_name", "")
         entrada = evento.get("tool_input") or {}
         agente = evento.get("agent_type")
@@ -1607,7 +1801,8 @@ class Avaliador:
             if ferramenta.startswith("mcp__"):
                 return self.mcp(ferramenta, entrada, agente, cwd)
         except (Excesso, RecursionError):
-            return "comando complexo demais para conferir dentro do tempo do gancho; bloqueado por segurança."
+            return ("comando complexo demais para conferir dentro do tempo do gancho (leitura, chamadas ao gh e "
+                    "ao git ou prazo total); bloqueado por segurança.")
         return None
 
 

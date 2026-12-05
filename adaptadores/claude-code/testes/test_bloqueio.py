@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import os
 import sys
 import time
 import unittest
@@ -845,6 +846,218 @@ class TestAutoProtecao(unittest.TestCase):
             self.assertIsNone(ed(ferramenta, "/proj/.gitignore"))
         nb = {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "/proj/.git/hooks/x.ipynb"}, "cwd": "/proj"}
         self.assertIsNotNone(avaliador_completo().avaliar(nb))
+
+
+class TestChavesDoBash(unittest.TestCase):
+    """Rodada 3, A1: ${...} com aspas ou barra dentro; o leitor falha fechado."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "echo ${x:-'}'}; gh pr merge 11 --squash # '",
+            "echo \"${x:-\"}\"}\"; gh pr merge 11 # \"",
+            "echo ${x:-\\}}; gh pr merge 11 #",
+            "echo ${x:-`echo }`}; gh pr merge 11",
+            "echo ${x:-$(echo })}; gh pr merge 11",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in ["echo ${HOME}/x", "echo ${A:-padrao} ${B:-${C}}", "ls \"${PWD}\""]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestOrcamentoDeProcessos(unittest.TestCase):
+    """Rodada 3, A2: cache das consultas, teto de chamadas a processo e prazo total."""
+
+    def avaliador(self, alias, **prazo):
+        return bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda s, r, c: BASES.get(s),
+                                  resolver_branch=lambda p: "feature/x", resolver_push=lambda p: None,
+                                  resolver_etiquetas=lambda *x: [], resolver_alias_git=alias,
+                                  ler_arquivo=lambda c: None, **prazo)
+
+    def avaliar(self, a, cmd):
+        return a.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
+
+    def test_mesma_consulta_uma_vez(self):
+        chamadas = []
+
+        def alias(pasta, nome):
+            chamadas.append(nome)
+            time.sleep(0.001)
+            return None
+
+        cmd = "git z;" * 33000 + " gh pr merge 9"
+        self.assertGreater(len(cmd), 190 * 1024)
+        inicio = time.perf_counter()
+        motivo = self.avaliar(self.avaliador(alias), cmd)
+        self.assertLess(time.perf_counter() - inicio, 5.0)
+        self.assertIsNotNone(motivo)
+        self.assertEqual(chamadas, ["z"])
+
+    def test_teto_de_chamadas(self):
+        cmd = "; ".join(f"git apelido{n}" for n in range(bloqueio.LIMITE_PROCESSOS + 1))
+        self.assertIn("complexo demais", self.avaliar(self.avaliador(lambda p, n: None), cmd))
+        menos = "; ".join(f"git apelido{n}" for n in range(bloqueio.LIMITE_PROCESSOS))
+        self.assertIsNone(self.avaliar(self.avaliador(lambda p, n: None), menos))
+
+    def test_prazo_total(self):
+        def lento(pasta, nome):
+            time.sleep(0.3)
+            return None
+
+        inicio = time.perf_counter()
+        motivo = self.avaliar(self.avaliador(lento, prazo_total=0.5), "git a; git b; git c; git d")
+        self.assertLess(time.perf_counter() - inicio, 2.0)
+        self.assertIn("complexo demais", motivo)
+
+    def test_prazo_cabe_no_timeout_do_settings(self):
+        gerar = importlib.util.module_from_spec(importlib.util.spec_from_file_location("g", ADAPTADOR / "gerar.py"))
+        gerar.__spec__.loader.exec_module(gerar)
+        self.assertLess(bloqueio.PRAZO_TOTAL + bloqueio.TEMPO_PROCESSO, gerar.TIMEOUT_GANCHO)
+
+
+class TestScriptDireto(unittest.TestCase):
+    """Rodada 3, A3: ./x.sh sem shebang, com env -S bash, ou escrito no mesmo comando."""
+
+    def test_bloqueia(self):
+        arquivos = {"/tmp/n.sh": "gh pr merge 11\n", "/tmp/e.sh": "#!/usr/bin/env -S bash -e\ngh pr merge 11\n",
+                    "/tmp/y.sh": "#!/bin/sh\necho velho\n", "/tmp/z.py": "#!/usr/bin/env python3\nprint(1)\n"}
+        for cmd in [
+            "./n.sh", "/tmp/e.sh",
+            "cat <<'EOF' > y.sh\ngh pr merge 11\nEOF\nchmod +x y.sh && ./y.sh",
+            "cat <<'EOF' > z.py\nimport os; os.system('gh pr merge 11')\nEOF\n./z.py",
+            "./nao-existe.sh; gh pr merge 11",
+        ]:
+            self.assertIsNotNone(bash2(cmd, arquivos=arquivos), cmd)
+
+    def test_deixa_passar(self):
+        arquivos = {"/tmp/ok.sh": "echo ok\n", "/tmp/z.py": "#!/usr/bin/env python3\nprint('gh pr merge 11')\n"}
+        for cmd in ["./ok.sh", "./z.py", "./nao-existe.sh"]:
+            self.assertIsNone(bash2(cmd, arquivos=arquivos), cmd)
+
+
+class TestFalsosPositivosRodada3(unittest.TestCase):
+    """Rodada 3, A4."""
+
+    def test_deixa_passar(self):
+        for cmd in [
+            "rm -f .git/index.lock",
+            "rm -f ../logbook/.git/worktrees/x/index.lock",
+            "$EDITOR README.md",
+            "\"$PY\" scripts/sync.py",
+            "$PY scripts/merge_relatorio.py",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+    def test_continua_bloqueando(self):
+        for cmd in ["rm -f .git/config", "echo x > .git/hooks/pre-push", "echo x >> .git/info/exclude",
+                    "rm -rf .git", "C=merge; $X pr $C 11"]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestGitExecutaComando(unittest.TestCase):
+    """Rodada 3, B6: configuração, variável e subcomando com que o git executa um comando."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "git -c core.fsmonitor='gh pr merge 11; false' status",
+            "git -c credential.helper='!gh pr merge 11; echo' fetch",
+            "git -c core.sshCommand='gh pr merge 11' fetch",
+            "git -c diff.external='gh pr merge 11' diff",
+            "git -c core.pager='gh pr merge 11' log",
+            "git -c core.fsmonitor=\"$X\" status",
+            "GIT_SSH_COMMAND='gh pr merge 11' git fetch",
+            "GIT_EDITOR='gh pr merge 11' git commit --amend",
+            "EDITOR='gh pr merge 11' git commit",
+            "export GIT_PAGER='gh pr merge 11'; git log",
+            "GIT_EXEC_PATH=/tmp/x git status",
+            "git rebase -x 'gh pr merge 11' main",
+            "git rebase --exec='git push origin main' main",
+            "git bisect run gh pr merge 11",
+            "git submodule foreach 'gh pr merge 11'",
+            "git filter-branch --tree-filter 'gh pr merge 11' HEAD",
+            "git difftool -x 'gh pr merge 11'",
+            "git config core.pager 'gh pr merge 11'",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in ["git -c core.pager=cat log", "git -c color.ui=false status", "GIT_PAGER=cat git log",
+                    "git rebase -x 'npm test' main", "git submodule foreach git status",
+                    "git config core.editor vim", "git -c credential.helper= fetch"]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestAutoProtecaoIndireta(unittest.TestCase):
+    """Rodada 3, B7: link simbólico, versão antiga, patch, tar e unzip."""
+
+    def test_bash_bloqueia(self):
+        arquivos = {"/tmp/x.diff": "--- a/.claude/hooks/agent-core-bloqueio-principal.py\n+++ b/.claude/hooks/agent-core-bloqueio-principal.py\n"}
+        for cmd in [
+            "ln -s .claude/hooks h; echo x > h/agent-core-bloqueio-principal.py",
+            "ln -sf /tmp/fraco.py .claude/hooks/agent-core-bloqueio-principal.py",
+            "git checkout HEAD~3 -- .claude/hooks/agent-core-bloqueio-principal.py",
+            "git checkout HEAD~3 .claude/settings.json",
+            "git checkout HEAD~3 -- .",
+            "git restore --source=HEAD~3 .claude/hooks/agent-core-bloqueio-principal.py",
+            "git restore -s HEAD~3 .",
+            "patch -p1 < /tmp/x.diff",
+            "patch -p1 < /tmp/nao-existe.diff",
+            "git apply /tmp/x.diff",
+            "tar -xf x.tar -C .claude/hooks",
+            "tar --directory=.claude -xf x.tar",
+            "unzip -o x.zip -d .claude",
+            "cp -r /tmp/hooks .claude",
+        ]:
+            self.assertIsNotNone(bash2(cmd, arquivos=arquivos), cmd)
+
+    def test_bash_deixa_passar(self):
+        arquivos = {"/tmp/ok.diff": "--- a/src/x.ts\n+++ b/src/x.ts\n"}
+        for cmd in ["git checkout -- .", "git restore .", "git checkout HEAD~1 -- src/x.ts",
+                    "git checkout -b nova origin/main", "patch -p1 < /tmp/ok.diff", "git apply /tmp/ok.diff",
+                    "tar -xf x.tar -C /tmp/saida", "unzip x.zip -d build", "ln -s ../shared src/shared"]:
+            self.assertIsNone(bash2(cmd, arquivos=arquivos), cmd)
+
+    def test_write_num_link(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".claude", "hooks"))
+            os.symlink(os.path.join(d, ".claude", "hooks"), os.path.join(d, "atalho"))
+            ev = {"tool_name": "Write", "tool_input": {"file_path": os.path.join(d, "atalho", "agent-core-bloqueio-principal.py")},
+                  "cwd": d}
+            self.assertIsNotNone(avaliador_completo().avaliar(ev))
+            ev["tool_input"]["file_path"] = os.path.join(d, "src.py")
+            self.assertIsNone(avaliador_completo().avaliar(ev))
+
+
+class TestConfiguracaoDeFora(unittest.TestCase):
+    """Rodada 3, B8: HOME, XDG_CONFIG_HOME e a configuração global do git."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "HOME=/tmp/h git push origin tarefa",
+            "XDG_CONFIG_HOME=/tmp/x git push origin tarefa",
+            "export HOME=/tmp/h; git push origin tarefa",
+            "env HOME=/tmp/h git push origin tarefa",
+            "GIT_CONFIG_GLOBAL=/tmp/g git push origin tarefa",
+            "echo '[remote \"origin\"]' >> ~/.gitconfig",
+            "echo x > ~/.config/git/config",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+        ev = {"tool_name": "Write", "tool_input": {"file_path": os.path.expanduser("~/.gitconfig")}, "cwd": "/tmp"}
+        self.assertIsNotNone(avaliador_completo().avaliar(ev))
+
+    def test_deixa_passar(self):
+        self.assertIsNone(bash2("HOME=/tmp/h npm test"))
+        self.assertIsNone(bash2("git push origin tarefa"))
+
+
+class TestInterpretadoresRodada3(unittest.TestCase):
+    """Rodada 3, B9."""
+
+    def test_expect(self):
+        self.assertIsNotNone(bash2("expect -c 'spawn gh pr merge 11'"))
+        self.assertIsNone(bash2("expect -c 'spawn ls'"))
 
 
 class TestSaida(unittest.TestCase):
