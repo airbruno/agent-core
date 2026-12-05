@@ -118,6 +118,14 @@ class TestGeracao(unittest.TestCase):
         self.assertIn("Bash(git push origin main *)", s["permissions"]["deny"])
         cmd = s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         self.assertIn("--podem-mesclar orquestrador", cmd)
+        matcher = s["hooks"]["PreToolUse"][0]["matcher"]
+        for ferramenta in ["Bash", "mcp__github__merge_pull_request", "mcp__github__update_pull_request",
+                           "mcp__github__create_or_update_file", "mcp__github__push_files",
+                           "mcp__github__delete_file", "mcp__github__issue_write", "mcp__github__label_write",
+                           "mcp__plugin_github_github__merge_pull_request"]:
+            self.assertRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
+        for ferramenta in ["Edit", "Write", "Read"]:
+            self.assertNotRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
         self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO).is_file())
 
     def test_preserva_settings_e_e_idempotente(self):
@@ -134,6 +142,16 @@ class TestGeracao(unittest.TestCase):
         self.assertEqual(s["permissions"]["deny"].count("Bash(git push origin main *)"), 1)
         self.assertIn("Bash(rm -rf *)", s["permissions"]["deny"])
         self.assertEqual(len(s["hooks"]["PreToolUse"]), 2)
+
+    def test_atualiza_matcher_antigo(self):
+        pasta = self.proj / ".claude"
+        pasta.mkdir()
+        antigo = gerar.comando_gancho("main", ["orquestrador"])
+        (pasta / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash|mcp__github__merge_pull_request", "hooks": [{"type": "command", "command": antigo}]}]}}))
+        self.rodar()
+        grupos = json.loads((pasta / "settings.json").read_text())["hooks"]["PreToolUse"]
+        self.assertEqual([g["matcher"] for g in grupos], [gerar.MATCHER_GANCHO])
 
     def test_troca_de_branch_principal_remove_regras_antigas(self):
         self.rodar()

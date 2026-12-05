@@ -29,7 +29,7 @@ O gerador recusa rodar se a versão não bater. `--sem-checar-versao` desliga es
 - `.claude/commands/feature.md`: o comando `/feature <pedido>`, que faz da sessão principal o orquestrador.
 - `.claude/hooks/agent-core-bloqueio-principal.py`: o gancho de bloqueio.
 - `.claude/hooks/agent-core-vault.py`: o gancho que clona o vault em `.vault/`, só quando há `repositorio-de-conhecimento`.
-- `.claude/settings.json`: o gancho de bloqueio (PreToolUse), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
+- `.claude/settings.json`: o gancho de bloqueio (PreToolUse, matcher `Bash|mcp__.*`), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
 - `.gitignore`: acrescenta `.agent-core/` e `.vault/` quando faltam.
 - Os bibliotecários recebem, no arquivo de agente, onde fica a cópia do vault e como atualizá-la.
 - `.claude/agent-core.json`: a tabela de modelos aplicada e, por agente, as ferramentas, as negadas e as negações que valem só pela regra escrita.
@@ -42,14 +42,29 @@ O gerador recusa rodar se a versão não bater. `--sem-checar-versao` desliga es
 
 ## Gancho de bloqueio
 
-Vale para a sessão principal e para os subagentes. Bloqueia:
+Vale para a sessão principal e para os subagentes, no Bash e em toda ferramenta MCP (matcher `Bash|mcp__.*`, com qualquer nome de servidor). Só restringe: nada no gancho libera um merge. Bloqueia:
 
 - merge de PR cuja branch de destino é a principal, pelo `gh pr merge` ou pela ferramenta MCP;
 - merge feito por um agente cuja ficha não tem `fazer-merge`;
-- merge pela API do GitHub (`gh api .../merge`), cuja branch de destino o gancho não confere;
-- `git push` para a branch principal, inclusive `--all`, `--mirror` e `HEAD` estando nela.
+- merge pela API do GitHub (`gh api .../merge`, `/merges`), cuja branch de destino o gancho não confere;
+- mutations GraphQL que mesclam, ativam o auto-merge, entram na fila de merge, mexem em refs, tiram etiquetas ou mudam a proteção da branch (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`, `updateRef(s)`, `deleteRef`, `removeLabelsFromLabelable`, `clearLabelsFromLabelable`, `deleteLabel`, `updateLabel`, regras de proteção e rulesets), `updatePullRequest` com `baseRefName`, `createCommitOnBranch` na principal, e consulta GraphQL lida de arquivo ou de variável;
+- escrita na principal pela API REST: `contents` sem `branch` ou com a principal, `git/refs` da principal, `branches/<principal>/...` (proteção, renomear) e `rulesets`;
+- troca da base de um PR para a principal (`gh pr edit --base`, `PATCH pulls/N` com `base`, ferramenta MCP `update_pull_request`);
+- escrita de arquivo pelas ferramentas MCP `create_or_update_file`, `push_files` e `delete_file` na principal ou sem branch;
+- remoção ou edição de etiqueta de risco, isto é, com `risco` ou `segurar` no nome: `gh pr edit`/`gh issue edit --remove-label`, `gh label delete`/`edit`, a API REST (remover, substituir ou trocar as etiquetas) e as ferramentas MCP (`issue_write`/`update_issue` com `labels` que deixam de fora uma etiqueta de risco atual, `label_write` e afins);
+- `git push` para a branch principal, inclusive `--all`, `--mirror`, o refspec `:`, curinga, `HEAD` estando nela, destino em variável e `git push` sem refspec quando o `@{push}` é a principal; `git send-pack`; alias e configuração de envio do git (`alias.*`, `push.*`, `remote.*.push`), na linha de comando ou com `git config`, e alias já configurado que envia ou executa comando;
+- `gh repo sync` de um repositório remoto na principal; alias do gh (`gh alias set`) e comando desconhecido do gh (alias ou extensão);
+- o token do GitHub fora do gh: `gh auth token`, `gh auth status --show-token`, `git credential fill`, o `hosts.yml` do gh, as chaves do sistema e `$GH_TOKEN`/`$GITHUB_TOKEN`;
+- escrita na API do GitHub pelo `curl`, `wget` e outros clientes HTTP, e qualquer menção à API por um interpretador (Python, Node, Ruby, Perl e afins).
 
-Na dúvida (sem conseguir ler o comando ou confirmar a branch de destino), bloqueia. Não é uma fronteira de segurança: a proteção de branch no GitHub continua sendo a barreira definitiva.
+Lê o comando como o shell: separa `;`, `&`, `&&`, `||`, `|`, parênteses e quebras de linha, abre `$(...)`, crases, `eval`, `bash -c`/`sh -c`, `env -S`, `alias` e scripts de shell no disco, e confere `gh` e `git` mesmo depois de `xargs`, `find -exec`, `timeout`, `sudo`, `if`/`then` e afins. Com argumentos que vêm de fora (`xargs`, `find -exec`), merge, edição de PR ou issue, etiqueta, `gh api` e `git push` bloqueiam. O que não dá para ler (código de interpretador, comando em variável, entrada padrão de um shell) passa por uma varredura de palavras e bloqueia se parecer merge, envio, mexida em etiqueta ou chamada à API.
+
+Na dúvida (sem conseguir ler o comando ou confirmar a branch de destino ou as etiquetas atuais), bloqueia, com o motivo em português. Não é uma fronteira de segurança: a proteção de branch no GitHub continua sendo a barreira definitiva. O que o gancho não cobre:
+
+- script em arquivo rodado por um interpretador (`python3 x.py`, `node x.js`) ou por outra ferramenta (`npm run`, `make`), e programa que use o token que já estiver no ambiente;
+- comando ofuscado (base64, texto montado por partes num interpretador);
+- configuração do Git ou do gh feita antes da sessão, além dos aliases e do `@{push}`;
+- texto de PR ou comentário com o nome de uma mutation GraphQL e a palavra `graphql` é bloqueado por engano; nesse caso, passe o texto por arquivo (`--body-file`).
 
 ## Testes
 

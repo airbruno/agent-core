@@ -31,6 +31,9 @@ RAIZ = ADAPTADOR.parent.parent
 MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
 NOME_GANCHO_VAULT = "agent-core-vault.py"
+# O gancho de bloqueio vê o Bash e toda ferramenta MCP, com qualquer nome de servidor: merge, escrita de
+# arquivo, troca de base e etiquetas também passam por ferramentas MCP (update_pull_request, push_files...).
+MATCHER_GANCHO = "Bash|mcp__.*"
 PASTA_VAULT = ".vault"
 IGNORADOS = [".agent-core/", f"{PASTA_VAULT}/"]
 
@@ -408,7 +411,7 @@ def _trocar_gancho(hooks, evento, nome, grupo_novo):
 def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault=None):
     hooks = dados.setdefault("hooks", {})
     _trocar_gancho(hooks, "PreToolUse", NOME_GANCHO, {
-        "matcher": "Bash|mcp__github__merge_pull_request",
+        "matcher": MATCHER_GANCHO,
         "hooks": [{"type": "command", "command": comando}],
     })
     _trocar_gancho(hooks, "SessionStart", NOME_GANCHO_VAULT, {
