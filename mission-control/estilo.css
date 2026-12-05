@@ -34,6 +34,7 @@
   --bom-fundo: #10261F;
   --bom-borda: #1F4D3C;
   --alerta: #F5B14C;
+  --alerta-marca: #F5B14C;
   --alerta-fundo: #2A2113;
   --alerta-borda: #5C4517;
   --erro: #FF8A7A;
@@ -70,6 +71,7 @@
     --bom-fundo: #E8F6EF;
     --bom-borda: #A9DBC3;
     --alerta: #8A5700;
+    --alerta-marca: #D9921A;
     --alerta-fundo: #FDF3DF;
     --alerta-borda: #EBCB8B;
     --erro: #C0281C;
@@ -441,7 +443,7 @@ main:focus:not(:focus-visible) { outline: none; }
 
 /* Link de título: a área de toque cobre 44 px de altura sem mexer no ritmo do texto. */
 .item-titulo a,
-.linha-link { display: inline-block; padding: 12px 0; margin: -12px 0; }
+.linha-link { display: inline-block; padding: 13px 0; margin: -13px 0; }
 
 /* ---------- 1. O que quebrou ---------- */
 
@@ -537,7 +539,7 @@ main:focus:not(:focus-visible) { outline: none; }
 .medidor { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; }
 .medidor-trilha { fill: var(--trilha); }
 .medidor-valor { fill: var(--destaque); }
-.medidor-espera { fill: var(--alerta); }
+.medidor-espera { fill: var(--alerta-marca); }
 .medidor-tom { fill: var(--tom, var(--destaque)); }
 
 /* ---------- 3. Dependência de você ---------- */
@@ -567,7 +569,7 @@ main:focus:not(:focus-visible) { outline: none; }
 .legenda { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 6px; font-size: 12px; color: var(--secundario); }
 .legenda-item { display: inline-flex; align-items: center; gap: 6px; }
 .legenda-item::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--trilha); }
-.legenda-espera::before { background: var(--alerta); }
+.legenda-espera::before { background: var(--alerta-marca); }
 
 .mini-titulo {
   font-family: var(--fonte-texto);
@@ -771,6 +773,7 @@ tbody th {
 @media (max-width: 1099px) {
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .celulas-faixa { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .leitura { order: 3; flex-basis: 100%; }
 }
 
 /* ---------- Telas estreitas (iPhone) ---------- */
@@ -836,7 +839,7 @@ tbody th {
   .tabela-prs .celula-estado { margin-top: 6px; white-space: normal; }
   .tabela-prs .celula-apoio { margin-top: 2px; font-size: 13px; }
 
-  .tabela-issues tbody tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 8px; }
+  .tabela-issues tbody tr { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 6px 8px; }
   .tabela-issues tbody th { grid-column: 1 / -1; font-size: 14px; font-weight: 600; }
   .tabela-issues td.celula-numero { text-align: left; font-size: 18px; font-weight: 600; line-height: 1.2; }
   .tabela-issues td.celula-zero { font-weight: 500; }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GRUPOS, validar, montarEscopo, listarEscopos, formatarValor, formatarIdade, calcularTendencia, lerExemplo } from '../src/dados.mjs';
+import { GRUPOS, RESUMO, validar, montarEscopo, listarEscopos, formatarValor, formatarIdade, calcularTendencia, lerExemplo } from '../src/dados.mjs';
 
 const caminhoExemplo = fileURLToPath(new URL('../exemplo/metricas.json', import.meta.url));
 const exemplo = () => JSON.parse(readFileSync(caminhoExemplo, 'utf8'));
@@ -174,4 +174,96 @@ test('série e p90 inválidos são recusados', () => {
   const erros = validar(doc);
   assert.ok(erros.some((e) => e.includes('serie inválida')));
   assert.ok(erros.some((e) => e.includes('p90 deve ser número')));
+});
+
+test('montarEscopo: resumo traz os indicadores principais, com variação curta e valor anterior', () => {
+  const v = montarEscopo(exemplo(), 'geral');
+  assert.deepEqual(v.resumo.map((c) => c.id), RESUMO.map((r) => r.id));
+  assert.deepEqual(v.resumo.map((c) => c.id), ['autonomia', 'espera-pelo-dono', 'ciclo-feature', 'taxa-falha-de-mudanca', 'tempo-de-recuperacao', 'taxa-falha-ci']);
+  const espera = v.resumo.find((c) => c.id === 'espera-pelo-dono');
+  assert.equal(espera.rotulo, 'Espera por você');
+  assert.equal(espera.numero, 7.5);
+  assert.equal(espera.anterior, '9 h 45');
+  assert.deepEqual(espera.tendencia, { texto: '▼ 23% vs semana anterior', tom: 'ok', curto: '▼ 23%' });
+  assert.match(espera.faixa, /mínimo 5 h 10, máximo 9 h 02/);
+  const autonomia = v.resumo[0];
+  assert.equal(autonomia.fracao, true);
+  assert.equal(autonomia.numero, 0.58);
+  assert.equal(autonomia.anterior, ''); // métrica de estado: sem semana anterior
+  assert.equal(autonomia.faixa, '');
+});
+
+test('montarEscopo: variação curta sem percentual (estável, novo, igual)', () => {
+  const doc = exemplo();
+  const m = (id) => Object.values(doc.escopos.geral.metricas).flat().find((x) => x.id === id);
+  m('taxa-falha-ci').anterior = m('taxa-falha-ci').valor;
+  m('tempo-de-recuperacao').anterior = 0;
+  const v = montarEscopo(doc, 'geral');
+  const cartao = (id) => v.resumo.find((c) => c.id === id);
+  assert.equal(cartao('taxa-falha-ci').tendencia.curto, 'estável');
+  assert.equal(cartao('tempo-de-recuperacao').tendencia.curto, 'novo');
+  assert.equal(cartao('tempo-de-recuperacao').tendencia.tom, 'erro');
+});
+
+test('montarEscopo: "Sua vez" vem do item mais antigo para o mais novo; sem data fica no fim', () => {
+  const doc = exemplo();
+  doc.escopos.geral.suaVez.unshift({ projeto: 'logbook', acao: 'fazer-merge', titulo: 'Sem data', detalhe: 'x', link: 'https://github.com/x/y/pull/1' });
+  const v = montarEscopo(doc, 'geral');
+  assert.deepEqual(v.suaVez.map((i) => i.idade), ['há 26 h', 'há 19 h', 'há 11 h', 'há 7 h', 'há 3 h', '']);
+  assert.equal(v.suaVez[0].rotuloAcao, 'Revisar');
+  assert.equal(v.suaVez.at(-1).titulo, 'Sem data');
+  assert.equal(doc.escopos.geral.suaVez[0].titulo, 'Sem data'); // o documento não é reordenado
+});
+
+test('montarEscopo: dependência — esperando você, com fila, idade e features', () => {
+  const d = montarEscopo(exemplo(), 'geral').dependencia;
+  assert.equal(d.estado, 'esperando');
+  assert.equal(d.tom, 'atencao');
+  assert.equal(d.titulo, 'Esperando você');
+  assert.equal(d.texto, '5 itens esperam por você; o mais antigo, há 26 h.');
+  assert.equal(d.fila, 5);
+  assert.equal(d.maisAntigo, '26 h');
+  assert.deepEqual(d.features, { total: 5, esperando: 2 }); // bloqueada e plano aguardando aprovação
+  assert.equal(d.porAcao.reduce((s, a) => s + a.valor, 0), 5);
+  assert.ok(d.porAcao.every((a) => /^[A-ZÀ-Ú]/.test(a.rotulo) && Number.isInteger(a.valor)));
+});
+
+test('montarEscopo: dependência — fluindo sozinho quando a fila está vazia', () => {
+  const doc = exemplo();
+  const e = doc.escopos.geral;
+  e.suaVez = [];
+  e.metricas.dependencia.find((m) => m.id === 'fila-sua-vez').valor = 0;
+  e.metricas.dependencia.find((m) => m.id === 'item-mais-antigo').valor = null;
+  const d = montarEscopo(doc, 'geral').dependencia;
+  assert.equal(d.estado, 'fluindo');
+  assert.equal(d.tom, 'ok');
+  assert.equal(d.fila, 0);
+  assert.equal(d.maisAntigo, '');
+  assert.deepEqual(d.porAcao, []);
+});
+
+test('montarEscopo: dependência — parado quando toda feature em andamento espera um passo seu', () => {
+  const doc = exemplo();
+  for (const f of doc.escopos.geral.features) f.estado = 'aguardando-merge';
+  const d = montarEscopo(doc, 'geral').dependencia;
+  assert.equal(d.estado, 'parado');
+  assert.equal(d.tom, 'erro');
+  assert.deepEqual(d.features, { total: 5, esperando: 5 });
+  assert.match(d.texto, /Toda feature em andamento depende de um passo seu\.$/);
+});
+
+test('montarEscopo: dependência — sem a métrica da fila, conta os itens de "Sua vez"', () => {
+  const doc = exemplo();
+  doc.escopos.geral.metricas.dependencia = [];
+  const d = montarEscopo(doc, 'geral').dependencia;
+  assert.equal(d.fila, 5);
+  assert.equal(d.estado, 'esperando');
+  assert.equal(d.texto, '5 itens esperam por você.');
+});
+
+test('montarEscopo: no escopo de um projeto, o detalhe por projeto fica de fora', () => {
+  const cartao = (v, id) => v.grupos.flatMap((g) => g.cartoes).find((c) => c.id === id);
+  assert.equal(cartao(montarEscopo(exemplo(), 'geral'), 'execucoes-por-projeto').detalhe.length, 3);
+  assert.deepEqual(cartao(montarEscopo(exemplo(), 'logbook'), 'execucoes-por-projeto').detalhe, []);
+  assert.deepEqual(cartao(montarEscopo(exemplo(), 'logbook'), 'execucoes-ci-com-falha').detalhe, []);
 });

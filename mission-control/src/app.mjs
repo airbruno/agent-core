@@ -476,7 +476,8 @@ function celula(c, { medidor = false } = {}) {
       li.append(meta);
     }
   }
-  if (c.nota) li.append(el('div', 'nota', c.nota));
+  // A definição só aparece quando diz algo além do rótulo.
+  if (c.nota && c.nota.toLowerCase() !== c.rotulo.toLowerCase()) li.append(el('div', 'nota', c.nota));
   if (c.detalhe.length) {
     li.classList.add('celula-com-detalhe');
     li.append(listaDetalhe(c.detalhe));
@@ -584,6 +585,7 @@ function desenharDependencia(v) {
 function desenharSuaVez(itens) {
   const no = limpar($('sua-vez'));
   contar('vez-conta', itens.length);
+  $('vez-ordem').hidden = itens.length < 2;
   if (!itens.length) { semItens(no, 'Nada pendente de você.', 'ok'); return; }
   const lista = el('ol', 'fila');
   for (const v of itens) {
