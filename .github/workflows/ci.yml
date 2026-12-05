@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adaptador:
+    name: Testes do adaptador
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testes do gerador do Claude Code
+        run: python3 -m unittest discover -s adaptadores/claude-code/testes -t adaptadores/claude-code/testes
+
+  mission-control:
+    name: Testes do Mission Control
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Testes da lógica
+        working-directory: mission-control
+        run: node --test
+
+  ci-ok:
+    name: CI ok
+    needs: [adaptador, mission-control]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir os resultados
+        env:
+          ADAPTADOR: ${{ needs.adaptador.result }}
+          MISSION_CONTROL: ${{ needs.mission-control.result }}
+        run: |
+          echo "adaptador: $ADAPTADOR"
+          echo "mission-control: $MISSION_CONTROL"
+          test "$ADAPTADOR" = success
+          test "$MISSION_CONTROL" = success
