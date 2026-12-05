@@ -38,6 +38,9 @@ export const GRUPOS = [
     { id: 'ci-externo-por-feature', rotulo: 'Execuções do CI externo por feature', unidade: 'decimal' },
     { id: 'execucoes-por-feature', rotulo: 'Execuções de agente por feature', unidade: 'decimal' },
     { id: 'execucoes-por-projeto', rotulo: 'Execuções de agente por projeto', unidade: 'inteiro', detalhe: 'projeto' },
+    { id: 'execucoes-ci-com-falha', rotulo: 'Execuções de CI com falha', unidade: 'inteiro', detalhe: 'projeto' },
+    { id: 'taxa-falha-ci', rotulo: 'Taxa de falha do CI', unidade: 'fracao' },
+    { id: 'prs-com-falha-de-ci', rotulo: 'PRs com falha de CI', unidade: 'inteiro' },
   ] },
   { id: 'conhecimento', rotulo: 'Conhecimento', metricas: [
     { id: 'notas-criadas', rotulo: 'Notas criadas', unidade: 'inteiro' },
@@ -90,7 +93,7 @@ const ESTADOS_PR = tabela({
   'prova-falhou': ['Prova da feature falhou', 'erro'],
 });
 const TIPOS_QUEBRA = ['prova-falhou', 'tarefa-bloqueada', 'feature-parada'];
-const ACOES = ['fazer-merge', 'aprovar-plano', 'destravar-tarefa', 'retomar-feature'];
+const ACOES = ['fazer-merge', 'aprovar-plano', 'destravar-tarefa', 'retomar-feature', 'aprovar-execucao', 'revisar', 'responder-revisao'];
 const CAMPOS_ISSUES = ['pronto', 'emAndamento', 'revisao', 'aguardandoMerge', 'bloqueada'];
 
 const ehTexto = (v) => typeof v === 'string';

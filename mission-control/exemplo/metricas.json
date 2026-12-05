@@ -158,6 +158,35 @@
                 "valor": 11
               }
             ]
+          },
+          {
+            "id": "execucoes-ci-com-falha",
+            "valor": 7,
+            "nota": "execuções de CI em PRs que falharam na semana",
+            "detalhe": [
+              {
+                "rotulo": "logbook",
+                "valor": 4
+              },
+              {
+                "rotulo": "pronto-pra-linha",
+                "valor": 2
+              },
+              {
+                "rotulo": "yield-maker",
+                "valor": 1
+              }
+            ]
+          },
+          {
+            "id": "taxa-falha-ci",
+            "valor": 0.12,
+            "nota": "7 de 58 execuções concluídas (Actions e CI externo)"
+          },
+          {
+            "id": "prs-com-falha-de-ci",
+            "valor": 5,
+            "nota": "PRs com ao menos uma execução de CI que falhou na semana"
           }
         ],
         "conhecimento": [
@@ -238,6 +267,27 @@
           "titulo": "Destravar a tarefa #23",
           "detalhe": "Motivo: requisito ambíguo",
           "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+        },
+        {
+          "projeto": "logbook",
+          "acao": "aprovar-execucao",
+          "titulo": "Aprovar a execução \"Deploy\"",
+          "detalhe": "feature/41-tela-de-voo · PR #44",
+          "link": "https://github.com/airbruno/logbook/actions/runs/1"
+        },
+        {
+          "projeto": "logbook",
+          "acao": "revisar",
+          "titulo": "Revisar o PR #46",
+          "detalhe": "Ajusta o resumo do voo",
+          "link": "https://github.com/airbruno/logbook/pull/46"
+        },
+        {
+          "projeto": "logbook",
+          "acao": "responder-revisao",
+          "titulo": "Responder à revisão do PR #45",
+          "detalhe": "Corrige o cálculo do repouso",
+          "link": "https://github.com/airbruno/logbook/pull/45"
         }
       ],
       "agentes": [
@@ -444,6 +494,27 @@
                 "valor": 26
               }
             ]
+          },
+          {
+            "id": "execucoes-ci-com-falha",
+            "valor": 4,
+            "nota": "execuções de CI em PRs que falharam na semana",
+            "detalhe": [
+              {
+                "rotulo": "logbook",
+                "valor": 4
+              }
+            ]
+          },
+          {
+            "id": "taxa-falha-ci",
+            "valor": 0.1,
+            "nota": "4 de 40 execuções concluídas (Actions e CI externo)"
+          },
+          {
+            "id": "prs-com-falha-de-ci",
+            "valor": 3,
+            "nota": "PRs com ao menos uma execução de CI que falhou na semana"
           }
         ],
         "conhecimento": [
@@ -481,7 +552,29 @@
           "estado": "em-andamento"
         }
       ],
-      "suaVez": [],
+      "suaVez": [
+        {
+          "projeto": "logbook",
+          "acao": "aprovar-execucao",
+          "titulo": "Aprovar a execução \"Deploy\"",
+          "detalhe": "feature/41-tela-de-voo · PR #44",
+          "link": "https://github.com/airbruno/logbook/actions/runs/1"
+        },
+        {
+          "projeto": "logbook",
+          "acao": "revisar",
+          "titulo": "Revisar o PR #46",
+          "detalhe": "Ajusta o resumo do voo",
+          "link": "https://github.com/airbruno/logbook/pull/46"
+        },
+        {
+          "projeto": "logbook",
+          "acao": "responder-revisao",
+          "titulo": "Responder à revisão do PR #45",
+          "detalhe": "Corrige o cálculo do repouso",
+          "link": "https://github.com/airbruno/logbook/pull/45"
+        }
+      ],
       "agentes": [
         {
           "projeto": "logbook",
@@ -645,6 +738,27 @@
                 "valor": 14
               }
             ]
+          },
+          {
+            "id": "execucoes-ci-com-falha",
+            "valor": 2,
+            "nota": "execuções de CI em PRs que falharam na semana",
+            "detalhe": [
+              {
+                "rotulo": "pronto-pra-linha",
+                "valor": 2
+              }
+            ]
+          },
+          {
+            "id": "taxa-falha-ci",
+            "valor": 0.16,
+            "nota": "2 de 12 execuções concluídas (Actions e CI externo)"
+          },
+          {
+            "id": "prs-com-falha-de-ci",
+            "valor": 2,
+            "nota": "PRs com ao menos uma execução de CI que falhou na semana"
           }
         ],
         "conhecimento": [
@@ -829,6 +943,27 @@
                 "valor": 11
               }
             ]
+          },
+          {
+            "id": "execucoes-ci-com-falha",
+            "valor": 1,
+            "nota": "execuções de CI em PRs que falharam na semana",
+            "detalhe": [
+              {
+                "rotulo": "yield-maker",
+                "valor": 1
+              }
+            ]
+          },
+          {
+            "id": "taxa-falha-ci",
+            "valor": 0.08,
+            "nota": "1 de 12 execuções concluídas (Actions e CI externo)"
+          },
+          {
+            "id": "prs-com-falha-de-ci",
+            "valor": 1,
+            "nota": "PRs com ao menos uma execução de CI que falhou na semana"
           }
         ],
         "conhecimento": [

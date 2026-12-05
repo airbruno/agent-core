@@ -44,7 +44,8 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         return { ok: false, erro: 'caminho', mensagem: `Nenhum repositório de ${dono} com config.md e versao-agent-core. Confira o dono, a lista de repositórios e o acesso do token.` };
       }
       const desde = desdeDe(t);
-      const brutos = await Promise.all(projetos.map((p) => coletarProjeto(gh, p, desde)));
+      const inicio = new Date(desde.getTime() + MARGEM_DIAS * 86_400_000); // primeiro dia do período
+      const brutos = await Promise.all(projetos.map((p) => coletarProjeto(gh, p, desde, inicio, dono)));
       const notas = await coletarVault(gh, dono, desde).catch((e) => {
         if (e instanceof ErroGitHub && (e.codigo === 'token' || e.codigo === 'caminho')) return []; // vault fora do alcance do token: só as notas ficam sem dados
         throw e;

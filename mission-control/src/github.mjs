@@ -83,13 +83,15 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
       return (await pedir(url(caminho, params))).dados;
     },
     // Lê todas as páginas; `parar(item)` verdadeiro encerra a leitura.
-    async paginar(caminho, params, parar) {
+    // `chave`: a lista vem dentro de um objeto (por exemplo `workflow_runs`).
+    async paginar(caminho, params, parar, chave = null) {
       let endereco = url(caminho, { per_page: 100, ...(params ?? {}) });
       const itens = [];
       while (endereco) {
         const { dados, link } = await pedir(endereco);
-        if (!Array.isArray(dados)) break;
-        for (const item of dados) {
+        const lista = chave ? dados?.[chave] : dados;
+        if (!Array.isArray(lista)) break;
+        for (const item of lista) {
           if (parar && parar(item)) return itens;
           itens.push(item);
         }

@@ -44,7 +44,7 @@ export async function descobrirProjetos(gh, dono, lista = null) {
   return lidos.filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-export async function coletarProjeto(gh, projeto, desde) {
+export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null) {
   const { repo } = projeto;
   const principal = projeto.cfg['branch-principal'] || 'main';
   const desdeIso = iso(desde);
@@ -63,12 +63,16 @@ export async function coletarProjeto(gh, projeto, desde) {
     numero: i.number, titulo: i.title, corpo: i.body ?? '', aberta: i.state === 'open',
     criada: data(i.created_at), fechada: data(i.closed_at), atualizada: data(i.updated_at),
     etiquetas: (i.labels ?? []).map((e) => (typeof e === 'string' ? e : e.name)), link: i.html_url,
+    atribuidos: (i.assignees ?? []).map((a) => a.login),
   }));
 
   let prs = brutosPrs.map((p) => ({
     numero: p.number, titulo: p.title, corpo: p.body ?? '', aberto: p.state === 'open',
     criado: data(p.created_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha,
     link: p.html_url, tipo: p.base.ref === principal ? 'final' : 'tarefa',
+    autor: p.user?.login ?? null, rascunho: p.draft === true,
+    atribuidos: (p.assignees ?? []).map((a) => a.login),
+    revisores: (p.requested_reviewers ?? []).map((r) => r.login),
   }));
 
   const comentarios = {};
@@ -90,8 +94,38 @@ export async function coletarProjeto(gh, projeto, desde) {
     eventos[numero] = lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee?.login ?? null }));
   });
 
-  const checks = {};
   const avisos = [];
+  // Leituras que dependem de uma permissão do token (Actions): sem ela o painel segue, sem esses dados.
+  const opcional = async (valorSemAcesso, aviso, leitura) => {
+    try { return await leitura(); } catch (e) {
+      if (!(e instanceof ErroGitHub) || e.codigo !== 'token') throw e;
+      if (!avisos.includes(aviso)) avisos.push(aviso);
+      return valorSemAcesso;
+    }
+  };
+  const semActions = `${repo}: o token não lê as execuções do Actions; falhas de CI e aprovações pendentes não aparecem.`;
+  const execucao = (r) => ({ id: r.id, nome: r.name ?? r.display_title ?? 'workflow', estado: r.status, conclusao: r.conclusion ?? null,
+    sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), link: r.html_url, evento: r.event });
+  const [brutasRuns, esperando, exigindo] = await Promise.all([
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { event: 'pull_request', created: `>=${iso(inicioPeriodo).slice(0, 10)}` }, null, 'workflow_runs')),
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'waiting' }, null, 'workflow_runs')),
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'action_required' }, null, 'workflow_runs')),
+  ]);
+  const runs = brutasRuns.map(execucao);
+  const idsAguardando = new Set();
+  const aguardando = [...esperando, ...exigindo].filter((r) => !idsAguardando.has(r.id) && idsAguardando.add(r.id)).map(execucao);
+
+  // Reviews só dos PRs abertos que são seus (autor ou responsável): para achar "mudanças pedidas".
+  const reviews = {};
+  if (dono) {
+    const seus = prs.filter((p) => p.aberto && (p.autor === dono || p.atribuidos.includes(dono)));
+    await emParalelo(seus, PARALELO, async (p) => {
+      const lista = await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.numero}/reviews`));
+      reviews[p.numero] = lista.map((r) => ({ usuario: r.user?.login ?? '', estado: r.state, quando: data(r.submitted_at) }));
+    });
+  }
+
+  const checks = {};
   if (projeto.cfg['ci-externo']) {
     await emParalelo(finais, PARALELO, async (p) => {
       try {
@@ -105,7 +139,7 @@ export async function coletarProjeto(gh, projeto, desde) {
       }
     });
   }
-  return { id: projeto.id, repo, cfg: projeto.cfg, issues, prs, comentarios, eventos, checks, avisos };
+  return { id: projeto.id, repo, cfg: projeto.cfg, issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos };
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.

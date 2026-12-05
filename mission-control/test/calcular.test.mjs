@@ -9,11 +9,12 @@ const FIM = dt(4, 18);
 
 const issue = (numero, corpo, { aberta = true, criada = 1, fechada = null, etiquetas = [] } = {}) => ({
   numero, titulo: `Issue ${numero}`, corpo, aberta, criada: dt(criada), fechada: fechada ? dt(fechada) : null,
-  atualizada: dt(4), etiquetas, link: `https://github.com/airbruno/x/issues/${numero}`,
+  atualizada: dt(4), etiquetas, link: `https://github.com/airbruno/x/issues/${numero}`, atribuidos: [],
 });
 const pr = (numero, corpo, base, { aberto = false, mesclado = null, titulo = null } = {}) => ({
   numero, titulo: titulo ?? `PR ${numero}`, corpo, aberto, criado: dt(2), mesclado: mesclado ? dt(mesclado) : null,
   base, sha: `sha${numero}`, link: `https://github.com/airbruno/x/pull/${numero}`, tipo: base === 'main' ? 'final' : 'tarefa',
+  autor: 'agente', rascunho: false, atribuidos: [], revisores: [],
 });
 
 const MAE = `## Sua vez
@@ -143,4 +144,51 @@ test('o escopo geral soma os projetos', () => {
   assert.equal(doc.escopos.geral.issues.length, 2);
   assert.equal(metrica(doc, 'geral', 'saude', 'execucoes-por-projeto').valor, 6);
   assert.deepEqual(validar(doc), []);
+});
+
+test('métricas de CI: Actions e CI externo, só execuções concluídas no período', () => {
+  const p = projeto();
+  const run = (id, conclusao, pr, criado = 3) => ({ id, nome: 'CI', estado: 'completed', conclusao, sha: `s${id}`, ramo: 'b', pr, criado: dt(criado), link: `https://github.com/airbruno/x/actions/runs/${id}` });
+  const antes = new Date(Date.UTC(2026, 10, 20));
+  p.runs = [run(1, 'failure', 8), run(2, 'failure', 8), run(3, 'success', 8), run(4, 'cancelled', 8), run(5, 'success', 6), { ...run(6, 'failure', 6), criado: antes }, run(7, 'timed_out', null)];
+  p.checks[7] = [{ app: 'xcode-cloud', estado: 'completed', conclusao: 'failure' }, { app: 'github-actions', estado: 'completed', conclusao: 'failure' }];
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  const v = (id) => metrica(doc, 'teste', 'saude', id);
+  assert.equal(v('execucoes-ci-com-falha').valor, 4); // 2 + timed_out + xcode-cloud; a falha de novembro fica fora
+  assert.deepEqual(v('execucoes-ci-com-falha').detalhe, [{ rotulo: 'teste', valor: 4 }]);
+  assert.equal(v('taxa-falha-ci').valor, 0.67); // 4 falhas em 6 concluídas
+  assert.equal(v('prs-com-falha-de-ci').valor, 3); // PR 8, sha da execução sem PR e PR 7
+});
+
+test('sem execuções, as falhas de CI ficam em zero e a taxa sem dados', () => {
+  const { doc } = montar([projeto()], [], FIM, FIM, 'airbruno');
+  assert.equal(metrica(doc, 'teste', 'saude', 'execucoes-ci-com-falha').valor, 0);
+  assert.equal(metrica(doc, 'teste', 'saude', 'taxa-falha-ci').valor, null);
+});
+
+test('espera por você: derivados, sem repetir o bloco "Sua vez"', () => {
+  const p = projeto();
+  p.prs[1].atribuidos = ['airbruno'];                       // o PR final #7 já está no bloco
+  p.prs.push({ ...pr(9, 'x', 'feature/2-x', { aberto: true }), revisores: ['airbruno'] });
+  p.prs.push({ ...pr(10, 'x', 'feature/2-x', { aberto: true }), autor: 'airbruno' });
+  p.reviews = { 10: [{ usuario: 'rev', estado: 'CHANGES_REQUESTED', quando: dt(3) }] };
+  p.issues.push({ ...issue(11, 'algo'), atribuidos: ['airbruno'] });
+  p.aguardando = [{ id: 5, nome: 'Deploy', estado: 'waiting', conclusao: null, sha: 's', ramo: 'main', pr: null, criado: dt(4), link: 'https://github.com/airbruno/x/actions/runs/5' }];
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  const vez = doc.escopos.teste.suaVez;
+  const por = (acao) => vez.filter((v) => v.acao === acao);
+  assert.equal(por('fazer-merge').length, 1);               // o do bloco; o derivado não repete
+  assert.equal(por('revisar').length, 2);                   // PR #9 (revisor) e issue #11 (atribuída)
+  assert.equal(por('responder-revisao')[0].titulo, 'Responder à revisão do PR #10');
+  assert.equal(por('aprovar-execucao')[0].link, 'https://github.com/airbruno/x/actions/runs/5');
+  assert.equal(por('destravar-tarefa').length, 1);          // tarefa #4 bloqueada, uma vez só
+  assert.deepEqual(validar(doc), []);
+});
+
+test('review dispensado ou aprovado depois não pede resposta', () => {
+  const p = projeto();
+  p.prs.push({ ...pr(10, 'x', 'feature/2-x', { aberto: true }), autor: 'airbruno' });
+  p.reviews = { 10: [{ usuario: 'rev', estado: 'CHANGES_REQUESTED', quando: dt(3) }, { usuario: 'rev', estado: 'APPROVED', quando: dt(4) }] };
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.equal(doc.escopos.teste.suaVez.filter((v) => v.acao === 'responder-revisao').length, 0);
 });

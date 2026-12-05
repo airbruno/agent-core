@@ -67,6 +67,9 @@ Cada métrica:
 | saude | `ci-externo-por-feature` | execuções | — |
 | saude | `execucoes-por-feature` | execuções | — |
 | saude | `execucoes-por-projeto` | execuções | por projeto: `rotulo` = `id` do projeto |
+| saude | `execucoes-ci-com-falha` | falhas | por projeto: `rotulo` = `id` do projeto |
+| saude | `taxa-falha-ci` | fração de 0 a 1 | — |
+| saude | `prs-com-falha-de-ci` | PRs | — |
 | conhecimento | `notas-criadas` | notas | — |
 | conhecimento | `skills-criadas` | skills | — |
 | conhecimento | `skills-promovidas` | skills | — |
@@ -92,7 +95,7 @@ Só o que depende do dono do projeto, uma linha por item.
 | Campo | Tipo | Valor |
 | --- | --- | --- |
 | `projeto` | texto | `id` do projeto. |
-| `acao` | texto | `fazer-merge`, `aprovar-plano`, `destravar-tarefa` ou `retomar-feature` (escrito pela vigia de features paradas). |
+| `acao` | texto | `fazer-merge`, `aprovar-plano`, `destravar-tarefa`, `retomar-feature` (escrito pela vigia de features paradas), `aprovar-execucao` (workflow em `waiting` ou `action_required`), `revisar` (revisor pedido ou item atribuído ao dono) ou `responder-revisao` (PR do dono com mudanças pedidas). |
 | `titulo` | texto | Por exemplo "Fazer merge do PR final #44". |
 | `detalhe` | texto | Linha secundária. |
 | `link` | texto | URL da issue ou do PR. |

@@ -155,3 +155,34 @@ test('fonte ao vivo: token sem Checks não derruba o painel e vira aviso', async
   assert.equal(r.doc.escopos.demo.prs.length, 1);
   assert.match(r.avisos[0], /checks do CI externo/);
 });
+
+test('fonte ao vivo: lê execuções do Actions (lista embrulhada) e aprovações pendentes', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  const run = (id, conclusao, status = 'completed') => ({ id, name: 'CI', status, conclusion: conclusao, head_sha: 'abc', head_branch: 'feature/2-x', pull_requests: [{ number: 7 }],
+    created_at: '2026-12-04T09:00:00Z', html_url: `https://github.com/airbruno/demo/actions/runs/${id}`, event: 'pull_request' });
+  const comActions = async (url, op) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith('/actions/runs')) {
+      if (u.searchParams.get('status') === 'waiting') return resp(200, { workflow_runs: [run(9, null, 'waiting')] });
+      if (u.searchParams.get('status') === 'action_required') return resp(200, { workflow_runs: [] });
+      return resp(200, { workflow_runs: [run(1, 'failure'), run(2, 'success')] });
+    }
+    return fetchFn(url, op);
+  };
+  void rotas;
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: comActions, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  const m = (id) => r.doc.escopos.demo.metricas.saude.find((x) => x.id === id);
+  assert.equal(m('execucoes-ci-com-falha').valor, 1);
+  assert.equal(m('taxa-falha-ci').valor, 0.5);
+  assert.ok(r.doc.escopos.demo.suaVez.some((v) => v.acao === 'aprovar-execucao' && v.link.endsWith('/runs/9')));
+});
+
+test('fonte ao vivo: token sem Actions não derruba o painel e vira um aviso só', async () => {
+  const { fetchFn } = githubFalso();
+  const sem = async (url, op) => (url.includes('/actions/runs') ? resp(403, {}, { 'x-ratelimit-remaining': '50' }) : fetchFn(url, op));
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: sem, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.equal(r.avisos.filter((a) => a.includes('Actions')).length, 1);
+  assert.equal(r.doc.escopos.demo.metricas.saude.find((x) => x.id === 'execucoes-ci-com-falha').valor, 0);
+});

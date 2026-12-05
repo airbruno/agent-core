@@ -347,6 +347,7 @@ Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs
 | Saúde | Features paradas detectadas pela vigia | Sessões que morreram no meio |
 | Saúde | Execuções do CI externo por feature | O custo de build |
 | Saúde | Execuções de agente por feature e por projeto | Aproximação do consumo da assinatura |
+| Saúde | Execuções de CI com falha em PRs (Actions e CI externo), taxa de falha e PRs com falha | Quanto o CI trava o fluxo; cancelada, pulada e neutra não contam |
 | Conhecimento | Notas e skills criadas, e skills promovidas | Se o aprendizado está sendo registrado |
 
 Para o script conseguir ler, os agentes escrevem marcadores fixos:
@@ -373,8 +374,8 @@ Um painel web lê o GitHub ao vivo e mostra, no geral e por projeto: as métrica
 - **Seções, nesta ordem:** o que quebrou; as métricas da tabela acima, em cartões agrupados pelos seis grupos; features em andamento (tarefas feitas sobre o total e estado); "Sua vez" (fazer merge, aprovar plano, destravar tarefa), o mesmo bloco da issue mãe; agentes; PRs abertos (tipo tarefa ou final, estado e prova de verificação); issues abertas por etiqueta `agente:*`, uma linha por projeto.
 - **O que quebrou:** prova da feature que falhou, tarefa bloqueada (com o motivo da lista fechada) e feature parada, detectada pela vigia de features paradas.
 - **Estado de um agente:** ativo, esperando o dono do projeto, esperando o CI ou parado.
-- **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas).
+- **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas), mais o que o painel deduz do estado do GitHub, sem depender do texto do agente: aprovar execução de workflow parada em `waiting` ou `action_required`, revisar PR em que o dono é revisor pedido ou issue e PR atribuídos a ele, e responder à revisão de um PR seu com mudanças pedidas. Um item que o bloco da issue mãe já traz não se repete.
 - **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono, bloqueada ou prova da feature falhou.
 - **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono, prova da feature em andamento ou prova da feature falhou.
-- **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público e nenhum dado real é publicado: o painel lê os repositórios dos projetos e o knowledge-vault pela API do GitHub, com um token fine-grained só de leitura (Contents, Issues, Pull requests e Metadata; Checks, se o GitHub oferecer), de validade curta, colado no aparelho. Nenhum token entra em arquivo.
+- **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público e nenhum dado real é publicado: o painel lê os repositórios dos projetos e o knowledge-vault pela API do GitHub, com um token fine-grained só de leitura (Contents, Issues, Pull requests, Actions e Metadata; Checks, se o GitHub oferecer), de validade curta, colado no aparelho. Nenhum token entra em arquivo.
 - **Sem token:** o painel mostra dados de exemplo.

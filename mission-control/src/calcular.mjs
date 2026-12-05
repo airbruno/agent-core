@@ -16,6 +16,8 @@ const RE_RODADA = /Rodada\s+(\d+)\s+de\s+3/g;
 const RE_TENTATIVA = /Tentativa\s+(\d+)\s+de\s+2/g;
 const RE_MOTIVO = /^\W*Motivo:\W*(\d)/gm;
 const RE_EXECUCAO = /^\W*Execução:\s*`?([a-z-]+)/gm;
+const CONCLUSOES_FALHA = ['failure', 'timed_out', 'startup_failure'];
+const CONCLUSOES_CI = ['success', ...CONCLUSOES_FALHA]; // cancelada, pulada e neutra não contam
 const RE_FECHA = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
 
 // ---------- Utilidades ----------
@@ -111,6 +113,8 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
   const ciExt = [];
   const execFeature = [];
   const execProjeto = [];
+  const falhasCi = [];       // [projeto, chave do PR] de cada execução com falha
+  let execucoesCi = 0;       // execuções concluídas (sucesso ou falha)
   let falhas = 0;
   let tentativasFechadas = 0;
   let subAtivas = 0;
@@ -170,8 +174,22 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
       chamadas.push(soma([mae.numero, ...finaisDaMae.map((f) => f.numero)]
         .map((n) => (p.eventos[n] ?? []).filter((e) => e.evento === 'assigned' && e.atribuido === dono).length)));
     }
+    for (const r of p.runs ?? []) {
+      if (!noPeriodo(r.criado) || !CONCLUSOES_CI.includes(r.conclusao)) continue;
+      execucoesCi += 1;
+      if (CONCLUSOES_FALHA.includes(r.conclusao)) falhasCi.push([p.id, `${p.id}#${r.pr ?? r.sha}`]);
+    }
     if (p.cfg['ci-externo']) {
       temCi = true;
+      // Checks do CI externo no PR final: o estado atual de cada um conta como uma execução.
+      for (const pr of p.prs) {
+        if (pr.tipo !== 'final' || !(pr.aberto || noPeriodo(pr.mesclado))) continue;
+        for (const c of p.checks[pr.numero] ?? []) {
+          if (c.app === 'github-actions' || !CONCLUSOES_CI.includes(c.conclusao)) continue;
+          execucoesCi += 1;
+          if (CONCLUSOES_FALHA.includes(c.conclusao)) falhasCi.push([p.id, `${p.id}#${pr.numero}`]);
+        }
+      }
       for (const pr of p.prs) {
         if (pr.tipo === 'final' && (pr.aberto || noPeriodo(pr.mesclado))) {
           ciExt.push((p.checks[pr.numero] ?? []).filter((c) => c.app !== 'github-actions').length);
@@ -184,6 +202,9 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
   const notas = notasVault.filter((n) => noPeriodo(n.mesclado) && (projetos.length > 1 || idsProjetos.has(n.arquivo.split('/')[0])));
   const porProjeto = {};
   for (const [id, n] of execProjeto) porProjeto[id] = (porProjeto[id] ?? 0) + n;
+  const falhasPorProjeto = {};
+  for (const [id] of falhasCi) falhasPorProjeto[id] = (falhasPorProjeto[id] ?? 0) + 1;
+  const prsComFalha = new Set(falhasCi.map(([, chave]) => chave)).size;
   const ordenado = (obj) => Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
   return {
@@ -218,6 +239,10 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
       metrica('execucoes-por-feature', media(execFeature), 'linhas Execução: na issue mãe'),
       metrica('execucoes-por-projeto', soma(Object.values(porProjeto)), 'features ativas na semana',
         ordenado(porProjeto).map(([k, v]) => ({ rotulo: k, valor: v }))),
+      metrica('execucoes-ci-com-falha', falhasCi.length, 'execuções de CI em PRs que falharam na semana',
+        ordenado(falhasPorProjeto).map(([k, v]) => ({ rotulo: k, valor: v }))),
+      metrica('taxa-falha-ci', fracao(falhasCi.length, execucoesCi), `${falhasCi.length} de ${execucoesCi} execuções concluídas (Actions e CI externo)`),
+      metrica('prs-com-falha-de-ci', prsComFalha, 'PRs com ao menos uma execução de CI que falhou na semana'),
     ],
     conhecimento: [
       metrica('notas-criadas', notas.length, 'notas novas no vault na semana'),
@@ -239,7 +264,64 @@ export function classificarAcao(linha) {
 
 const semComentarios = (t) => t.replace(/<!--[\s\S]*?-->/g, '');
 
-export function listasDoProjeto(p, avisos) {
+// Itens que esperam pelo dono do projeto, calculados do estado do GitHub e sem
+// depender do texto que o agente escreveu em "Sua vez". Um item que o bloco
+// "Sua vez" já traz (mesma ação e mesma feature, ou mesmo link) não se repete.
+function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
+  const chaves = new Set();
+  const links = new Set(); // qualquer ação já lista este item
+  const maesCobertas = new Set();
+  const marcar = (v) => {
+    chaves.add(`${v.acao}|${v.link}`);
+    links.add(v.link);
+    const m = /^Feature #(\d+)/.exec(v.detalhe);
+    if (m) { chaves.add(`${v.acao}|mae${m[1]}`); maesCobertas.add(Number(m[1])); }
+  };
+  suaVez.forEach(marcar);
+  const juntar = (acao, titulo, detalhe, link, mae = null) => {
+    if (chaves.has(`${acao}|${link}`) || (mae !== null && chaves.has(`${acao}|mae${mae}`))) return;
+    if (acao === 'revisar' && links.has(link)) return; // já aparece com uma ação mais específica
+    const item = { projeto: p.id, acao, titulo: titulo.slice(0, 140), detalhe: detalhe.slice(0, 140), link };
+    suaVez.push(item);
+    marcar({ ...item, detalhe: mae !== null ? `Feature #${mae}` : item.detalhe });
+    if (mae !== null) maesCobertas.add(mae);
+  };
+
+  for (const { mae, estado, finais, refs } of infos) {
+    const detalhe = `Feature #${mae.numero}: ${mae.titulo}`;
+    if (estado === 'aguardando-merge' && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}`, detalhe, finais[0].link, mae.numero);
+    if (estado === 'aguardando-plano') juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero);
+    for (const i of abertas) {
+      if (refs.includes(i.numero) && eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, `${detalhe} · ${i.titulo}`, i.link);
+    }
+  }
+  // Tarefa bloqueada que nenhuma feature em andamento traz.
+  for (const i of abertas) {
+    if (eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, i.titulo, i.link);
+  }
+  if (dono) {
+    for (const pr of prsAbertos) {
+      const seu = pr.autor === dono || (pr.atribuidos ?? []).includes(dono);
+      const ultimos = new Map();
+      for (const r of [...(p.reviews?.[pr.numero] ?? [])].sort((a, b) => a.quando - b.quando)) {
+        if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.estado)) ultimos.set(r.usuario, r.estado);
+      }
+      if (seu && [...ultimos.values()].includes('CHANGES_REQUESTED')) juntar('responder-revisao', `Responder à revisão do PR #${pr.numero}`, pr.titulo, pr.link);
+      else if ((pr.revisores ?? []).includes(dono) && !pr.rascunho) juntar('revisar', `Revisar o PR #${pr.numero}`, pr.titulo, pr.link);
+      else if ((pr.atribuidos ?? []).includes(dono)) juntar('revisar', `PR #${pr.numero} atribuído a você`, pr.titulo, pr.link);
+    }
+    for (const i of abertas) {
+      const meu = (i.atribuidos ?? []).includes(dono);
+      if (meu && !eMae(i) && !i.etiquetas.includes('agente:bloqueada')) juntar('revisar', `Issue #${i.numero} atribuída a você`, i.titulo, i.link);
+      if (meu && eMae(i) && !maesCobertas.has(i.numero)) juntar('revisar', `Feature #${i.numero} atribuída a você`, i.titulo, i.link);
+    }
+  }
+  for (const r of p.aguardando ?? []) {
+    juntar('aprovar-execucao', `Aprovar a execução "${r.nome}"`, `${r.ramo}${r.pr ? ` · PR #${r.pr}` : ''}`, r.link);
+  }
+}
+
+export function listasDoProjeto(p, avisos, dono = null) {
   const issues = new Map(p.issues.map((i) => [i.numero, i]));
   const com = p.comentarios;
   const maes = p.issues.filter((i) => eMae(i) && i.aberta);
@@ -250,6 +332,7 @@ export function listasDoProjeto(p, avisos) {
   const suaVez = [];
   const agentes = [];
   const prs = [];
+  const infos = []; // por feature: a issue mãe, o estado e os PRs finais abertos
 
   for (const i of abertas) {
     if (eTarefa(i) && tentativa(i, com)) {
@@ -283,6 +366,7 @@ export function listasDoProjeto(p, avisos) {
     const f = { projeto: p.id, nome: mae.titulo, issue: mae.numero, link: mae.link, feitas, total: refs.length, estado };
     if (detalhe) f.detalhe = detalhe;
     features.push(f);
+    infos.push({ mae, estado, finais, refs });
 
     for (const linha of corpoVez.split(/\r?\n/)) {
       const texto = semComentarios(linha).trim().replace(/^[-* ]+/, '').trim();
@@ -298,6 +382,8 @@ export function listasDoProjeto(p, avisos) {
     agentes.push({ projeto: p.id, agente: 'orquestrador', alvo: `feature #${mae.numero}`,
       estado: esperandoCi ? 'esperando-ci' : esperandoVoce ? 'esperando-voce' : 'ativo' });
   }
+
+  derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos });
 
   for (const i of abertas) {
     if (eTarefa(i) && i.etiquetas.includes('agente:em-andamento')) agentes.push({ projeto: p.id, agente: 'implementador', alvo: `tarefa #${i.numero}`, estado: 'ativo' });
@@ -344,7 +430,7 @@ export function montar(projetos, notasVault, fim, geradoEm, dono) {
   const inicioDia = new Date(fimDia.getTime() - (DIAS_PERIODO - 1) * 86_400_000);
   const inicio = inicioDia;
   const fimInstante = new Date(fimDia.getTime() + 86_400_000 - 1);
-  const listas = Object.fromEntries(projetos.map((p) => [p.id, listasDoProjeto(p, avisos)]));
+  const listas = Object.fromEntries(projetos.map((p) => [p.id, listasDoProjeto(p, avisos, dono)]));
   const escopos = {};
   const geral = { quebrou: [], features: [], suaVez: [], agentes: [], prs: [], issues: [] };
   for (const p of projetos) {
