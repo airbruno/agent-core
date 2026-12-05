@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { montar, secao, contarNaoVerificados, classificarAcao } from '../src/calcular.mjs';
+import { montar, secao, contarNaoVerificados, classificarAcao, maeDoFinal, percentil } from '../src/calcular.mjs';
 import { lerCabecalhoConfig } from '../src/coletar.mjs';
 import { validar } from '../src/dados.mjs';
 
@@ -75,7 +75,8 @@ test('marcadores: seção, config e itens não verificados', () => {
 
 test('documento: raiz, projetos e escopos', () => {
   const { doc } = montar([projeto()], notas, FIM, FIM, 'airbruno');
-  assert.deepEqual(doc.periodo, { inicio: '2026-11-28', fim: '2026-12-04', anterior: { inicio: '2026-11-21', fim: '2026-11-27' } });
+  // janela móvel de 7 x 24 h até 4/12 18h UTC; a anterior vai até 27/11 18h
+  assert.deepEqual(doc.periodo, { inicio: '2026-11-27', fim: '2026-12-04', anterior: { inicio: '2026-11-20', fim: '2026-11-27' } });
   assert.equal(doc.esquema, 2);
   assert.deepEqual(doc.projetos, [{ id: 'teste', nome: 'teste' }]);
   assert.deepEqual(Object.keys(doc.escopos).sort(), ['geral', 'teste']);
@@ -100,7 +101,7 @@ test('métricas de um projeto', () => {
   assert.equal(v('saude', 'execucoes-por-feature'), 3);
   assert.equal(v('saude', 'ci-externo-por-feature'), 1);
   assert.equal(v('conhecimento', 'notas-criadas'), 1);
-  assert.equal(v('conhecimento', 'notas-criadas', 'geral'), 1);
+  assert.equal(v('conhecimento', 'notas-criadas', 'geral'), 2); // o geral conta o vault inteiro; o projeto, só a sua pasta
 });
 
 test('listas de um projeto', () => {
@@ -151,7 +152,7 @@ test('métricas de CI: Actions e CI externo, só execuções concluídas no per�
   const run = (id, conclusao, pr, criado = 3) => ({ id, nome: 'CI', estado: 'completed', conclusao, sha: `s${id}`, ramo: 'b', pr, criado: dt(criado), link: `https://github.com/airbruno/x/actions/runs/${id}` });
   const antes = new Date(Date.UTC(2026, 10, 20));
   p.runs = [run(1, 'failure', 8), run(2, 'failure', 8), run(3, 'success', 8), run(4, 'cancelled', 8), run(5, 'success', 6), { ...run(6, 'failure', 6), criado: antes }, run(7, 'timed_out', null)];
-  p.checks[7] = [{ app: 'xcode-cloud', estado: 'completed', conclusao: 'failure' }, { app: 'github-actions', estado: 'completed', conclusao: 'failure' }];
+  p.checks[7] = [{ app: 'xcode-cloud', estado: 'completed', conclusao: 'failure', concluido: dt(3) }, { app: 'github-actions', estado: 'completed', conclusao: 'failure', concluido: dt(3) }];
   const { doc } = montar([p], [], FIM, FIM, 'airbruno');
   const v = (id) => metrica(doc, 'teste', 'saude', id);
   assert.equal(v('execucoes-ci-com-falha').valor, 4); // 2 + timed_out + xcode-cloud; a falha de novembro fica fora
@@ -251,4 +252,97 @@ test('v2 tendência: período anterior e série diária só nas métricas por ev
   assert.equal(metrica(doc, 'teste', null, 'autonomia').serie, undefined);   // estado de agora: sem série
   assert.equal(metrica(doc, 'teste', null, 'tarefas-bloqueadas').anterior, undefined);
   assert.deepEqual(validar(doc), []);
+});
+
+// ---- Achados da revisão independente ----
+
+test('janela móvel: 1 PR por dia em qualquer hora do dia dá o mesmo valor que na semana anterior', () => {
+  const p = projeto();
+  p.prs = [];
+  for (let k = 0; k < 14; k += 1) p.prs.push({ ...pr(100 + k, 'x', 'feature/2-x'), mesclado: new Date(Date.UTC(2026, 11, 4, 0, 10) - k * 86_400_000 - 3_600_000) });
+  const { doc } = montar([p], [], new Date(Date.UTC(2026, 11, 4, 0, 10)), new Date(Date.UTC(2026, 11, 4, 0, 10)), 'airbruno');
+  const m = metrica(doc, 'teste', null, 'prs-tarefa-por-dia');
+  assert.equal(m.valor, 1);
+  assert.equal(m.anterior, 1);
+  assert.deepEqual(m.serie, [1, 1, 1, 1, 1, 1, 1]);
+});
+
+test('maeDoFinal: "Closes" vence citação solta; citar duas mães sem fechar nenhuma é ambíguo', () => {
+  const maes = [issue(2, MAE), issue(20, MAE)];
+  assert.equal(maeDoFinal(pr(9, 'Closes #20\nDepende do que saiu na #2', 'main', { titulo: 'Entrega' }), maes).numero, 20);
+  assert.equal(maeDoFinal(pr(9, 'Feature #2', 'main', { titulo: 'Feature #2' }), maes).numero, 2);
+  assert.equal(maeDoFinal(pr(9, 'Depende da #2', 'main', { titulo: 'Entrega a #20' }), maes), null);
+});
+
+test('PR final com check externo falhando: a feature fica "prova falhou" e não pede merge', () => {
+  const p = projeto();
+  p.issues = p.issues.filter((i) => i.numero !== 4 && i.numero !== 5); // sem tarefa bloqueada nem correção
+  p.checks[7] = [{ app: 'xcode-cloud', estado: 'completed', conclusao: 'failure', concluido: dt(4) }];
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  const e = doc.escopos.teste;
+  assert.equal(e.features[0].estado, 'prova-falhou');
+  assert.ok(!e.suaVez.some((v) => v.acao === 'fazer-merge' && v.titulo.startsWith('Fazer merge do PR final #7') && v.detalhe.startsWith('Feature #2') && !v.link.includes('/pull/7')));
+});
+
+test('mãe sem tarefas e sem nada pendente não vira "aprovar plano"', () => {
+  const p = projeto();
+  p.issues = [issue(2, '## Sua vez\nNada pendente.\n\n## Objetivo\nx\n\n## Tarefas\n')];
+  p.prs = []; p.checks = {}; p.eventos = {};
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.equal(doc.escopos.teste.features[0].estado, 'em-andamento');
+  assert.equal(doc.escopos.teste.suaVez.length, 0);
+});
+
+test('link de "Sua vez" fora do repositório do projeto cai para a issue mãe', () => {
+  const p = projeto();
+  p.issues[0] = issue(2, MAE.replace('https://github.com/airbruno/x/pull/7', 'https://github.com/atacante/isca/pull/1'));
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.ok(doc.escopos.teste.suaVez.every((v) => v.link.startsWith('https://github.com/airbruno/x/')));
+});
+
+test('percentil interpola; parcela de espera usa o lead time de todas as features entregues', () => {
+  assert.equal(percentil([1, 3], 0.5), 2);
+  assert.equal(percentil([10], 0.9), 10);
+  assert.equal(percentil([], 0.5), null);
+  const p = projeto();
+  const mae2 = issue(30, MAE.replace('#3', '#31').replace('#4', '#32'), { criada: 1 });
+  p.issues.push(mae2);
+  p.prs.push({ ...pr(40, 'Closes #30', 'main', { mesclado: 4, titulo: 'Feature #30' }) }); // sem marcação do dono
+  p.prs[1] = { ...pr(7, 'Closes #2', 'main', { mesclado: 4, titulo: 'Feature #2: x' }) };
+  p.eventos[7] = [{ evento: 'assigned', criado: dt(4, 2), atribuido: 'airbruno' }];
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  // espera 10 h (7: de 4/12 2h a 12h) sobre 144 h de lead time (2 x 72 h)
+  assert.equal(metrica(doc, 'teste', null, 'parcela-espera-dono').valor, 0.07);
+});
+
+test('checks do CI externo contam na janela em que terminaram', () => {
+  const p = projeto();
+  p.checks[7] = [{ app: 'xcode-cloud', estado: 'completed', conclusao: 'failure', concluido: new Date(Date.UTC(2026, 10, 24, 12)) }];
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  const m = metrica(doc, 'teste', null, 'execucoes-ci-com-falha');
+  assert.equal(m.valor, 0);
+  assert.equal(m.anterior, 1);
+});
+
+test('execução de CI sem PR (fork) é ligada ao PR pelo sha; PRs com falha não infla', () => {
+  const p = projeto();
+  const run = (id, sha) => ({ id, nome: 'CI', estado: 'completed', conclusao: 'failure', sha, ramo: 'fork:x', pr: null, criado: dt(3), link: 'https://github.com/airbruno/x/actions/runs/1' });
+  p.runs = [run(1, 'sha8'), run(2, 'outro'), run(3, 'outro2')]; // sha8 é o PR 8; os outros dois são da mesma branch
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.equal(metrica(doc, 'teste', null, 'execucoes-ci-com-falha').valor, 3);
+  assert.equal(metrica(doc, 'teste', null, 'prs-com-falha-de-ci').valor, 2);
+});
+
+test('tarefa fechada que já esteve bloqueada não conta como bloqueada agora', () => {
+  const p = projeto();
+  p.issues[2] = issue(4, TAREFA, { aberta: false, criada: 2, fechada: 3 });
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.equal(metrica(doc, 'teste', null, 'tarefas-bloqueadas').valor, 0);
+});
+
+test('ajustes do revisor de plano contam pela data do comentário, mesmo com a mãe já fechada', () => {
+  const p = projeto();
+  p.issues[0] = issue(2, MAE, { aberta: false, criada: 1, fechada: 3 });
+  const { doc } = montar([p], [], FIM, FIM, 'airbruno');
+  assert.equal(metrica(doc, 'teste', null, 'ajustes-revisor-de-plano').valor, 1);
 });

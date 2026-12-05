@@ -86,9 +86,13 @@ function execucoes(mae, comentarios) {
 export const tarefasDaMae = (mae) => numeros(/#(\d+)/g, secao(mae.corpo, 'Tarefas'));
 export const fecha = (pr) => numeros(RE_FECHA, pr.corpo);
 
+// A issue mãe do PR final: a que ele fecha ("Closes #N"); sem isso, a única mãe que ele cita.
+// Citar duas mães sem fechar nenhuma é ambíguo: nenhuma é escolhida.
 export function maeDoFinal(pr, maes) {
-  const refs = new Set([...fecha(pr), ...numeros(/#(\d+)/g, `${pr.titulo}\n${pr.corpo}`)]);
-  return maes.find((m) => refs.has(m.numero)) ?? null;
+  const porNumero = new Map(maes.map((m) => [m.numero, m]));
+  for (const n of fecha(pr)) if (porNumero.has(n)) return porNumero.get(n);
+  const citadas = [...new Set(numeros(/#(\d+)/g, `${pr.titulo}\n${pr.corpo}`))].filter((n) => porNumero.has(n));
+  return citadas.length === 1 ? porNumero.get(citadas[0]) : null;
 }
 
 // ---------- Métricas ----------
@@ -96,10 +100,14 @@ export function maeDoFinal(pr, maes) {
 const DIA_MS = 86_400_000;
 const TOQUES_PREVISTOS = 2; // aprovar o plano e fazer o merge: o resto é intervenção não prevista
 
-// Percentil por posição (o menor valor que cobre a fração p dos dados).
+// Percentil com interpolação linear (p50 de [1, 3] é 2).
 export function percentil(valores, p, casas = 2) {
   const v = valores.filter((x) => x !== null && x !== undefined).sort((a, b) => a - b);
-  return v.length ? arredondar(v[Math.max(0, Math.ceil(p * v.length) - 1)], casas) : null;
+  if (!v.length) return null;
+  const pos = (v.length - 1) * p; // interpolação linear entre as duas amostras vizinhas
+  const baixo = Math.floor(pos);
+  const alto = Math.ceil(pos);
+  return arredondar(v[baixo] + (v[alto] - v[baixo]) * (pos - baixo), casas);
 }
 
 function metrica(id, valor, nota = null, detalhe = undefined, p90 = undefined) {
@@ -112,7 +120,7 @@ function metrica(id, valor, nota = null, detalhe = undefined, p90 = undefined) {
 
 // Métricas de uma janela [inicio, fim]. Só as que dependem de eventos dentro da
 // janela podem ser recalculadas para outras janelas (ver SEM_TENDENCIA).
-export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
+export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral = false) {
   const noPeriodo = (d) => d !== null && d !== undefined && inicio <= d && d <= fim;
   const dias = Math.max(1, Math.round((fim - inicio + 1) / DIA_MS));
   const tarefasMescladas = [];
@@ -133,7 +141,6 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
   let execucoesCi = 0;       // execuções concluídas (sucesso ou falha)
   let reexecucoesCi = 0;
   let falhas = 0;
-  let tentativasFechadas = 0;
   let subAtivas = 0;
   let bloqueadas = 0;
   let ajustes = 0;
@@ -165,7 +172,6 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
           const i = issues.get(numero);
           if (!i) continue;
           ciclosTarefa.push(horas(i.criada, pr.mesclado));
-          if (tentativa(i, com)) tentativasFechadas += 1;
         }
       }
       if (pr.tipo === 'final' && noPeriodo(pr.mesclado)) {
@@ -179,11 +185,9 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
         const pedidos = (p.eventos[pr.numero] ?? [])
           .filter((e) => e.evento === 'assigned' && e.atribuido === dono && e.criado <= pr.mesclado)
           .map((e) => e.criado.getTime());
-        if (pedidos.length) {
-          const espera = horas(Math.max(...pedidos), pr.mesclado);
-          esperas.push(espera);
-          if (mae) paresEspera.push([espera, horas(mae.criada, pr.mesclado)]);
-        }
+        const espera = pedidos.length ? horas(Math.max(...pedidos), pr.mesclado) : null;
+        if (espera !== null) esperas.push(espera);
+        if (mae) paresEspera.push([espera ?? 0, horas(mae.criada, pr.mesclado)]); // sem marcação, a espera é 0
       }
     }
     for (const i of p.issues) {
@@ -195,25 +199,25 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
       if (!(i.aberta || noPeriodo(i.criada) || noPeriodo(i.fechada))) continue;
       subAtivas += 1;
       const m = motivo(i.numero, com);
-      if (m || i.etiquetas.includes('agente:bloqueada')) {
+      if (i.aberta && (m || i.etiquetas.includes('agente:bloqueada'))) {
         bloqueadas += 1;
         if (m) porMotivo[m] = (porMotivo[m] ?? 0) + 1;
       }
       if (tentativa(i, com) && noPeriodo(i.criada)) falhas += 1;
     }
     for (const mae of maes) {
+      ajustes += (com[mae.numero] ?? []).filter((c) => noPeriodo(c.criado) && c.corpo.includes('AJUSTES NECESSÁRIOS')).length;
       const ativa = mae.aberta || noPeriodo(mae.fechada) || noPeriodo(mae.criada);
       if (!ativa) continue;
       featuresAtivas += 1;
       const refs = tarefasDaMae(mae);
       const maisDeUmaRodada = p.prs.some((pr) => pr.tipo === 'tarefa' && fecha(pr).some((n) => refs.includes(n)) && rodadas(pr, com) > 1);
       if (comCorrecao(mae) || maisDeUmaRodada) featuresComRetrabalho += 1;
-      ajustes += (com[mae.numero] ?? []).filter((c) => noPeriodo(c.criado) && c.corpo.includes('AJUSTES NECESSÁRIOS')).length;
       if (mae.aberta && secao(mae.corpo, 'Sua vez').includes('retomar esta feature')) paradas += 1;
       const ex = execucoes(mae, com);
       execFeature.push(ex.length);
       execProjeto.push([p.id, ex.length]);
-      const finaisDaMae = p.prs.filter((pr) => pr.tipo === 'final' && maeDoFinal(pr, [mae]));
+      const finaisDaMae = p.prs.filter((pr) => pr.tipo === 'final' && maeDoFinal(pr, maes) === mae);
       chamadas.push(soma([mae.numero, ...finaisDaMae.map((f) => f.numero)]
         .map((n) => (p.eventos[n] ?? []).filter((e) => e.evento === 'assigned' && e.atribuido === dono).length)));
     }
@@ -221,25 +225,25 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono) {
       if (!noPeriodo(r.criado) || !CONCLUSOES_CI.includes(r.conclusao)) continue;
       execucoesCi += 1;
       if ((r.tentativa ?? 1) > 1) reexecucoesCi += 1;
-      if (CONCLUSOES_FALHA.includes(r.conclusao)) falhasCi.push([p.id, `${p.id}#${r.pr ?? r.sha}`]);
+      if (CONCLUSOES_FALHA.includes(r.conclusao)) falhasCi.push([p.id, `${p.id}#${r.pr ?? p.prs.find((x) => x.sha === r.sha)?.numero ?? (r.ramo || r.sha)}`]);
     }
     if (p.cfg['ci-externo']) {
       temCi = true;
-      // Checks do CI externo no PR final: o estado atual de cada um conta como uma execução.
+      // Checks do CI externo no PR final: cada um conta na janela em que terminou.
       for (const pr of p.prs) {
-        if (pr.tipo !== 'final' || !(pr.aberto || noPeriodo(pr.mesclado))) continue;
+        if (pr.tipo !== 'final') continue;
         for (const c of p.checks[pr.numero] ?? []) {
-          if (c.app === 'github-actions' || !CONCLUSOES_CI.includes(c.conclusao)) continue;
+          if (c.app === 'github-actions' || !CONCLUSOES_CI.includes(c.conclusao) || !noPeriodo(c.concluido)) continue;
           execucoesCi += 1;
           if (CONCLUSOES_FALHA.includes(c.conclusao)) falhasCi.push([p.id, `${p.id}#${pr.numero}`]);
         }
-        ciExt.push((p.checks[pr.numero] ?? []).filter((c) => c.app !== 'github-actions').length);
+        if (pr.aberto || noPeriodo(pr.mesclado)) ciExt.push((p.checks[pr.numero] ?? []).filter((c) => c.app !== 'github-actions').length);
       }
     }
   }
 
   const idsProjetos = new Set(projetos.map((p) => p.id));
-  const notas = notasVault.filter((n) => noPeriodo(n.mesclado) && (projetos.length > 1 || idsProjetos.has(n.arquivo.split('/')[0])));
+  const notas = notasVault.filter((n) => noPeriodo(n.mesclado) && (geral || idsProjetos.has(n.arquivo.split('/')[0])));
   const somaPorProjeto = (pares) => {
     const out = {};
     for (const [id, n] of pares) out[id] = (out[id] ?? 0) + n;
@@ -309,12 +313,12 @@ export const SEM_TENDENCIA = new Set(['autonomia', 'intervencoes-nao-previstas',
   'execucoes-por-projeto', 'skills-criadas', 'skills-promovidas']);
 
 // Valor atual com o período anterior e a série diária (7 pontos, do mais antigo ao mais novo).
-export function calcularComTendencia(projetos, notasVault, inicio, fim, dono) {
-  const atual = calcularMetricas(projetos, notasVault, inicio, fim, dono);
-  const anterior = calcularMetricas(projetos, notasVault, new Date(inicio.getTime() - DIAS_PERIODO * DIA_MS), new Date(inicio.getTime() - 1), dono);
+export function calcularComTendencia(projetos, notasVault, inicio, fim, dono, geral = false) {
+  const atual = calcularMetricas(projetos, notasVault, inicio, fim, dono, geral);
+  const anterior = calcularMetricas(projetos, notasVault, new Date(inicio.getTime() - DIAS_PERIODO * DIA_MS), new Date(inicio.getTime() - 1), dono, geral);
   const diarias = Array.from({ length: DIAS_PERIODO }, (_, k) => {
     const ini = new Date(inicio.getTime() + k * DIA_MS);
-    return calcularMetricas(projetos, notasVault, ini, new Date(ini.getTime() + DIA_MS - 1), dono);
+    return calcularMetricas(projetos, notasVault, ini, new Date(ini.getTime() + DIA_MS - 1), dono, geral);
   });
   for (const [grupo, lista] of Object.entries(atual)) {
     for (const m of lista) {
@@ -363,10 +367,10 @@ function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
     if (mae !== null) maesCobertas.add(mae);
   };
 
-  for (const { mae, estado, finais, refs } of infos) {
+  for (const { mae, estado, finais, refs, esperandoVoce } of infos) {
     const detalhe = `Feature #${mae.numero}: ${mae.titulo}`;
     if (estado === 'aguardando-merge' && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}`, detalhe, finais[0].link, mae.numero, ultimaMarca(p, [mae.numero, finais[0].numero], dono) ?? mae.atualizada);
-    if (estado === 'aguardando-plano') juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero, ultimaMarca(p, [mae.numero], dono) ?? mae.atualizada);
+    if (estado === 'aguardando-plano' && esperandoVoce) juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero, ultimaMarca(p, [mae.numero], dono) ?? mae.atualizada);
     for (const i of abertas) {
       if (refs.includes(i.numero) && eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, `${detalhe} · ${i.titulo}`, i.link, null, i.atualizada);
     }
@@ -405,8 +409,17 @@ function ultimaMarca(p, numeros, dono) {
   return datas.length ? new Date(Math.max(...datas)) : null;
 }
 
+// Estado de um PR final pela prova (checks do CI externo); PR em rascunho ainda não é de merge.
+function estadoDoFinal(p, pr) {
+  const chk = p.checks[pr.numero] ?? [];
+  if (chk.some((c) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(c.conclusao))) return 'prova-falhou';
+  if (pr.rascunho || chk.some((c) => c.estado !== 'completed')) return 'prova-pendente';
+  return 'aguardando-merge';
+}
+
 export function listasDoProjeto(p, avisos, dono = null) {
   const issues = new Map(p.issues.map((i) => [i.numero, i]));
+  const todasMaes = p.issues.filter(eMae);
   const com = p.comentarios;
   const maes = p.issues.filter((i) => eMae(i) && i.aberta);
   const abertas = p.issues.filter((i) => i.aberta);
@@ -437,20 +450,26 @@ export function listasDoProjeto(p, avisos, dono = null) {
     }
     const refs = tarefasDaMae(mae);
     const feitas = refs.filter((n) => issues.has(n) && !issues.get(n).aberta).length;
-    const finais = prsAbertos.filter((pr) => pr.tipo === 'final' && maeDoFinal(pr, [mae]));
+    const finais = prsAbertos.filter((pr) => pr.tipo === 'final' && maeDoFinal(pr, todasMaes) === mae);
+    const esperandoVoce = Boolean(corpoVez) && !corpoVez.toLowerCase().includes('nada pendente');
     const tentativas = refs.filter((n) => issues.has(n) && issues.get(n).aberta).map((n) => tentativa(issues.get(n), com)).filter(Boolean);
     const bloqueada = refs.some((n) => issues.has(n) && issues.get(n).etiquetas.includes('agente:bloqueada'));
     let estado;
     let detalhe = null;
     if (tentativas.length) { estado = 'prova-falhou'; detalhe = `Tentativa ${Math.max(...tentativas)} de 2`; }
     else if (bloqueada) estado = 'bloqueada';
-    else if (finais.length) { estado = 'aguardando-merge'; detalhe = `PR final #${finais[0].numero}`; }
-    else if (!refs.length) estado = 'aguardando-plano';
+    else if (finais.length) {
+      const estados = finais.map((fi) => estadoDoFinal(p, fi));
+      if (estados.includes('prova-falhou')) { estado = 'prova-falhou'; detalhe = `PR final #${finais[0].numero}`; }
+      else if (estados.includes('prova-pendente')) { estado = 'em-andamento'; detalhe = `PR final #${finais[0].numero} em verificação`; }
+      else { estado = 'aguardando-merge'; detalhe = `PR final #${finais[0].numero}`; }
+    }
+    else if (!refs.length) estado = esperandoVoce ? 'aguardando-plano' : 'em-andamento';
     else estado = 'em-andamento';
     const f = { projeto: p.id, nome: mae.titulo, issue: mae.numero, link: mae.link, feitas, total: refs.length, estado };
     if (detalhe) f.detalhe = detalhe;
     features.push(f);
-    infos.push({ mae, estado, finais, refs });
+    infos.push({ mae, estado, finais, refs, esperandoVoce });
 
     for (const linha of corpoVez.split(/\r?\n/)) {
       const texto = semComentarios(linha).trim().replace(/^[-* ]+/, '').trim();
@@ -459,10 +478,10 @@ export function listasDoProjeto(p, avisos, dono = null) {
       const desde = ultimaMarca(p, [mae.numero, ...finais.map((f_) => f_.numero)], dono) ?? mae.atualizada;
       suaVez.push({ projeto: p.id, acao: classificarAcao(texto),
         titulo: texto.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').slice(0, 140),
-        detalhe: `Feature #${mae.numero}: ${mae.titulo}`.slice(0, 140), link: url ? url[0] : mae.link, desde: isoZ(desde) });
+        detalhe: `Feature #${mae.numero}: ${mae.titulo}`.slice(0, 140),
+        link: url && url[0].startsWith(`https://github.com/${p.repo}/`) ? url[0] : mae.link, desde: isoZ(desde) });
     }
 
-    const esperandoVoce = Boolean(corpoVez) && !corpoVez.toLowerCase().includes('nada pendente');
     const esperandoCi = finais.some((fi) => (p.checks[fi.numero] ?? []).some((c) => c.estado !== 'completed'));
     agentes.push({ projeto: p.id, agente: 'orquestrador', alvo: `feature #${mae.numero}`,
       estado: esperandoCi ? 'esperando-ci' : esperandoVoce ? 'esperando-voce' : 'ativo' });
@@ -480,10 +499,7 @@ export function listasDoProjeto(p, avisos, dono = null) {
     const etiquetas = new Set(ligadas.flatMap((i) => i.etiquetas));
     let estado;
     if (pr.tipo === 'final') {
-      const chk = p.checks[pr.numero] ?? [];
-      if (chk.some((c) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(c.conclusao))) estado = 'prova-falhou';
-      else if (chk.some((c) => c.estado !== 'completed')) estado = 'prova-pendente';
-      else estado = 'aguardando-merge';
+      estado = estadoDoFinal(p, pr);
     } else {
       estado = etiquetas.has('agente:aguardando-merge') ? 'aprovado' : 'em-revisao';
       if (estado === 'em-revisao') agentes.push({ projeto: p.id, agente: 'revisor', alvo: `PR #${pr.numero}`, estado: 'ativo' });
@@ -520,32 +536,34 @@ function metricasDaFila(suaVez, agora) {
   ];
 }
 
-// `fim` é um Date (só vale o dia, em UTC). Devolve { doc, avisos }.
+// Janelas móveis de 7 x 24 h terminando em `fim` (um Date): a atual, a anterior e os 7 dias da série.
+// Assim a janela atual nunca tem menos horas do que a anterior, a qualquer hora do dia.
+// Devolve { doc, avisos }.
 export function montar(projetos, notasVault, fim, geradoEm, dono) {
   const avisos = [];
-  const fimDia = new Date(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth(), fim.getUTCDate()));
-  const inicioDia = new Date(fimDia.getTime() - (DIAS_PERIODO - 1) * DIA_MS);
-  const fimInstante = new Date(fimDia.getTime() + DIA_MS - 1);
-  const anteriorInicio = new Date(inicioDia.getTime() - DIAS_PERIODO * DIA_MS);
-  const anteriorFim = new Date(inicioDia.getTime() - DIA_MS);
-  const listas = Object.fromEntries(projetos.map((p) => [p.id, listasDoProjeto(p, avisos, dono)]));
-  const escopo = (ps, lista) => {
-    const metricas = calcularComTendencia(ps, notasVault, inicioDia, fimInstante, dono);
+  const donoMin = dono ? dono.toLowerCase() : dono;
+  const fimInstante = new Date(fim.getTime());
+  const inicio = new Date(fimInstante.getTime() - DIAS_PERIODO * DIA_MS + 1);
+  const anteriorInicio = new Date(inicio.getTime() - DIAS_PERIODO * DIA_MS);
+  const anteriorFim = new Date(inicio.getTime() - 1);
+  const listas = Object.fromEntries(projetos.map((p) => [p.id, listasDoProjeto(p, avisos, donoMin)]));
+  const escopo = (ps, lista, geral) => {
+    const metricas = calcularComTendencia(ps, notasVault, inicio, fimInstante, donoMin, geral);
     metricas.dependencia.push(...metricasDaFila(lista.suaVez, geradoEm));
     return { ...lista, metricas };
   };
   const escopos = {};
   const geral = { quebrou: [], features: [], suaVez: [], agentes: [], prs: [], issues: [] };
   for (const p of projetos) {
-    escopos[p.id] = escopo([p], listas[p.id]);
+    escopos[p.id] = escopo([p], listas[p.id], false);
     for (const k of Object.keys(geral)) geral[k].push(...listas[p.id][k]);
   }
-  escopos.geral = escopo(projetos, geral);
+  escopos.geral = escopo(projetos, geral, true);
   return {
     doc: {
       esquema: ESQUEMA,
       geradoEm: geradoEm.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      periodo: { inicio: dia(inicioDia), fim: dia(fimDia), anterior: { inicio: dia(anteriorInicio), fim: dia(anteriorFim) } },
+      periodo: { inicio: dia(inicio), fim: dia(fimInstante), anterior: { inicio: dia(anteriorInicio), fim: dia(anteriorFim) } },
       projetos: projetos.map((p) => ({ id: p.id, nome: p.id })),
       escopos,
     },

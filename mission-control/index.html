@@ -5,8 +5,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0B1220">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F3F5F9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,6 +23,8 @@
 <body>
 <div class="pagina">
 
+<a class="pular" href="#conteudo" id="pular">Ir para o conteúdo</a>
+
 <header class="cabecalho">
   <div class="cabecalho-linha">
     <div class="marca">
@@ -29,23 +32,29 @@
       <span id="selo-exemplo" class="selo" hidden>Dados de exemplo</span>
       <span id="selo-vivo" class="selo-vivo" data-tom="ok" role="status" hidden></span>
     </div>
+    <dl id="leitura" class="leitura" hidden>
+      <div id="bloco-gerado"><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
+      <div><dt>Atualizado</dt><dd id="ultima-leitura"></dd></div>
+      <div><dt>Período</dt><dd id="periodo"></dd></div>
+    </dl>
     <div class="acoes">
-      <button type="button" id="btn-atualizar" class="botao">
+      <button type="button" id="btn-atualizar" class="botao botao-icone">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"></path><path d="M4 4v4h4"></path><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"></path><path d="M20 20v-4h-4"></path></svg>
-        <span id="btn-atualizar-texto">Atualizar</span>
+        <span id="btn-atualizar-texto" class="botao-texto">Atualizar</span>
       </button>
-      <button type="button" id="btn-config" class="botao" aria-haspopup="dialog">
+      <button type="button" id="btn-config" class="botao botao-icone" aria-haspopup="dialog">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9"></path><path d="M16 7l3 3"></path></svg>
-        <span>Configurações</span>
+        <span class="botao-texto">Configurações</span>
       </button>
     </div>
   </div>
-  <dl id="leitura" class="leitura" hidden>
-    <div id="bloco-gerado"><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
-    <div><dt>Atualizado</dt><dd id="ultima-leitura"></dd></div>
-    <div><dt>Período</dt><dd id="periodo"></dd></div>
-  </dl>
-  <nav id="escopos" class="escopos" aria-label="Projeto"></nav>
+  <div class="cabecalho-linha cabecalho-filtros">
+    <nav id="escopos" class="escopos" aria-label="Projeto"></nav>
+    <button type="button" id="btn-definicoes" class="alternador" aria-pressed="false">
+      <span class="alternador-trilho" aria-hidden="true"></span>
+      <span>Definições</span>
+    </button>
+  </div>
 </header>
 
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden>
@@ -60,49 +69,88 @@
   <p id="vazio-texto">Lendo os dados…</p>
 </div>
 
-<main id="conteudo" hidden>
+<main id="conteudo" class="grade" tabindex="-1" hidden>
 
-  <section class="painel" aria-labelledby="t-quebrou">
-    <div class="titulo-secao">
-      <svg class="icone-erro" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"></path><path d="M12 10v4"></path><path d="M12 17h.01"></path></svg>
+  <!-- 1. O que quebrou: incidente vem antes de qualquer número. -->
+  <section id="s-quebrou" class="painel faixa-quebrou c-12" aria-labelledby="t-quebrou">
+    <div class="painel-topo">
       <h2 id="t-quebrou">O que quebrou</h2>
+      <span id="quebrou-conta" class="contador" hidden></span>
       <span id="escopo-nome" class="apoio"></span>
     </div>
     <div id="quebrou"></div>
   </section>
 
-  <section class="metricas" aria-labelledby="t-metricas">
-    <h2 id="t-metricas">Métricas</h2>
-    <div id="metricas" class="grupos"></div>
+  <!-- 2. Resumo: o estado do workflow e os indicadores principais. -->
+  <section class="resumo c-12" aria-labelledby="t-resumo">
+    <div class="secao-topo">
+      <h2 id="t-resumo">Resumo</h2>
+      <p id="resumo-periodo" class="apoio"></p>
+    </div>
+    <p id="resumo-estado" class="estado-fluxo" data-tom="ok"></p>
+    <ul id="resumo" class="kpis"></ul>
   </section>
 
-  <div class="colunas">
-    <section class="painel coluna-larga" aria-labelledby="t-features">
-      <h2 id="t-features">Features em andamento</h2>
-      <div id="features"></div>
-    </section>
-    <div class="coluna-estreita">
-      <section class="painel" aria-labelledby="t-vez">
-        <h2 id="t-vez">Sua vez</h2>
+  <!-- 3. Dependência de você: a fila, quem espera e quanto do tempo é seu. -->
+  <section class="painel dependencia c-12" aria-labelledby="t-dependencia">
+    <div class="painel-topo">
+      <h2 id="t-dependencia">Dependência de você</h2>
+      <span class="apoio">Quanto o workflow precisa de você para andar</span>
+    </div>
+    <div class="dependencia-grade">
+      <div id="dependencia-estado" class="dep-estado"></div>
+      <section class="dep-fila" aria-labelledby="t-vez">
+        <div class="sub-topo">
+          <h3 id="t-vez">Sua vez</h3>
+          <span id="vez-conta" class="contador" hidden></span>
+          <span class="apoio sub-apoio">mais antigo primeiro</span>
+        </div>
         <div id="sua-vez"></div>
       </section>
-      <section class="painel" aria-labelledby="t-agentes">
-        <h2 id="t-agentes">Agentes</h2>
-        <div id="agentes"></div>
+      <section class="dep-indicadores" aria-labelledby="t-dep-ind">
+        <div class="sub-topo">
+          <h3 id="t-dep-ind">Indicadores</h3>
+        </div>
+        <ul id="dependencia-indicadores" class="celulas celulas-faixa"></ul>
       </section>
     </div>
-  </div>
+  </section>
 
-  <div class="colunas">
-    <section class="painel coluna-larga" aria-labelledby="t-prs">
+  <!-- 4. Métricas por grupo: retrabalho, confiabilidade, vazão, saúde e conhecimento. -->
+  <section class="metricas c-12" aria-labelledby="t-metricas">
+    <h2 id="t-metricas" class="so-leitor">Métricas por grupo</h2>
+    <div id="metricas" class="grade"></div>
+  </section>
+
+  <!-- 5. Trabalho em curso. -->
+  <section class="painel c-7" aria-labelledby="t-features">
+    <div class="painel-topo">
+      <h2 id="t-features">Features em andamento</h2>
+      <span id="features-conta" class="contador" hidden></span>
+    </div>
+    <div id="features"></div>
+  </section>
+  <section class="painel c-5" aria-labelledby="t-agentes">
+    <div class="painel-topo">
+      <h2 id="t-agentes">Agentes</h2>
+      <span id="agentes-conta" class="contador" hidden></span>
+    </div>
+    <div id="agentes"></div>
+  </section>
+
+  <section class="painel c-8" aria-labelledby="t-prs">
+    <div class="painel-topo">
       <h2 id="t-prs">PRs abertos</h2>
-      <div id="prs"></div>
-    </section>
-    <section class="painel coluna-estreita" aria-labelledby="t-issues">
+      <span id="prs-conta" class="contador" hidden></span>
+    </div>
+    <div id="prs"></div>
+  </section>
+  <section class="painel c-4" aria-labelledby="t-issues">
+    <div class="painel-topo">
       <h2 id="t-issues">Issues abertas por estado</h2>
-      <div id="issues"></div>
-    </section>
-  </div>
+    </div>
+    <div id="issues"></div>
+  </section>
 
 </main>
 
@@ -146,7 +194,7 @@
     </div>
     <div class="dialogo-perigo">
       <button type="button" id="config-apagar" class="botao botao-perigo">Apagar token e dados</button>
-      <p class="apoio">Remove deste aparelho o token, o dono, os repositórios, o intervalo, a última leitura e o projeto escolhido.</p>
+      <p class="apoio">Remove deste aparelho o token, o dono, os repositórios, o intervalo, a última leitura, o projeto escolhido e a preferência de definições.</p>
     </div>
   </form>
 </dialog>

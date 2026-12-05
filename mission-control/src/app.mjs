@@ -7,7 +7,7 @@
 import { validar, listarEscopos, montarEscopo, lerExemplo, formatarData } from './dados.mjs';
 import { criarFonte, listaDeRepos } from './vivo.mjs';
 
-const CHAVES = { token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', intervalo: 'mc.intervalo', ultimo: 'mc.ultimo', escopo: 'mc.escopo' };
+const CHAVES = { token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', intervalo: 'mc.intervalo', ultimo: 'mc.ultimo', escopo: 'mc.escopo', definicoes: 'mc.definicoes' };
 const CHAVES_ANTIGAS = ['mc.repo', 'mc.caminho']; // do tempo do repositório de dados
 const PADRAO = { dono: 'airbruno', repos: '', intervalo: 30 };
 const INTERVALOS = [15, 30, 60]; // segundos entre leituras
@@ -47,10 +47,15 @@ function lerUltimo() {
 
 const $ = (id) => document.getElementById(id);
 
+// "há 7 h" e "2 dias" não se partem entre o número e a unidade.
+const semQuebra = (texto) => String(texto)
+  .replace(/(\d) (h|min|dias?)(?![\p{L}\d])/gu, '$1\u00A0$2')
+  .replace(/(^|[^\p{L}])(há) (?=\d)/giu, '$1$2\u00A0');
+
 function el(tag, classe, texto) {
   const no = document.createElement(tag);
   if (classe) no.className = classe;
-  if (texto !== undefined && texto !== null) no.textContent = String(texto);
+  if (texto !== undefined && texto !== null) no.textContent = semQuebra(texto);
   return no;
 }
 
@@ -72,6 +77,30 @@ function textoOuLink(texto, href, classe) {
 }
 
 const classeTom = (tom) => (tom === 'erro' ? 'tom-erro' : tom === 'atencao' ? 'tom-atencao' : 'tom-ok');
+
+const NS_SVG = 'http://www.w3.org/2000/svg';
+
+function svg(tag, atributos = {}) {
+  const no = document.createElementNS(NS_SVG, tag);
+  for (const [k, v] of Object.entries(atributos)) no.setAttribute(k, String(v));
+  return no;
+}
+
+// Ícones de traço, desenhados aqui (sem imagem externa). Sempre decorativos: o texto ao lado diz o estado.
+const ICONES = {
+  ok: ['M20 6 9 17l-5-5'],
+  atencao: ['M10 4v16', 'M14 4v16'],            // pausa: esperando você
+  erro: ['M12 3 2 20h20L12 3z', 'M12 10v4', 'M12 17h.01'],
+  sobe: ['M12 19V5', 'M5 12l7-7 7 7'],
+  desce: ['M12 5v14', 'M19 12l-7 7-7-7'],
+  igual: ['M5 12h14'],
+};
+function icone(nome, tamanho = 16) {
+  const no = svg('svg', { viewBox: '0 0 24 24', width: tamanho, height: tamanho, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'icone' });
+  for (const d of ICONES[nome] ?? []) no.append(svg('path', { d }));
+  return no;
+}
 
 // ---------- Estado ----------
 
@@ -226,12 +255,19 @@ function desenhar() {
   conteudo.hidden = false;
   $('escopo-nome').textContent = v.nome;
   desenharQuebrou(v.quebrou);
+  desenharResumo(v);
+  desenharDependencia(v);
   desenharMetricas(v.grupos);
   desenharFeatures(v.features);
-  desenharSuaVez(v.suaVez);
   desenharAgentes(v.agentes);
   desenharPrs(v.prs);
   desenharIssues(v.issues);
+}
+
+function contar(id, n) {
+  const no = $(id);
+  no.hidden = !(n > 0);
+  no.textContent = String(n);
 }
 
 function desenharCabecalho() {
@@ -307,118 +343,310 @@ function desenharAviso() {
   botao.dataset.acao = a.acao ?? '';
 }
 
-function semItens(no, texto) {
-  no.append(el('p', 'sem-itens', texto));
+function semItens(no, texto, tom) {
+  const p = el('p', tom ? `sem-itens sem-itens-${tom}` : 'sem-itens');
+  if (tom === 'ok') p.append(icone('ok'));
+  p.append(el('span', null, texto));
+  no.append(p);
 }
+
+// ---------- 1. O que quebrou ----------
 
 function desenharQuebrou(itens) {
   const no = limpar($('quebrou'));
-  if (!itens.length) { semItens(no, 'Nada quebrado neste escopo.'); return; }
+  $('s-quebrou').classList.toggle('faixa-quebrou-ok', !itens.length);
+  contar('quebrou-conta', itens.length);
+  if (!itens.length) { semItens(no, 'Nada quebrado neste escopo.', 'ok'); return; }
   const lista = el('ul', 'alertas');
   for (const q of itens) {
     const li = el('li', 'alerta');
+    const corpo = el('div', 'alerta-corpo');
     const titulo = el('div', 'item-titulo');
     titulo.append(textoOuLink(q.titulo, q.link));
-    li.append(el('div', 'alerta-projeto', q.projeto), titulo, el('div', 'item-detalhe', q.detalhe));
+    corpo.append(titulo, el('div', 'item-detalhe', `${q.projeto} · ${q.detalhe}`));
+    li.append(icone('erro', 18), corpo);
     lista.append(li);
   }
   no.append(lista);
 }
 
-const NS_SVG = 'http://www.w3.org/2000/svg';
+// ---------- Peças das métricas ----------
 
-// Série diária em linha fina, só para ver o formato; o número está no texto.
-function sparkline(serie, tom) {
+// Série diária (7 pontos) em linha fina com o último ponto marcado. Só o formato:
+// o número, a variação e a faixa (mínimo e máximo) estão sempre em texto.
+function sparkline(serie) {
   const pontos = serie.map((v, i) => [i, v]).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
   if (pontos.length < 3) return null;
   const valores = pontos.map(([, v]) => v);
   const min = Math.min(...valores);
   const faixa = Math.max(...valores) - min || 1;
-  const x = (i) => ((i / Math.max(1, serie.length - 1)) * 100).toFixed(1);
-  const y = (v) => (22 - ((v - min) / faixa) * 20).toFixed(1);
-  const svg = document.createElementNS(NS_SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 100 24');
-  svg.setAttribute('preserveAspectRatio', 'none');
-  svg.setAttribute('class', `spark tendencia-${tom}`);
-  svg.setAttribute('aria-hidden', 'true');
-  const linha = document.createElementNS(NS_SVG, 'polyline');
-  linha.setAttribute('points', pontos.map(([i, v]) => `${x(i)},${y(v)}`).join(' '));
-  svg.append(linha);
-  return svg;
+  const L = 100; const A = 28; const margem = 4;
+  const x = (i) => Number((margem + (i / Math.max(1, serie.length - 1)) * (L - 2 * margem)).toFixed(1));
+  const y = (v) => Number((A - margem - ((v - min) / faixa) * (A - 2 * margem)).toFixed(1));
+  const xy = pontos.map(([i, v]) => [x(i), y(v)]);
+  const no = svg('svg', { viewBox: `0 0 ${L} ${A}`, preserveAspectRatio: 'none', class: 'spark', 'aria-hidden': 'true', focusable: 'false' });
+  const caminho = xy.map(([px, py]) => `${px},${py}`).join(' ');
+  const [x0] = xy[0]; const [xn, yn] = xy[xy.length - 1];
+  no.append(
+    svg('polygon', { class: 'spark-area', points: `${x0},${A} ${caminho} ${xn},${A}` }),
+    svg('polyline', { class: 'spark-linha', points: caminho }),
+    // Ponto final: traço de comprimento zero com ponta redonda, para não deformar com a largura.
+    svg('line', { class: 'spark-ponto', x1: xn, y1: yn, x2: xn, y2: yn }),
+  );
+  return no;
 }
 
-function desenharMetricas(grupos) {
-  const no = limpar($('metricas'));
-  for (const g of grupos) {
-    const secao = el('section', 'grupo');
-    const idTitulo = `grupo-${g.id}`;
-    const titulo = el('h3', 'grupo-titulo', g.rotulo);
-    titulo.id = idTitulo;
-    secao.setAttribute('aria-labelledby', idTitulo);
-    const lista = el('ul', 'cartoes');
-    for (const c of g.cartoes) {
-      const li = el('li', 'cartao');
-      if (c.semDados) li.classList.add('cartao-sem-dados');
-      const linhaValor = el('div', 'cartao-linha');
-      linhaValor.append(el('div', 'cartao-valor', c.valor));
-      if (c.p90) linhaValor.append(el('div', 'cartao-p90', c.p90));
-      li.append(el('div', 'cartao-rotulo', c.rotulo), linhaValor);
-      if (c.tendencia) li.append(el('div', `cartao-tendencia tendencia-${c.tendencia.tom}`, c.tendencia.texto));
-      const spark = sparkline(c.serie, c.tendencia?.tom ?? 'neutro');
-      if (spark) li.append(spark);
-      if (c.nota) li.append(el('div', 'cartao-nota', c.nota));
-      if (c.detalhe.length) {
-        li.classList.add('cartao-com-detalhe');
-        const dl = el('dl', 'cartao-detalhe');
-        for (const d of c.detalhe) {
-          const linha = el('div');
-          linha.append(el('dt', null, d.rotulo), el('dd', null, d.valor));
-          dl.append(linha);
-        }
-        li.append(dl);
-      }
-      lista.append(li);
+// Barra de proporção (0 a 1). `segmentos`: [{ fracao, classe }]; o resto é a trilha.
+function barraProporcao(segmentos) {
+  const no = svg('svg', { viewBox: '0 0 100 6', preserveAspectRatio: 'none', class: 'medidor', 'aria-hidden': 'true', focusable: 'false' });
+  no.append(svg('rect', { class: 'medidor-trilha', x: 0, y: 0, width: 100, height: 6 }));
+  let inicio = 0;
+  for (const s of segmentos) {
+    const largura = Math.max(0, Math.min(100 - inicio, (Number(s.fracao) || 0) * 100));
+    if (largura > 0) no.append(svg('rect', { class: s.classe, x: Number(inicio.toFixed(2)), y: 0, width: Number(largura.toFixed(2)), height: 6 }));
+    inicio += largura;
+  }
+  return no;
+}
+
+// "2,6 dias" vira número grande e unidade pequena; "62%" fica inteiro.
+function valorEmPartes(texto, classe) {
+  const no = el('div', classe);
+  for (const parte of String(texto).split(' ')) {
+    const ehNumero = /^[\d.,]+%?$/.test(parte);
+    if (no.childNodes.length) no.append(' ');
+    no.append(ehNumero ? el('span', 'num', parte) : el('span', 'unidade', parte));
+  }
+  return no;
+}
+
+// Variação contra a semana anterior: seta, percentual e o valor de antes. A cor segue
+// a direção que é melhor para a métrica; a seta e o texto dizem o mesmo sem cor.
+function variacao(c) {
+  if (!c.tendencia) return null;
+  const t = c.tendencia;
+  const sobe = t.curto.startsWith('▲');
+  const desce = t.curto.startsWith('▼');
+  const no = el('div', `variacao variacao-${t.tom}`);
+  const selo = el('span', 'variacao-selo');
+  selo.append(icone(sobe ? 'sobe' : desce ? 'desce' : 'igual', 12), el('span', null, t.curto.replace(/^[▲▼] /, '')));
+  no.append(selo);
+  const leitor = sobe ? 'subiu ' : desce ? 'caiu ' : '';
+  selo.prepend(el('span', 'so-leitor', leitor));
+  no.append(el('span', 'variacao-antes', c.anterior ? `antes ${c.anterior}` : 'vs semana anterior'));
+  no.title = t.texto;
+  return no;
+}
+
+function listaDetalhe(detalhe) {
+  const dl = el('dl', 'detalhe');
+  for (const d of detalhe) {
+    const linha = el('div');
+    linha.append(el('dt', null, d.rotulo), el('dd', null, d.valor));
+    dl.append(linha);
+  }
+  return dl;
+}
+
+// Célula de métrica dos grupos: rótulo, valor, p90, variação, sparkline e detalhe.
+function celula(c, { medidor = false } = {}) {
+  const li = el('li', 'celula');
+  li.dataset.metrica = c.id;
+  li.append(el('div', 'celula-rotulo', c.rotulo));
+  if (c.semDados) {
+    li.classList.add('celula-sem-dados');
+    li.append(el('div', 'celula-vazio', 'sem dados'));
+  } else {
+    const linha = el('div', 'celula-linha');
+    linha.append(valorEmPartes(c.valor, 'celula-valor'));
+    const spark = sparkline(c.serie);
+    if (spark) {
+      const caixa = el('div', 'celula-spark');
+      if (c.faixa) caixa.title = c.faixa;
+      caixa.append(spark);
+      linha.append(caixa);
     }
-    secao.append(titulo, lista);
-    no.append(secao);
+    li.append(linha);
+    if (medidor && c.fracao && c.numero !== null) li.append(barraProporcao([{ fracao: c.numero, classe: 'medidor-valor' }]));
+    const v = variacao(c);
+    if (c.p90 || v) {
+      const meta = el('div', 'celula-meta');
+      if (c.p90) meta.append(el('div', 'p90', c.p90));
+      if (v) meta.append(v);
+      li.append(meta);
+    }
+  }
+  if (c.nota) li.append(el('div', 'nota', c.nota));
+  if (c.detalhe.length) {
+    li.classList.add('celula-com-detalhe');
+    li.append(listaDetalhe(c.detalhe));
+  }
+  return li;
+}
+
+// ---------- 2. Resumo ----------
+
+function estadoFluxo(no, d) {
+  limpar(no);
+  no.dataset.tom = d.tom;
+  no.append(icone(d.tom, 18), el('strong', 'estado-fluxo-titulo', d.titulo));
+  if (d.texto) no.append(el('span', 'estado-fluxo-texto', d.texto));
+}
+
+function desenharResumo(v) {
+  $('resumo-periodo').textContent = `Últimos 7 dias, ${v.periodo}, contra a semana anterior`;
+  estadoFluxo($('resumo-estado'), v.dependencia);
+  const lista = limpar($('resumo'));
+  for (const c of v.resumo) {
+    const li = el('li', 'kpi');
+    li.dataset.metrica = c.id;
+    li.append(el('div', 'kpi-rotulo', c.rotulo));
+    if (c.semDados) {
+      li.classList.add('kpi-sem-dados');
+      li.append(el('div', 'celula-vazio', 'sem dados'));
+    } else {
+      const linha = el('div', 'kpi-linha');
+      linha.append(valorEmPartes(c.valor, 'kpi-valor'));
+      if (c.p90) linha.append(el('div', 'p90', c.p90));
+      li.append(linha);
+      const variou = variacao(c);
+      if (variou) li.append(variou);
+      else li.append(el('div', 'variacao variacao-neutro', 'estado de agora'));
+      const spark = sparkline(c.serie);
+      const pe = el('div', 'kpi-pe');
+      if (spark) { if (c.faixa) pe.title = c.faixa; pe.append(spark); }
+      else if (c.fracao && c.numero !== null) pe.append(barraProporcao([{ fracao: c.numero, classe: 'medidor-valor' }]));
+      li.append(pe);
+    }
+    if (c.nota) li.append(el('div', 'nota', c.nota));
+    lista.append(li);
   }
 }
 
-function desenharFeatures(itens) {
-  const no = limpar($('features'));
-  if (!itens.length) { semItens(no, 'Nenhuma feature em andamento neste escopo.'); return; }
-  const lista = el('ul', 'lista');
-  for (const f of itens) {
-    const li = el('li', `feature ${classeTom(f.tom)}`);
-    const topo = el('div', 'feature-topo');
-    const nome = el('div', 'feature-nome', `${f.nome} `);
-    const origem = el('span', 'apoio', `${f.projeto} · `);
-    origem.append(textoOuLink(`issue ${f.issue}`, f.link, 'linha-link'));
-    nome.append(origem);
-    topo.append(nome, el('div', 'feature-conta', `${f.feitas} de ${f.total} tarefas`));
+// ---------- 3. Dependência de você ----------
 
-    const barra = el('div', 'barra');
-    barra.setAttribute('aria-hidden', 'true'); // o texto "N de M tarefas" já diz o progresso
-    const cheio = el('span');
-    const pct = Math.max(0, Math.min(100, Number(f.pct) || 0));
-    cheio.style.setProperty('--pct', `${pct}%`);
-    barra.append(cheio);
+const MEDIDORES = ['autonomia', 'parcela-espera-dono'];                 // frações com barra
+const NA_FILA = ['fila-sua-vez', 'item-mais-antigo'];                  // já aparecem no bloco de estado
 
-    li.append(topo, barra, el('div', 'estado', f.estado));
+function desenharDependencia(v) {
+  const d = v.dependencia;
+  const no = limpar($('dependencia-estado'));
+  no.dataset.tom = d.tom;
+
+  const estadoNo = el('p', 'estado-fluxo estado-fluxo-grande');
+  estadoFluxo(estadoNo, { ...d, texto: d.explicacao });
+  no.append(estadoNo);
+
+  const numeros = el('dl', 'dep-numeros');
+  const bloco = (rotulo, valor, unidade) => {
+    const caixa = el('div');
+    const dd = el('dd');
+    dd.append(el('span', 'num', valor));
+    if (unidade) dd.append(' ', el('span', 'unidade', unidade));
+    caixa.append(el('dt', null, rotulo), dd);
+    return caixa;
+  };
+  const [idadeNum, ...idadeUn] = d.maisAntigo ? d.maisAntigo.split(' ') : ['–'];
+  numeros.append(
+    bloco('Na fila', String(d.fila), d.fila === 1 ? 'item' : 'itens'),
+    bloco('Mais antigo espera há', idadeNum, idadeUn.join(' ')),
+  );
+  no.append(numeros);
+
+  if (d.features.total > 0) {
+    const f = d.features;
+    const caixa = el('div', 'dep-features');
+    const texto = el('p', 'dep-features-texto');
+    texto.append('Features em andamento que dependem de um passo seu: ', el('strong', 'num', `${f.esperando} de ${f.total}`));
+    caixa.append(texto, barraProporcao([{ fracao: f.esperando / f.total, classe: 'medidor-espera' }]));
+    const legenda = el('p', 'legenda');
+    legenda.append(el('span', 'legenda-item legenda-espera', `esperando você: ${f.esperando}`), el('span', 'legenda-item legenda-resto', `com os agentes: ${f.total - f.esperando}`));
+    caixa.append(legenda);
+    no.append(caixa);
+  }
+
+  if (d.porAcao.length) {
+    const caixa = el('div', 'dep-acoes');
+    caixa.append(el('h3', 'mini-titulo', 'Fila por ação'), listaDetalhe(d.porAcao));
+    no.append(caixa);
+  }
+
+  desenharSuaVez(v.suaVez);
+
+  const lista = limpar($('dependencia-indicadores'));
+  const grupo = v.grupos.find((g) => g.id === 'dependencia');
+  for (const c of grupo ? grupo.cartoes : []) {
+    if (NA_FILA.includes(c.id)) continue;
+    lista.append(celula(c, { medidor: MEDIDORES.includes(c.id) }));
+  }
+}
+
+function desenharSuaVez(itens) {
+  const no = limpar($('sua-vez'));
+  contar('vez-conta', itens.length);
+  if (!itens.length) { semItens(no, 'Nada pendente de você.', 'ok'); return; }
+  const lista = el('ol', 'fila');
+  for (const v of itens) {
+    const li = el('li', 'vez');
+    const corpo = el('div', 'vez-corpo');
+    const titulo = el('div', 'item-titulo');
+    titulo.append(textoOuLink(v.titulo, v.link));
+    corpo.append(titulo, el('div', 'item-detalhe', `${v.projeto} · ${v.detalhe}`));
+    li.append(corpo);
+    if (v.idade) li.append(el('div', 'vez-idade', v.idade));
     lista.append(li);
   }
   no.append(lista);
 }
 
-function desenharSuaVez(itens) {
-  const no = limpar($('sua-vez'));
-  if (!itens.length) { semItens(no, 'Nada pendente de você.'); return; }
-  const lista = el('ul', 'lista-curta');
-  for (const v of itens) {
-    const li = el('li', 'vez');
-    const titulo = el('div', 'item-titulo');
-    titulo.append(textoOuLink(v.titulo, v.link));
-    li.append(titulo, el('div', 'item-detalhe', `${v.projeto} · ${v.detalhe}${v.idade ? ` · ${v.idade}` : ''}`));
+// ---------- 4. Métricas por grupo ----------
+
+// Ordem de atenção: o que custa retrabalho e o que falha vêm antes da vazão.
+// "Dependência de você" tem seção própria, acima.
+const ORDEM_GRUPOS = ['retrabalho', 'confiabilidade', 'vazao', 'saude', 'conhecimento'];
+
+function desenharMetricas(grupos) {
+  const no = limpar($('metricas'));
+  for (const id of ORDEM_GRUPOS) {
+    const g = grupos.find((x) => x.id === id);
+    if (!g) continue;
+    const secao = el('section', `painel grupo grupo-${g.id}`);
+    const idTitulo = `grupo-${g.id}`;
+    const topo = el('div', 'painel-topo');
+    const titulo = el('h3', 'grupo-titulo', g.rotulo);
+    titulo.id = idTitulo;
+    topo.append(titulo);
+    secao.setAttribute('aria-labelledby', idTitulo);
+    const lista = el('ul', 'celulas');
+    for (const c of g.cartoes) lista.append(celula(c));
+    const moldura = el('div', 'celulas-moldura');
+    moldura.append(lista);
+    secao.append(topo, moldura);
+    no.append(secao);
+  }
+}
+
+// ---------- 5. Features, agentes, PRs e issues ----------
+
+function desenharFeatures(itens) {
+  const no = limpar($('features'));
+  contar('features-conta', itens.length);
+  if (!itens.length) { semItens(no, 'Nenhuma feature em andamento neste escopo.'); return; }
+  const lista = el('ul', 'lista');
+  for (const f of itens) {
+    const li = el('li', `feature ${classeTom(f.tom)}`);
+    const topo = el('div', 'feature-topo');
+    const nome = el('div', 'feature-nome', f.nome);
+    topo.append(nome, el('div', 'feature-conta', `${f.feitas} de ${f.total} tarefas`));
+
+    const pct = Math.max(0, Math.min(100, Number(f.pct) || 0));
+    const barra = barraProporcao([{ fracao: pct / 100, classe: 'medidor-tom' }]); // "N de M tarefas" já diz o progresso
+
+    const pe = el('div', 'feature-pe');
+    const origem = el('span', 'apoio', `${f.projeto} · `);
+    origem.append(textoOuLink(`issue ${f.issue}`, f.link, 'linha-link'));
+    pe.append(el('div', 'estado', f.estado), origem);
+    li.append(topo, barra, pe);
     lista.append(li);
   }
   no.append(lista);
@@ -426,8 +654,9 @@ function desenharSuaVez(itens) {
 
 function desenharAgentes(itens) {
   const no = limpar($('agentes'));
+  contar('agentes-conta', itens.length);
   if (!itens.length) { semItens(no, 'Nenhum agente ativo neste escopo.'); return; }
-  const lista = el('ul', 'lista-curta');
+  const lista = el('ul', 'lista-linhas');
   for (const a of itens) {
     const li = el('li', `agente ${classeTom(a.tom)}`);
     const quem = el('div', 'agente-quem');
@@ -438,21 +667,36 @@ function desenharAgentes(itens) {
   no.append(lista);
 }
 
+// Tabela com papéis ARIA explícitos: no iPhone o CSS empilha as linhas (display),
+// e os papéis garantem que o leitor de tela continue vendo uma tabela.
+function celulaTabela(tag, classe, texto, papel) {
+  const no = el(tag, classe, texto);
+  no.setAttribute('role', papel);
+  return no;
+}
+function linhaTabela() {
+  const tr = el('tr');
+  tr.setAttribute('role', 'row');
+  return tr;
+}
 function tabela(rotulo, classe, colunas) {
   const caixa = el('div', 'rolagem');
   caixa.tabIndex = 0;
   caixa.setAttribute('role', 'region');
-  caixa.setAttribute('aria-label', `${rotulo}: role para os lados para ver todas as colunas`);
+  caixa.setAttribute('aria-label', rotulo);
   const t = el('table', classe);
-  const tr = el('tr');
+  t.setAttribute('role', 'table');
+  const tr = linhaTabela();
   for (const c of colunas) {
-    const th = el('th', null, c);
+    const th = celulaTabela('th', null, c, 'columnheader');
     th.scope = 'col';
     tr.append(th);
   }
   const thead = el('thead');
+  thead.setAttribute('role', 'rowgroup');
   thead.append(tr);
   const tbody = el('tbody');
+  tbody.setAttribute('role', 'rowgroup');
   t.append(thead, tbody);
   caixa.append(t);
   return { caixa, tbody };
@@ -460,11 +704,12 @@ function tabela(rotulo, classe, colunas) {
 
 function desenharPrs(itens) {
   const no = limpar($('prs'));
+  contar('prs-conta', itens.length);
   if (!itens.length) { semItens(no, 'Nenhum PR aberto neste escopo.'); return; }
   const { caixa, tbody } = tabela('PRs abertos', 'tabela-prs', ['PR', 'Projeto', 'Tipo', 'Estado', 'Prova']);
   for (const p of itens) {
-    const tr = el('tr');
-    const pr = el('td');
+    const tr = linhaTabela();
+    const pr = celulaTabela('td', 'celula-pr', null, 'cell');
     const texto = el('span');
     texto.append(el('span', 'pr-numero', p.numero), ` ${p.titulo}`);
     if (typeof p.link === 'string' && p.link.startsWith(PREFIXO_LINK)) {
@@ -474,30 +719,45 @@ function desenharPrs(itens) {
     } else {
       pr.append(texto);
     }
-    tr.append(pr, el('td', null, p.projeto), el('td', null, p.tipo),
-      el('td', `celula-estado ${classeTom(p.tom)}`, p.estado), el('td', 'celula-apoio', p.prova));
+    const estadoPr = celulaTabela('td', `celula-estado ${classeTom(p.tom)}`, null, 'cell');
+    estadoPr.append(el('span', 'estado', p.estado));
+    tr.append(pr, celulaTabela('td', 'celula-projeto', p.projeto, 'cell'), celulaTabela('td', 'celula-tipo', p.tipo, 'cell'),
+      estadoPr, celulaTabela('td', 'celula-apoio', p.prova, 'cell'));
     tbody.append(tr);
   }
   no.append(caixa);
 }
 
+const COLUNAS_ISSUES = [['pronto', 'Pronta'], ['emAndamento', 'Andamento'], ['revisao', 'Revisão'], ['aguardandoMerge', 'Merge'], ['bloqueada', 'Bloqueada']];
+
 function desenharIssues(itens) {
   const no = limpar($('issues'));
   if (!itens.length) { semItens(no, 'Nenhuma issue aberta neste escopo.'); return; }
-  const { caixa, tbody } = tabela('Issues abertas por estado', 'tabela-issues',
-    ['Projeto', 'Pronta', 'Andamento', 'Revisão', 'Merge', 'Bloqueada']);
+  const { caixa, tbody } = tabela('Issues abertas por estado', 'tabela-issues', ['Projeto', ...COLUNAS_ISSUES.map(([, r]) => r)]);
   for (const i of itens) {
-    const tr = el('tr');
-    const projeto = el('th', null, i.projeto);
+    const tr = linhaTabela();
+    const projeto = celulaTabela('th', null, i.projeto, 'rowheader');
     projeto.scope = 'row';
     tr.append(projeto);
-    for (const campo of ['pronto', 'emAndamento', 'revisao', 'aguardandoMerge']) {
-      tr.append(el('td', 'celula-numero', i[campo]));
+    for (const [campo, rotulo] of COLUNAS_ISSUES) {
+      const n = i[campo];
+      const classe = !(n > 0) ? 'celula-numero celula-zero' : campo === 'bloqueada' ? 'celula-numero celula-bloqueada' : 'celula-numero';
+      const td = celulaTabela('td', classe, n, 'cell');
+      td.dataset.rotulo = rotulo; // rótulo fixo, mostrado pelo CSS quando a tabela empilha
+      tr.append(td);
     }
-    tr.append(el('td', i.bloqueada > 0 ? 'celula-numero celula-bloqueada' : 'celula-numero', i.bloqueada));
     tbody.append(tr);
   }
   no.append(caixa);
+}
+
+// ---------- Definições ----------
+
+// A linha que explica cada métrica fica guardada até o dono pedir: o painel é denso por padrão.
+function mostrarDefinicoes(ligado, lembrar) {
+  document.body.classList.toggle('com-definicoes', ligado);
+  $('btn-definicoes').setAttribute('aria-pressed', String(ligado));
+  if (lembrar) guardar(CHAVES.definicoes, ligado ? '1' : '0');
 }
 
 // ---------- Escopo ----------
@@ -556,6 +816,7 @@ function salvarConfig(evento) {
 
 function apagarConfig() {
   apagarTudo();
+  mostrarDefinicoes(false, false);
   fecharConfig();
   estado.escopo = 'geral';
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sem histórico */ }
@@ -591,6 +852,10 @@ function iniciar() {
   $('config-fechar').addEventListener('click', fecharConfig);
   $('config-apagar').addEventListener('click', apagarConfig);
   $('config').addEventListener('close', () => { $('campo-token').value = ''; });
+  $('btn-definicoes').addEventListener('click', () => mostrarDefinicoes(!document.body.classList.contains('com-definicoes'), true));
+  mostrarDefinicoes(guardado(CHAVES.definicoes) === '1', false);
+  // O "#" da página guarda o projeto escolhido: o atalho leva o foco sem mexer nele.
+  $('pular').addEventListener('click', (e) => { e.preventDefault(); $('conteudo').focus(); });
 
   window.addEventListener('hashchange', () => {
     const id = escopoDoHash();

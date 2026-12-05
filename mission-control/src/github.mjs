@@ -23,8 +23,9 @@ const proxima = (link) => /<([^>]+)>;\s*rel="next"/.exec(link ?? '')?.[1] ?? nul
 // Só aceita a própria API: um Link adulterado não leva o token para outro host.
 const daApi = (url, api) => url === api || url.startsWith(`${api}/`);
 
-export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now } = {}) {
+export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now, espera5xx = 500 } = {}) {
   const memoria = new Map(); // url -> { etag, dados, link }
+  let usadas = new Set();    // URLs pedidas no ciclo atual: o resto do cache é descartado ao fim
   const estado = { restante: null, reinicia: null, requisicoes: 0, reaproveitadas: 0 };
 
   const url = (caminho, params) => {
@@ -42,6 +43,7 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
   // Resultado: { dados, link }. 404 devolve dados nulos.
   async function pedir(endereco) {
     if (!daApi(endereco, api)) throw new ErroGitHub('caminho', 'Endereço fora da API do GitHub.');
+    usadas.add(endereco);
     const guardado = memoria.get(endereco);
     const cabecalhos = {
       Authorization: `Bearer ${token}`,
@@ -50,10 +52,14 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     };
     if (guardado?.etag) cabecalhos['If-None-Match'] = guardado.etag;
     let r;
-    try {
-      r = await fetchFn(endereco, { method: 'GET', cache: 'no-store', headers: cabecalhos });
-    } catch {
-      throw new ErroGitHub('rede', 'Sem conexão com o GitHub.');
+    for (let tentativa = 0; ; tentativa += 1) {
+      try {
+        r = await fetchFn(endereco, { method: 'GET', cache: 'no-store', headers: cabecalhos });
+      } catch {
+        throw new ErroGitHub('rede', 'Sem conexão com o GitHub.');
+      }
+      if (r.status < 500 || tentativa >= 1) break; // 5xx passageiro do GitHub: uma segunda tentativa
+      await new Promise((ok) => setTimeout(ok, espera5xx));
     }
     estado.requisicoes += 1;
     limite(r);
@@ -61,8 +67,12 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     if (r.status === 401) throw new ErroGitHub('token', 'Token inválido ou expirado.');
     if (r.status === 403 || r.status === 429) {
       const espera = Number(r.headers?.get?.('retry-after'));
-      if (r.status === 429 || estado.restante === 0 || espera) {
-        const ate = espera ? agora() + espera * 1000 : estado.reinicia;
+      // O limite secundário pode vir como 403 sem cabeçalhos de limite; a mensagem do corpo o entrega.
+      let mensagem = '';
+      try { mensagem = String((await r.json())?.message ?? ''); } catch { /* corpo ausente */ }
+      const secundario = /rate limit|abuse/i.test(mensagem);
+      if (r.status === 429 || estado.restante === 0 || espera || secundario) {
+        const ate = espera ? agora() + espera * 1000 : estado.restante === 0 ? estado.reinicia : agora() + 60_000;
         throw new ErroGitHub('limite', 'Limite de uso da API do GitHub atingido. O painel volta sozinho quando liberar.', { ate });
       }
       throw new ErroGitHub('token', 'O token não tem acesso a este repositório ou a esta leitura.');
@@ -79,6 +89,9 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
   return {
     estado,
     esquecer: () => memoria.clear(),
+    // Início e fim de um ciclo de leitura: o fim descarta do cache as URLs que o ciclo não pediu.
+    iniciarCiclo: () => { usadas = new Set(); },
+    encerrarCiclo: () => { for (const url of [...memoria.keys()]) if (!usadas.has(url)) memoria.delete(url); },
     async get(caminho, params) {
       return (await pedir(url(caminho, params))).dados;
     },

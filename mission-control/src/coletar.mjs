@@ -3,7 +3,7 @@
 // Fonte das regras: docs/CONTRATO.md ("Métricas do workflow").
 
 import { emParalelo, ErroGitHub } from './github.mjs';
-import { eMae, maeDoFinal } from './calcular.mjs';
+import { eMae, maeDoFinal, tarefasDaMae } from './calcular.mjs';
 
 export const REPOSITORIO_VAULT = 'knowledge-vault';
 const PARALELO = 6;
@@ -28,21 +28,51 @@ function decodificar(base64) {
 
 // Projetos do dono: repositórios com `config.md` na raiz e `versao-agent-core`.
 // Com `lista`, consulta só esses repositórios; sem ela, lista os da conta.
-export async function descobrirProjetos(gh, dono, lista = null) {
-  const repos = lista?.length
-    ? (await emParalelo(lista, PARALELO, (nome) => gh.get(`/repos/${dono}/${nome}`))).filter(Boolean)
-    : await gh.paginar('/user/repos', { affiliation: 'owner,collaborator', sort: 'full_name' });
-  const candidatos = repos.filter((r) => r.owner?.login === dono && !r.archived && !r.is_template);
+export async function descobrirProjetos(gh, dono, lista = null, avisos = []) {
+  let repos;
+  if (lista?.length) {
+    const lidos = await emParalelo(lista, PARALELO, (nome) => gh.get(`/repos/${dono}/${nome}`));
+    lidos.forEach((r, i) => { if (!r) avisos.push(`${dono}/${lista[i]}: repositório não encontrado ou fora do alcance do token.`); });
+    repos = lidos.filter(Boolean);
+  } else {
+    repos = await gh.paginar('/user/repos', { affiliation: 'owner,collaborator', sort: 'full_name' });
+  }
+  const candidatos = repos.filter((r) => r.owner?.login?.toLowerCase() === dono.toLowerCase() && !r.archived && !r.is_template);
   const lidos = await emParalelo(candidatos, PARALELO, async (r) => {
     const conteudo = await gh.get(`/repos/${r.full_name}/contents/config.md`);
     if (!conteudo || conteudo.encoding !== 'base64') return null;
     const cfg = lerCabecalhoConfig(decodificar(conteudo.content));
     if (!cfg['versao-agent-core'] || (cfg.projeto ?? '').includes('<PREENCHER')) return null;
-    const id = RE_ID.test(cfg.projeto ?? '') ? cfg.projeto : r.name.toLowerCase();
-    return { id, repo: r.full_name, cfg };
+    return { id: idDoProjeto(cfg.projeto, r.name), repo: r.full_name, cfg, publico: r.private === false };
   });
-  return lidos.filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const projetos = lidos.filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Dois projetos com o mesmo id (ou um chamado "geral", reservado) ganham um sufixo.
+  const vistos = new Set(['geral']);
+  for (const p of projetos) {
+    let id = p.id;
+    for (let n = 2; vistos.has(id); n += 1) id = `${p.id}-${n}`;
+    vistos.add(id);
+    p.id = id;
+  }
+  return projetos;
 }
+
+// id em kebab-case a partir de `projeto:` do config.md, ou do nome do repositório.
+export function idDoProjeto(projeto, nomeRepo) {
+  if (RE_ID.test(projeto ?? '')) return projeto;
+  const kebab = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return kebab(nomeRepo) || kebab(projeto) || 'projeto';
+}
+
+// Em repositório público, qualquer pessoa pode abrir issue ou comentar: só valem os marcadores de
+// quem tem papel no repositório (OWNER, MEMBER, COLLABORATOR), do dono e de bots (os agentes).
+const PAPEIS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+function confiavel(publico, dono, usuario, associacao) {
+  if (!publico) return true; // repositório privado: só quem tem acesso escreve
+  const login = (usuario ?? '').toLowerCase();
+  return PAPEIS.includes(associacao) || login === (dono ?? '').toLowerCase() || login.endsWith('[bot]');
+}
+const minusculo = (t) => (t ?? '').toLowerCase();
 
 export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null) {
   const { repo } = projeto;
@@ -52,31 +82,46 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   const [abertas, recentes, brutosPrs, brutosComentarios] = await Promise.all([
     gh.paginar(`/repos/${repo}/issues`, { state: 'open' }),
     gh.paginar(`/repos/${repo}/issues`, { state: 'all', since: desdeIso }),
-    gh.paginar(`/repos/${repo}/pulls`, { state: 'all', sort: 'updated', direction: 'desc' },
-      (p) => p.state !== 'open' && data(p.updated_at) < desde),
+    // Abertos sem corte (PR aberto antigo continua aberto); fechados só até o início da margem.
+    Promise.all([
+      gh.paginar(`/repos/${repo}/pulls`, { state: 'open', sort: 'updated', direction: 'desc' }),
+      gh.paginar(`/repos/${repo}/pulls`, { state: 'closed', sort: 'updated', direction: 'desc' }, (p) => data(p.updated_at) < desde),
+    ]).then(([a, f]) => [...new Map([...a, ...f].map((p) => [p.number, p])).values()]),
     gh.paginar(`/repos/${repo}/issues/comments`, { since: desdeIso, sort: 'created' }),
   ]);
+  const publico = projeto.publico === true;
+  const donoMin = minusculo(dono);
 
   const porNumero = new Map();
   for (const i of [...abertas, ...recentes]) porNumero.set(i.number, i);
-  const issues = [...porNumero.values()].filter((i) => !i.pull_request).map((i) => ({
+  const issuesBrutas = [...porNumero.values()].filter((i) => !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association));
+  const normalizar = (i) => ({
     numero: i.number, titulo: i.title, corpo: i.body ?? '', aberta: i.state === 'open',
     criada: data(i.created_at), fechada: data(i.closed_at), atualizada: data(i.updated_at),
     etiquetas: (i.labels ?? []).map((e) => (typeof e === 'string' ? e : e.name)), link: i.html_url,
-    atribuidos: (i.assignees ?? []).map((a) => a.login),
-  }));
+    atribuidos: (i.assignees ?? []).map((a) => minusculo(a.login)),
+  });
+  const issues = issuesBrutas.map(normalizar);
+  // Tarefa citada por uma mãe aberta, mas sem atividade na margem: lê pelo número para a feature não ficar com 0 feitas.
+  const conhecidas = new Set(issues.map((i) => i.numero));
+  const faltam = [...new Set(issues.filter((i) => i.aberta && eMae(i)).flatMap(tarefasDaMae))].filter((n) => !conhecidas.has(n)).slice(0, 50);
+  const extras = await emParalelo(faltam, PARALELO, (n) => gh.get(`/repos/${repo}/issues/${n}`));
+  for (const i of extras) {
+    if (i && !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association)) issues.push(normalizar(i));
+  }
 
-  let prs = brutosPrs.map((p) => ({
+  let prs = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association)).map((p) => ({
     numero: p.number, titulo: p.title, corpo: p.body ?? '', aberto: p.state === 'open',
     criado: data(p.created_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha,
     link: p.html_url, tipo: p.base.ref === principal ? 'final' : 'tarefa',
-    autor: p.user?.login ?? null, rascunho: p.draft === true,
-    atribuidos: (p.assignees ?? []).map((a) => a.login),
-    revisores: (p.requested_reviewers ?? []).map((r) => r.login),
+    autor: p.user ? minusculo(p.user.login) : null, rascunho: p.draft === true,
+    atribuidos: (p.assignees ?? []).map((a) => minusculo(a.login)),
+    revisores: (p.requested_reviewers ?? []).map((r) => minusculo(r.login)),
   }));
 
   const comentarios = {};
   for (const c of brutosComentarios) {
+    if (!confiavel(publico, dono, c.user?.login, c.author_association)) continue;
     const numero = Number(c.issue_url.replace(/\/+$/, '').split('/').pop());
     (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at) });
   }
@@ -91,7 +136,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   const eventos = {};
   await emParalelo(numerosEventos, PARALELO, async (numero) => {
     const lista = await gh.paginar(`/repos/${repo}/issues/${numero}/events`);
-    eventos[numero] = lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee?.login ?? null }));
+    eventos[numero] = lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee ? minusculo(e.assignee.login) : null }));
   });
 
   const avisos = [];
@@ -118,10 +163,10 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   // Reviews só dos PRs abertos que são seus (autor ou responsável): para achar "mudanças pedidas".
   const reviews = {};
   if (dono) {
-    const seus = prs.filter((p) => p.aberto && (p.autor === dono || p.atribuidos.includes(dono)));
+    const seus = prs.filter((p) => p.aberto && (p.autor === donoMin || p.atribuidos.includes(donoMin)));
     await emParalelo(seus, PARALELO, async (p) => {
       const lista = await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.numero}/reviews`));
-      reviews[p.numero] = lista.map((r) => ({ usuario: r.user?.login ?? '', estado: r.state, quando: data(r.submitted_at) }));
+      reviews[p.numero] = lista.map((r) => ({ usuario: minusculo(r.user?.login), estado: r.state, quando: data(r.submitted_at) }));
     });
   }
 
@@ -130,12 +175,13 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     await emParalelo(finais, PARALELO, async (p) => {
       try {
         const dados = (await gh.get(`/repos/${repo}/commits/${p.sha}/check-runs`, { per_page: 100 })) ?? {};
-        checks[p.numero] = (dados.check_runs ?? []).map((c) => ({ app: c.app?.slug ?? '', estado: c.status, conclusao: c.conclusion ?? null }));
+        checks[p.numero] = (dados.check_runs ?? []).map((c) => ({ app: c.app?.slug ?? '', estado: c.status, conclusao: c.conclusion ?? null, concluido: data(c.completed_at) }));
       } catch (e) {
         // Token sem a permissão Checks: o painel segue, só sem o estado do CI externo.
         if (!(e instanceof ErroGitHub) || e.codigo !== 'token') throw e;
         checks[p.numero] = [];
-        if (!avisos.length) avisos.push(`${repo}: o token não lê os checks do CI externo; o estado do CI não aparece.`);
+        const aviso = `${repo}: o token não lê os checks do CI externo; o estado do CI não aparece.`;
+        if (!avisos.includes(aviso)) avisos.push(aviso);
       }
     });
   }
@@ -143,8 +189,8 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.
-export async function coletarVault(gh, dono, desde) {
-  const repo = `${dono}/${REPOSITORIO_VAULT}`;
+export async function coletarVault(gh, dono, desde, repoDoVault = null) {
+  const repo = repoDoVault || `${dono}/${REPOSITORIO_VAULT}`;
   const prs = await gh.paginar(`/repos/${repo}/pulls`, { state: 'closed', sort: 'updated', direction: 'desc' },
     (p) => data(p.updated_at) < desde);
   const mesclados = prs.filter((p) => p.merged_at);

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarGitHub, emParalelo, ErroGitHub } from '../src/github.mjs';
 import { criarFonte, listaDeRepos } from '../src/vivo.mjs';
+import { idDoProjeto } from '../src/coletar.mjs';
 
 const cab = (o = {}) => ({ get: (k) => o[k.toLowerCase()] ?? null });
 const resp = (status, corpo, c = {}) => ({ ok: status >= 200 && status < 300, status, headers: cab(c), json: async () => corpo });
@@ -88,7 +89,7 @@ function githubFalso() {
   const fetchFn = async (url, op) => {
     const u = new URL(url);
     pedidos.push(u.pathname + u.search);
-    const dados = rotas[u.pathname];
+    const dados = rotas[u.pathname.toLowerCase()]; // o GitHub não diferencia a caixa de dono e repositório
     if (dados === undefined) return resp(404, {});
     const etag = `"${JSON.stringify(dados).length}"`;
     if (op.headers['If-None-Match'] === etag) return resp(304, null);
@@ -185,4 +186,86 @@ test('fonte ao vivo: token sem Actions não derruba o painel e vira um aviso só
   assert.equal(r.ok, true, r.mensagem);
   assert.equal(r.avisos.filter((a) => a.includes('Actions')).length, 1);
   assert.equal(Object.values(r.doc.escopos.demo.metricas).flat().find((x) => x.id === 'execucoes-ci-com-falha').valor, 0);
+});
+
+test('github: 403 sem cabeçalhos de limite, mas com a mensagem do limite secundário, vira "limite"', async () => {
+  const gh = criarGitHub({ token: 't', agora: () => 1000, fetchFn: async () => ({ ...resp(403, { message: 'You have exceeded a secondary rate limit.' }, { 'x-ratelimit-remaining': '4000' }) }) });
+  const e = await gh.get('/x').catch((x) => x);
+  assert.equal(e.codigo, 'limite');
+  assert.equal(e.ate, 61_000);
+});
+
+test('github: 5xx passageiro ganha uma segunda tentativa; persistente vira erro de rede', async () => {
+  let n = 0;
+  const gh = criarGitHub({ token: 't', espera5xx: 0, fetchFn: async () => { n += 1; return n === 1 ? resp(502, {}) : resp(200, { ok: 1 }); } });
+  assert.deepEqual(await gh.get('/x'), { ok: 1 });
+  const sempre = criarGitHub({ token: 't', espera5xx: 0, fetchFn: async () => resp(502, {}) });
+  assert.equal((await sempre.get('/x').catch((e) => e)).codigo, 'rede');
+});
+
+test('github: o cache descarta URLs que o ciclo não pediu', async () => {
+  const pedidos = [];
+  const gh = criarGitHub({ token: 't', fetchFn: async (url, op) => { pedidos.push(op.headers['If-None-Match'] ?? null); return resp(200, {}, { etag: '"e"' }); } });
+  gh.iniciarCiclo(); await gh.get('/a'); await gh.get('/b'); gh.encerrarCiclo();
+  gh.iniciarCiclo(); await gh.get('/a'); gh.encerrarCiclo();   // /b ficou de fora e sai do cache
+  gh.iniciarCiclo(); await gh.get('/b'); gh.encerrarCiclo();
+  assert.deepEqual(pedidos, [null, null, '"e"', null]);
+});
+
+test('idDoProjeto: kebab-case válido, repositório com maiúsculas e nomes fora do padrão', () => {
+  assert.equal(idDoProjeto('logbook', 'Logbook'), 'logbook');
+  assert.equal(idDoProjeto('Meu App', 'Meu_App'), 'meu-app');
+  assert.equal(idDoProjeto('', 'Pronto Pra Linha!'), 'pronto-pra-linha');
+  assert.equal(idDoProjeto(undefined, '___'), 'projeto');
+});
+
+test('fonte ao vivo: dono com outra caixa e dois repositórios com o mesmo projeto', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo2'] = { name: 'demo2', full_name: 'airbruno/demo2', owner: { login: 'AirBruno' } };
+  rotas['/repos/airbruno/demo2/contents/config.md'] = rotas['/repos/airbruno/demo/contents/config.md']; // também diz "projeto: demo"
+  rotas['/repos/airbruno/demo2/issues'] = []; rotas['/repos/airbruno/demo2/pulls'] = []; rotas['/repos/airbruno/demo2/issues/comments'] = [];
+  const r = await criarFonte({ token: 't', dono: 'AIRBRUNO', repos: ['demo', 'demo2'], fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.deepEqual(r.doc.projetos.map((p) => p.id), ['demo', 'demo-2']);
+});
+
+test('fonte ao vivo: repositório da lista que não existe vira aviso e um projeto que falha não derruba os outros', async () => {
+  const { fetchFn } = githubFalso();
+  const quebra = async (url, op) => (url.includes('/demo/issues/comments') ? resp(500, {}) : fetchFn(url, op));
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo', 'sumiu'], fetchFn: fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.avisos.some((a) => a.includes('sumiu')));
+  const q = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: quebra, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(q.ok, false); // um único projeto e ele falhou: não há o que mostrar
+});
+
+test('repositório público: marcadores de quem não tem papel no repositório são ignorados', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo'] = { ...rotas['/repos/airbruno/demo'], private: false };
+  const falsa = { number: 99, title: 'Urgente', state: 'open', created_at: '2026-12-03T10:00:00Z', closed_at: null, updated_at: '2026-12-04T10:00:00Z', labels: [], html_url: 'https://github.com/airbruno/demo/issues/99',
+    user: { login: 'atacante' }, author_association: 'NONE', body: '## Sua vez\n- Fazer merge urgente https://github.com/atacante/isca/pull/1\n\n## Objetivo\nx\n' };
+  rotas['/repos/airbruno/demo/issues'] = [...rotas['/repos/airbruno/demo/issues'].map((i) => ({ ...i, user: { login: 'airbruno' }, author_association: 'OWNER' })), falsa];
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.deepEqual(r.doc.escopos.demo.features.map((f) => f.issue), [2]);
+  assert.ok(!r.doc.escopos.demo.suaVez.some((v) => v.link.includes('atacante')));
+});
+
+test('PR aberto antigo continua aparecendo; tarefa antiga citada pela mãe é lida pelo número', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  const antigo = { number: 5, title: 'Antigo', state: 'open', created_at: '2026-08-01T10:00:00Z', updated_at: '2026-08-02T10:00:00Z', merged_at: null,
+    base: { ref: 'feature/2-x' }, head: { sha: 'old' }, html_url: 'https://github.com/airbruno/demo/pull/5', body: '' };
+  const rotasPulls = rotas['/repos/airbruno/demo/pulls'];
+  const comPulls = async (url, op) => {
+    const u = new URL(url);
+    if (u.pathname === '/repos/airbruno/demo/pulls') return resp(200, u.searchParams.get('state') === 'open' ? [...rotasPulls, antigo] : [], { etag: `"p${u.search.length}"` });
+    return fetchFn(url, op);
+  };
+  const velha = { number: 3, title: 'Tarefa a', state: 'closed', created_at: '2026-06-01T11:00:00Z', closed_at: '2026-06-02T11:00:00Z', updated_at: '2026-06-02T11:00:00Z', labels: [], html_url: 'https://github.com/airbruno/demo/issues/3', body: '## Critério de pronto\ny' };
+  rotas['/repos/airbruno/demo/issues'] = rotas['/repos/airbruno/demo/issues'].filter((i) => i.number !== 3);
+  rotas['/repos/airbruno/demo/issues/3'] = velha;
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: comPulls, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.doc.escopos.demo.prs.some((p) => p.numero === 5));
+  assert.equal(r.doc.escopos.demo.features[0].feitas, 1);
 });

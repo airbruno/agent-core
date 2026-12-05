@@ -58,6 +58,24 @@ export const GRUPOS = [
   ] },
 ];
 
+// Resumo executivo: os indicadores que respondem, de relance, às duas perguntas do
+// dono do projeto. Primeiro "quanto o workflow depende de mim" (autonomia e espera
+// por você); depois "o workflow está saudável", com o trio clássico de entrega
+// (lead time, taxa de falha de mudança, tempo de recuperação) e o sinal mais cedo
+// de problema (falha do CI). Vazão bruta e conhecimento ficam nos grupos: mudam
+// devagar e não pedem ação imediata. Rótulos curtos, para caber no cartão.
+export const RESUMO = [
+  { id: 'autonomia', rotulo: 'Autonomia' },
+  { id: 'espera-pelo-dono', rotulo: 'Espera por você' },
+  { id: 'ciclo-feature', rotulo: 'Lead time da feature' },
+  { id: 'taxa-falha-de-mudanca', rotulo: 'Falha de mudança' },
+  { id: 'tempo-de-recuperacao', rotulo: 'Tempo de recuperação' },
+  { id: 'taxa-falha-ci', rotulo: 'Falha do CI' },
+];
+
+// Estados de feature em que o próximo passo é do dono do projeto.
+const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'bloqueada'];
+
 // Lista fechada do contrato.
 export const MOTIVOS = tabela({
   1: 'Teste ou lint falhando sem solução',
@@ -235,13 +253,16 @@ export function formatarData(iso) {
 }
 
 // Há quanto tempo, em palavras curtas ("há 3 h", "há 2 dias").
-export function formatarIdade(agoraIso, desdeIso) {
-  const min = Math.round((new Date(agoraIso) - new Date(desdeIso)) / 60_000);
+function idadeEmMinutos(min) {
   if (!Number.isFinite(min)) return '';
   if (min < 1) return 'agora';
   if (min < 60) return `há ${min} min`;
   if (min < 48 * 60) return `há ${Math.round(min / 60)} h`;
   return `há ${Math.round(min / 1440)} dias`;
+}
+
+export function formatarIdade(agoraIso, desdeIso) {
+  return idadeEmMinutos(Math.round((new Date(agoraIso) - new Date(desdeIso)) / 60_000));
 }
 
 // Variação contra o período anterior. tom: ok | erro | neutro, pela direção que é melhor.
@@ -271,6 +292,10 @@ export function montarEscopo(doc, id) {
   const nomeProjeto = (p) => (p === 'todos' ? 'Todos os projetos' : nomes[p] ?? p);
   const metricas = e.metricas ?? {};
 
+  const grupos = montarGrupos(metricas, nomeProjeto, existe);
+  const cartoes = grupos.flatMap((g) => g.cartoes);
+  const suaVez = montarSuaVez(e.suaVez, doc.geradoEm, nomeProjeto);
+
   return {
     id: existe ? id : 'geral',
     nome: existe ? nomeProjeto(id) : 'Todos os projetos',
@@ -285,40 +310,16 @@ export function montarEscopo(doc, id) {
         : q.tipo === 'prova-falhou' ? `${q.detalhe} · Tentativa ${q.tentativa} de 2` : q.detalhe,
       link: q.link,
     })),
-    grupos: GRUPOS.map((g) => {
-      const vindas = temChave(metricas, g.id) && Array.isArray(metricas[g.id]) ? metricas[g.id] : [];
-      return {
-        id: g.id,
-        rotulo: g.rotulo,
-        cartoes: g.metricas.map((def) => {
-          const m = vindas.find((x) => x.id === def.id);
-          const valor = m ? m.valor : null;
-          return {
-            id: def.id,
-            rotulo: def.rotulo,
-            valor: formatarValor(def.unidade, valor),
-            semDados: valor === null,
-            nota: m?.nota ?? '',
-            p90: ehNumero(m?.p90) ? `p90 ${formatarValor(def.unidade, m.p90)}` : '',
-            tendencia: def.tendencia === false ? null : calcularTendencia(valor, m?.anterior, def.melhor),
-            serie: def.tendencia === false || !Array.isArray(m?.serie) ? [] : m.serie,
-            detalhe: (m?.detalhe ?? []).map((d) => ({
-              rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
-                : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
-              valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
-            })),
-          };
-        }),
-      };
-    }),
+    grupos,
+    resumo: RESUMO.map((r) => ({ ...cartoes.find((c) => c.id === r.id), rotulo: r.rotulo })),
+    dependencia: montarDependencia(cartoes, e, suaVez),
     features: e.features.map((f) => {
       const [estado, tom] = ESTADOS_FEATURE[f.estado];
       const pct = f.total > 0 ? Math.round((100 * f.feitas) / f.total) : 0;
       return { nome: f.nome, projeto: nomeProjeto(f.projeto), issue: `#${f.issue}`, link: f.link, feitas: f.feitas, total: f.total,
         pct, estado: f.detalhe ? `${estado}: ${f.detalhe}` : estado, tom };
     }),
-    suaVez: e.suaVez.map((v) => ({ acao: v.acao, titulo: v.titulo, projeto: nomeProjeto(v.projeto), detalhe: v.detalhe, link: v.link,
-      idade: v.desde ? formatarIdade(doc.geradoEm, v.desde) : '' })),
+    suaVez,
     agentes: e.agentes.map((a) => {
       const [estado, tom] = ESTADOS_AGENTE[a.estado];
       return { nome: AGENTES[a.agente], projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom };
@@ -331,6 +332,93 @@ export function montarEscopo(doc, id) {
     }),
     issues: e.issues.map((l) => ({ projeto: nomeProjeto(l.projeto), pronto: l.pronto, emAndamento: l.emAndamento,
       revisao: l.revisao, aguardandoMerge: l.aguardandoMerge, bloqueada: l.bloqueada })),
+  };
+}
+
+// `umProjeto`: no escopo de um projeto, o detalhe "por projeto" só repetiria o valor e fica de fora.
+function montarGrupos(metricas, nomeProjeto, umProjeto) {
+  return GRUPOS.map((g) => {
+    const vindas = temChave(metricas, g.id) && Array.isArray(metricas[g.id]) ? metricas[g.id] : [];
+    return {
+      id: g.id,
+      rotulo: g.rotulo,
+      cartoes: g.metricas.map((def) => {
+        const m = vindas.find((x) => x.id === def.id);
+        const valor = m ? m.valor : null;
+        return {
+          id: def.id,
+          rotulo: def.rotulo,
+          valor: formatarValor(def.unidade, valor),
+          semDados: valor === null,
+          nota: m?.nota ?? '',
+          numero: ehNumero(valor) ? valor : null, // só para desenhar barras; o texto é `valor`
+          fracao: def.unidade === 'fracao',
+          p90: ehNumero(m?.p90) ? `p90 ${formatarValor(def.unidade, m.p90)}` : '',
+          tendencia: def.tendencia === false ? null : resumirTendencia(calcularTendencia(valor, m?.anterior, def.melhor)),
+          anterior: def.tendencia !== false && ehNumero(m?.anterior) ? formatarValor(def.unidade, m.anterior) : '',
+          faixa: def.tendencia === false ? '' : faixaDaSerie(def.unidade, m?.serie),
+          serie: def.tendencia === false || !Array.isArray(m?.serie) ? [] : m.serie,
+          detalhe: (umProjeto && def.detalhe === 'projeto' ? [] : m?.detalhe ?? []).map((d) => ({
+            rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
+              : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
+            valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
+          })),
+        };
+      }),
+    };
+  });
+}
+
+// Texto curto da variação, para os cartões ("▼ 20%", "estável", "novo").
+function resumirTendencia(t) {
+  if (!t) return null;
+  const curto = /^[▲▼]/.test(t.texto) ? t.texto.replace(' vs semana anterior', '') : t.texto.split(/[ :]/)[0];
+  return { ...t, curto };
+}
+
+// Menor e maior valor diário da série, em texto; vazio quando não há pontos bastantes.
+function faixaDaSerie(unidade, serie) {
+  const pontos = Array.isArray(serie) ? serie.filter(ehNumero) : [];
+  if (pontos.length < 3) return '';
+  return `Por dia, nos 7 dias: mínimo ${formatarValor(unidade, Math.min(...pontos))}, máximo ${formatarValor(unidade, Math.max(...pontos))}`;
+}
+
+// "Sua vez", do item que espera há mais tempo para o mais novo; sem data fica no fim.
+function montarSuaVez(itens, agoraIso, nomeProjeto) {
+  const quando = (v) => (v.desde ? Date.parse(v.desde) : Infinity);
+  return [...itens].sort((a, b) => quando(a) - quando(b)).map((v) => ({
+    acao: v.acao, rotuloAcao: ROTULO_ACAO[v.acao] ?? v.acao, titulo: v.titulo, projeto: nomeProjeto(v.projeto), detalhe: v.detalhe, link: v.link,
+    idade: v.desde ? formatarIdade(agoraIso, v.desde) : '',
+  }));
+}
+
+// Quanto o workflow depende do dono do projeto agora. Não cria dado: só junta a fila
+// ("Sua vez"), o item mais antigo e o estado das features em andamento.
+//   fluindo   = a fila está vazia;
+//   esperando = há itens na fila, mas alguma feature segue sem você;
+//   parado    = há itens na fila e toda feature em andamento espera um passo seu.
+function montarDependencia(cartoes, e, suaVez) {
+  const cartao = (id) => cartoes.find((c) => c.id === id);
+  const fila = cartao('fila-sua-vez')?.numero ?? suaVez.length;
+  const antigo = cartao('item-mais-antigo')?.numero ?? null;
+  const total = e.features.length;
+  const esperando = e.features.filter((f) => FEATURE_ESPERA_DONO.includes(f.estado)).length;
+  const estado = fila <= 0 ? 'fluindo' : total > 0 && esperando === total ? 'parado' : 'esperando';
+  const itens = `${fila} ${fila === 1 ? 'item espera' : 'itens esperam'} por você`;
+  const idade = antigo === null ? '' : idadeEmMinutos(Math.round(antigo * 60));
+  const haMais = idade.replace(/^há /, '');
+  const fila_ = `${itens}${idade ? `; o mais antigo, ${idade}` : ''}.`;
+  const [titulo, tom, texto, explicacao] = estado === 'fluindo' ? ['Fluindo sozinho', 'ok', 'Nada espera por você agora.', 'Nenhum passo depende de você agora.']
+    : estado === 'parado' ? ['Parado esperando você', 'erro', `${fila_} Toda feature em andamento depende de um passo seu.`, 'Toda feature em andamento depende de um passo seu.']
+      : ['Esperando você', 'atencao', fila_, total > 0 ? 'Parte do trabalho segue com os agentes.' : ''];
+  const porAcao = new Map();
+  for (const v of suaVez) porAcao.set(v.rotuloAcao, (porAcao.get(v.rotuloAcao) ?? 0) + 1);
+  return {
+    estado, titulo, tom, texto, explicacao,
+    fila,
+    maisAntigo: fila > 0 ? haMais : '',
+    porAcao: [...porAcao].map(([rotulo, valor]) => ({ rotulo, valor })).sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo, 'pt-BR')),
+    features: { total, esperando },
   };
 }
 
