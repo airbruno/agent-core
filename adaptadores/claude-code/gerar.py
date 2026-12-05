@@ -31,9 +31,13 @@ RAIZ = ADAPTADOR.parent.parent
 MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
 NOME_GANCHO_VAULT = "agent-core-vault.py"
-# O gancho de bloqueio vê o Bash e toda ferramenta MCP, com qualquer nome de servidor: merge, escrita de
-# arquivo, troca de base e etiquetas também passam por ferramentas MCP (update_pull_request, push_files...).
-MATCHER_GANCHO = "Bash|mcp__.*"
+# O gancho de bloqueio vê o Bash, as ferramentas de edição (para proteger o próprio gancho, o settings.json
+# e o .git do projeto) e toda ferramenta MCP, com qualquer nome de servidor: merge, escrita de arquivo, troca
+# de base e etiquetas também passam por ferramentas MCP (update_pull_request, push_files...).
+MATCHER_GANCHO = "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
+# Teto de tempo do gancho, em segundos. O gancho responde em menos de 1 s (teto de tamanho e de trabalho);
+# o valor declarado só evita o padrão de 60 s do Claude Code.
+TIMEOUT_GANCHO = 30
 PASTA_VAULT = ".vault"
 IGNORADOS = [".agent-core/", f"{PASTA_VAULT}/"]
 
@@ -412,7 +416,7 @@ def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault
     hooks = dados.setdefault("hooks", {})
     _trocar_gancho(hooks, "PreToolUse", NOME_GANCHO, {
         "matcher": MATCHER_GANCHO,
-        "hooks": [{"type": "command", "command": comando}],
+        "hooks": [{"type": "command", "command": comando, "timeout": TIMEOUT_GANCHO}],
     })
     _trocar_gancho(hooks, "SessionStart", NOME_GANCHO_VAULT, {
         "matcher": "startup|resume",

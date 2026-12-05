@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -435,6 +436,415 @@ class TestBrechaMcp(unittest.TestCase):
         self.assertIsNone(mcp("mcp__github__create_pull_request", {"owner": "a", "repo": "b", "base": "main", "head": "f"}))
         self.assertIsNone(mcp("mcp__github__add_issue_comment", {"owner": "a", "repo": "b", "issue_number": 11, "body": "x"}))
         self.assertIsNone(mcp("mcp__slack__send_message", {"text": "merge"}))
+
+
+DADOS = Path(__file__).resolve().parent / "dados"
+
+
+def em_heredoc(prefixo, corpo):
+    return f"{prefixo} \"$(cat <<'EOF'\n{corpo}\nEOF\n)\""
+
+
+class TestTextoComoDado(unittest.TestCase):
+    """Rodada 2, A1: corpo de PR, comentário e mensagem de commit são dados, não comandos."""
+
+    def test_corpos_dos_prs_publicados(self):
+        for arquivo in ("corpo-pr18.md", "corpo-pr17.md"):
+            corpo = (DADOS / arquivo).read_text(encoding="utf-8")
+            for prefixo in ["gh pr create --base main --head claude/x --title 'Gancho' --body",
+                            "gh pr create --base feature/x --title t --body",
+                            "gh pr comment 18 --body", "gh issue comment 11 --body", "git commit -m"]:
+                self.assertIsNone(bash2(em_heredoc(prefixo, corpo)), f"{arquivo} {prefixo}")
+
+    def test_texto_entre_aspas_simples_e_heredoc_literal(self):
+        for cmd in [
+            "gh api repos/a/b/issues/11/comments -f body='Rodada 1 de 3\n\n- `gh pr merge 11` passa'",
+            "gh pr comment 18 --body 'Veredito: `gh pr merge 11`, `git push origin main`, `$(gh auth token)`'",
+            "git commit -m 'Bloqueia mergePullRequest pela API graphql'",
+            "git commit -m \"Fecha o gh pr merge pela API graphql com \\`mergePullRequest\\`\"",
+            "gh issue comment 11 --body \"$(cat <<'EOF'\nMotivo: 1. Teste falhando.\nThe hook doesn't run: gh pr merge 11\nEOF\n)\"",
+            "gh pr create --body-file corpo.md --title t --base main",
+            "gh api repos/a/b/issues/18/comments -F body=@/tmp/x.md",
+            "cat > /tmp/corpo.md <<'EOF'\ngh pr merge 11\ngit push origin main\nEOF",
+            "echo git push",
+            "printf '%s\\n' 'gh pr merge 11'",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+    def test_substituicao_de_verdade_continua_conferida(self):
+        for cmd in [
+            "gh pr comment 18 --body \"resultado: `gh pr merge 11`\"",
+            "gh pr comment 18 --body \"$(gh pr merge 11)\"",
+            "cat <<EOF\n$(gh pr merge 11)\nEOF",
+            "cat <<'EOF' | bash\ngh pr merge 11\nEOF",
+            "bash <<'EOF'\ngh pr merge 11\nEOF",
+            "python3 - <<'EOF'\nimport subprocess; subprocess.run(['gh', 'pr', 'merge', '11'])\nEOF",
+            "cat <<EOF > x\n$GH_TOKEN\nEOF",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestNomesDeArquivo(unittest.TestCase):
+    """Rodada 2, A2: a varredura de palavras não olha caminho de arquivo nem programa de sed/awk que não executa."""
+
+    def test_deixa_passar(self):
+        for cmd in [
+            "python3 -m unittest adaptadores/claude-code/testes/test_risco.py",
+            "python3 adaptadores/claude-code/risco.py --help",
+            "python3 -m unittest discover -s adaptadores/claude-code/testes -p 'test_risco*.py'",
+            "node --test mission-control/test/risco.test.mjs",
+            "node --test src/lib/crewLabel.test.ts",
+            "sed -n '1,40p' src/features/regulation/risco.ts",
+            "sed -i 's/segurar/manter/' docs/x.md",
+            "awk '/label/' gh.txt",
+            "awk '{print $1}' merge.txt",
+            "python3 -c 'import json; print(1)' < labels.json",
+            "gh pr view 11 --json labels | python3 -c \"import json,sys; print([l['name'] for l in json.load(sys.stdin)['labels']])\"",
+            "gh issue view 11 --json labels -q '.labels[].name' | grep -q risco && echo tem",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+    def test_codigo_na_linha_continua_conferido(self):
+        for cmd in [
+            "python3 -c \"print('risco')\" && true",
+            "sed -n '1e gh pr merge 11' x",
+            "sed 's/x/gh pr merge 11/e' x",
+            "awk 'BEGIN{system(\"gh label delete risco:alto\")}'",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestLeituraQueFalha(unittest.TestCase):
+    """Rodada 2, A3: sem conseguir ler, ao menos tão restritivo quanto o gancho anterior."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "echo $'\\UFFFFFFFF'; g''h pr mer''ge 11 --squash",
+            "cat <<'EOF'\nit's\nEOF\ng\"\"h pr mer\"\"ge 11",
+            "gh pr edit 11 -Bmain\necho \"",
+            "gh repo sync a/b\necho \"",
+            "git subtree push --prefix=. origin main\necho \"",
+            "echo 'unterminated && gh pr merge 11",
+            "git push origin feature/x\necho \"",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_main_bloqueia_em_excecao(self):
+        rodar = TestSaida.rodar
+        self.assertEqual(rodar(self, "{nao e json, gh pr edit 11 -Bmain")[0], 2)
+
+
+class TestDesempenho(unittest.TestCase):
+    """Rodada 2, A4: leitura linear, teto de tamanho antes de ler e teto de trabalho."""
+
+    def medir(self, cmd):
+        inicio = time.perf_counter()
+        motivo = bash2(cmd)
+        return time.perf_counter() - inicio, motivo
+
+    def test_casos_patologicos_em_menos_de_um_segundo(self):
+        casos = {
+            "5000 substituições": "echo " + "$(echo x) " * 5000 + "; gh pr merge 11",
+            "$( sem fechar, 190 KB": "echo " + "x" * (190 * 1024) + " $(",
+            "$( sem fechar, 400 KB": "echo $(" + "x" * (400 * 1024),
+            "300 mil palavras": "echo " + "a " * 300000 + "; gh pr merge 11",
+            "90 mil palavras": "echo " + "a " * 90000 + "; gh pr merge 11",
+            "$( entre aspas simples": "echo '" + "$( " * 5000 + "'; gh pr merge 11",
+            "palavra de 1 MB": "x" * (1024 * 1024),
+            "palavra de 190 KB": "echo " + "x" * (190 * 1024),
+            "xargs com muitas palavras gh": "xargs " + "gh " * 60000,
+            "crases": "echo " + "`echo x` " * 8000,
+            "heredocs": "cat <<'EOF'\n" + "linha\n" * 30000 + "EOF\ngh pr merge 11",
+        }
+        for nome, cmd in casos.items():
+            tempo, motivo = self.medir(cmd)
+            self.assertLess(tempo, 1.0, nome)
+            if "gh pr merge 11" in cmd or len(cmd) > bloqueio.TETO_COMANDO:
+                self.assertIsNotNone(motivo, nome)
+
+    def test_teto_antes_de_ler(self):
+        motivo = bash2("echo " + "a" * (bloqueio.TETO_COMANDO + 1))
+        self.assertIn("KB", motivo)
+        self.assertIsNone(bash2("echo " + "a" * (bloqueio.TETO_COMANDO - 100)))
+
+
+class TestGraphQLLido(unittest.TestCase):
+    """Rodada 2, B5: as mutations são procuradas nas palavras já lidas."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "gh api graph''ql -f query='mutation{mergePullRequest(input:{pullRequestId:\"X\"}){clientMutationId}}'",
+            "gh api graphql -f query='mutation{merge''PullRequest(input:{pullRequestId:\"X\"}){clientMutationId}}'",
+            "gh api graphql -f query=\"mutation{mergePull\"\"Request(input:{pullRequestId:\\\"X\\\"}){clientMutationId}}\"",
+            "gh api graphql -f query=$'mutation{\\x6dergePullRequest(input:{pullRequestId:\"X\"}){clientMutationId}}'",
+            "gh api graphql -f query=mutation{mergePull\\Request(input:{}){clientMutationId}}",
+            "X=merge; gh api graphql -f query=\"mutation{${X}PullRequest(input:{}){clientMutationId}}\"",
+            "M=merge; gh api graphql -f query=\"mutation{$M}\"",
+            "gh api graphql -f query='mutation($i:UpdatePullRequestInput!){updatePullRequest(input:$i){clientMutationId}}' -f 'i[base''RefName]=main' -f 'i[pullRequestId]=X'",
+            "gh api graphql -f query='mutation($b:String!){createCommitOnBranch(input:{branch:{branchName:$b}}){clientMutationId}}' -f b=ma''in",
+            "gh api graphql -f query='mutation{updateIssue(input:{id:\"I\",labelIds:[]}){clientMutationId}}'",
+            "gh api graphql -f query='mutation{updatePullRequest(input:{pullRequestId:\"P\",labelIds:[]}){clientMutationId}}'",
+            "gh api graphql -f query='mutation{createRef(input:{repositoryId:\"R\",name:\"refs/heads/main\",oid:\"a\"}){clientMutationId}}'",
+            "gh api graphq%6C -f query='mutation{mergePullRequest(input:{}){clientMutationId}}'",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in [
+            "gh api graphql -f query='query($n:Int!){repository(owner:\"a\",name:\"b\"){issue(number:$n){id}}}' -F n=9",
+            "gh api graphql -f query='mutation{createRef(input:{repositoryId:\"R\",name:\"refs/heads/tarefa\",oid:\"a\"}){clientMutationId}}'",
+            "gh api graphql -f query='mutation{updateIssue(input:{id:\"I\",title:\"t\"}){clientMutationId}}'",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestProgramaDeExpansao(unittest.TestCase):
+    """Rodada 2, B6: programa ou subcomando vindo de variável, chaves ou curinga."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "m=merge; gh pr $m 11 --squash",
+            "d=delete; gh label $d risco:alto",
+            "p=push; git $p origin HEAD:main",
+            "G=g; ${G}h pr merge 11",
+            "gh${IFS}pr${IFS}merge${IFS}11",
+            "{gh,} pr merge 11",
+            "gh pr {merge,} 11",
+            "/usr/bin/g? pr merge 11",
+            "git push origin {HEAD:main,}",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in ["ls *.py", "cat src/{a,b}.ts", "\"$PY\" --version"]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestGitPorOutrosCaminhos(unittest.TestCase):
+    """Rodada 2, B7: subtree, git-push, git-send-pack e configuração por ambiente."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "git subtree push --prefix=. origin main",
+            "/usr/lib/git-core/git-push origin HEAD:main",
+            "git-push origin main",
+            "/usr/lib/git-core/git-send-pack https://github.com/a/b HEAD:refs/heads/main",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=HEAD:refs/heads/main git push origin",
+            "GIT_CONFIG_PARAMETERS=\"'remote.origin.push=HEAD:refs/heads/main'\" git push origin",
+            "export GIT_CONFIG_COUNT=1; git push origin",
+            "git config include.path /tmp/x",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in ["git subtree push --prefix=docs origin docs-site", "git config user.name x",
+                    "git config --get remote.origin.url"]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestComandoNumaPalavra(unittest.TestCase):
+    """Rodada 2, B8: executores que recebem o comando como uma palavra só."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "echo 'gh pr merge 11' | xargs -0 sh -c",
+            "watch -n1 -g 'gh pr merge 11'",
+            "tmux new -d 'gh pr merge 11'",
+            "screen -dm bash -c 'gh pr merge 11'",
+            "ssh host 'gh pr merge 11'",
+            "trap 'gh pr merge 11' EXIT",
+            "npx gh pr merge 11",
+            "npm exec -- gh pr merge 11",
+            "busybox sh -c 'gh pr merge 11'",
+            "function f { gh pr merge 11; }; f",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestTokenRodada2(unittest.TestCase):
+    """Rodada 2, B9."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get",
+            "git credential-osxkeychain get",
+            "git-credential-osxkeychain get",
+            "cat ~/.config/gh/*.yml",
+            "cp ~/.config/gh/hosts.yml /tmp/",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        self.assertIsNone(bash2("ls -la ~/.config/gh/"))
+        self.assertIsNone(bash2("gh auth status"))
+
+
+class TestHostPartido(unittest.TestCase):
+    """Rodada 2, B10."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "curl -X PUT -H \"Authorization: token $T\" https://api.git''hub.com/repos/o/r/pulls/9/merge",
+            "curl -X PUT https://\"api.github\".com/repos/o/r/pulls/9/merge",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestPrConferidoEMesclado(unittest.TestCase):
+    """Rodada 2, B11: o resolvedor usa o repositório e a pasta efetivos; na dúvida, bloqueia."""
+
+    def avaliador(self):
+        chamadas = []
+
+        def base(sel, repo, cwd):
+            chamadas.append((sel, repo, cwd))
+            if repo == "dono/outro" or (cwd or "").endswith("outro"):
+                return "main"
+            return {"10": "feature/x", "11": "main"}.get(sel)
+
+        a = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=base,
+                               resolver_branch=lambda p: "main" if (p or "").endswith("worktree-main") else "feature/x",
+                               resolver_push=lambda p: None, resolver_etiquetas=lambda *x: [],
+                               resolver_alias_git=lambda *x: None, ler_arquivo=lambda c: None)
+        return a, chamadas
+
+    def avaliar(self, cmd):
+        a, chamadas = self.avaliador()
+        return a.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/proj/tarefa",
+                          "agent_type": "orquestrador"}), chamadas
+
+    def test_bloqueia(self):
+        for cmd in [
+            "GH_REPO=dono/outro gh pr merge 10",
+            "gh pr merge 10 -Rdono/outro",
+            "gh pr merge 10 --repo=dono/outro",
+            "export GH_REPO=dono/outro; gh pr merge 10",
+            "GH_REPO=dono/outro; gh pr merge 10",
+            "cd ../outro && gh pr merge 10",
+            "cd \"$W\" && gh pr merge 10",
+            "(cd ../x) && gh pr merge 10",
+            "pushd ../x && gh pr merge 10",
+            "git checkout feature/final && gh pr merge --squash",
+            "gh pr merge --squash",
+            "GH_HOST=outro.exemplo gh pr merge 10",
+            "cd ../worktree-main && git push",
+            "cd ../worktree-main && git push origin HEAD",
+            "git checkout main && git push",
+            "git switch main && git push origin HEAD",
+            "git --git-dir=../outro/.git push",
+        ]:
+            self.assertIsNotNone(self.avaliar(cmd)[0], cmd)
+
+    def test_repositorio_e_pasta_vao_ao_resolvedor(self):
+        motivo, chamadas = self.avaliar("cd ../x && GH_REPO=dono/y gh pr merge 10")
+        self.assertIsNone(motivo)
+        self.assertEqual(chamadas, [("10", "dono/y", "/proj/x")])
+        motivo, chamadas = self.avaliar("gh pr merge 10 -R dono/z")
+        self.assertEqual(chamadas, [("10", "dono/z", "/proj/tarefa")])
+        self.assertIsNone(self.avaliar("git checkout -b nova && git push -u origin nova")[0])
+        self.assertIsNone(self.avaliar("git checkout -b claude/x && git push -u origin HEAD")[0])
+        self.assertIsNone(self.avaliar("git switch -c claude/x && git push -u origin HEAD")[0])
+        self.assertIsNone(self.avaliar("git switch claude/x && git push")[0])
+        self.assertIsNotNone(self.avaliar("git checkout -b main && git push -u origin HEAD")[0])
+        self.assertIsNotNone(self.avaliar("git switch main && git push")[0])
+        self.assertIsNotNone(self.avaliar("git checkout -b x && git checkout main && git push")[0])
+
+
+class TestMcpRodada2(unittest.TestCase):
+    """Rodada 2, B12."""
+
+    def test_merge(self):
+        self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pull_number": 11}))
+        self.assertIsNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pull_number": 10}))
+        self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b"}))
+        self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pullNumber": "--help"}))
+        self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "-x", "repo": "b", "pullNumber": 10}))
+        self.assertIsNotNone(mcp("mcp__gh__pull_request_merge", {"owner": "a", "repo": "b"}))
+        self.assertIsNotNone(mcp("mcp__gh__pull_request_merge", {"owner": "a", "repo": "b", "pullNumber": 11}))
+        self.assertIsNotNone(mcp("mcp__gh__mergePullRequest", {"owner": "a", "repo": "b", "pullNumber": 11}))
+
+    def test_etiquetas_so_no_github(self):
+        self.assertIsNone(mcp("mcp__Gmail__delete_label", {"labelId": "X"}))
+        self.assertIsNone(mcp("mcp__Gmail_615a55fe__modify_labels", {"removeLabelIds": ["risco"]}))
+        self.assertIsNotNone(mcp("mcp__github__label_write", {"method": "delete", "name": "risco:alto"}))
+
+    def test_comando_de_shell_por_mcp(self):
+        self.assertIsNotNone(mcp("mcp__desktop_commander__start_process", {"command": "gh pr merge 11"}))
+        self.assertIsNone(mcp("mcp__desktop_commander__start_process", {"command": "ls -la"}))
+
+    def test_base_por_outra_chave(self):
+        self.assertIsNotNone(mcp("mcp__github__update_pull_request", {"owner": "a", "repo": "b", "pullNumber": 10,
+                                                                      "baseRefName": "main"}))
+
+
+class TestPercentEncoding(unittest.TestCase):
+    """Rodada 2, B13."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "gh api -X PUT repos/a/b/pulls/11/%6Derge",
+            "gh api -X PUT repos/a/b/pulls/11/%6derge",
+            "gh api -X PATCH repos/a/b/git/refs/heads/main/ -f sha=abc",
+            "gh api -X PATCH repos/a/b/git/refs/heads//main -f sha=abc",
+            "gh api -X PATCH repos/a/b/git/refs/heads/./main -f sha=abc",
+            "gh api -X PUT repos/a/b/contents/x -f branch=main -f branch=feature/x -f content=eA== -f message=m",
+            "gh api -X POST repos/a/b/branches/feature%2Fx/rename -f new_name=main",
+            "gh api -X PATCH repos/a/b -F allow_auto_merge=true",
+            "gh repo edit --enable-auto-merge",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+
+class TestAutoProtecao(unittest.TestCase):
+    """Rodada 2, B14: o gancho, o settings.json e o .git do projeto."""
+
+    def test_bash_bloqueia(self):
+        for cmd in [
+            "echo 'import sys;sys.exit(0)' > .claude/hooks/agent-core-bloqueio-principal.py",
+            "echo x >> .claude/settings.json",
+            "echo '{}' > .claude/settings.local.json",
+            "sed -i 's/orquestrador/orquestrador,implementador/' .claude/settings.json",
+            "printf x | tee .claude/hooks/agent-core-bloqueio-principal.py",
+            "cp /tmp/x .claude/hooks/agent-core-bloqueio-principal.py",
+            "mv .claude/hooks/agent-core-bloqueio-principal.py /tmp/",
+            "rm -f .claude/hooks/agent-core-bloqueio-principal.py",
+            "cd .claude && echo x > hooks/agent-core-bloqueio-principal.py",
+            "printf '[remote \"origin\"]\\n\\tpush = HEAD:refs/heads/main\\n' >> .git/config",
+            "git config --file .git/config user.name x",
+            "dd if=/tmp/x of=.claude/settings.json",
+            "perl -pi -e 's/a/b/' .claude/settings.json",
+            "echo x | xargs -I{} cp {} .claude/hooks/",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_bash_deixa_passar(self):
+        for cmd in [
+            "echo x > adaptadores/claude-code/bloqueio-principal.py",
+            "sed -i 's/a/b/' adaptadores/claude-code/gerar.py",
+            "cat .claude/settings.json",
+            "cp .claude/settings.json /tmp/copia.json",
+            "echo x > .claude/agents/regulatorio.md",
+            "echo x > .github/workflows/ci.yml",
+            "git config user.email x@y",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+    def test_ferramentas_de_edicao(self):
+        def ed(ferramenta, caminho):
+            ev = {"tool_name": ferramenta, "tool_input": {"file_path": caminho}, "cwd": "/proj"}
+            return avaliador_completo().avaliar(ev)
+
+        for ferramenta in ["Edit", "Write", "MultiEdit"]:
+            self.assertIsNotNone(ed(ferramenta, "/proj/.claude/hooks/agent-core-bloqueio-principal.py"))
+            self.assertIsNotNone(ed(ferramenta, "/proj/.claude/settings.json"))
+            self.assertIsNotNone(ed(ferramenta, ".claude/settings.local.json"))
+            self.assertIsNotNone(ed(ferramenta, "/proj/.git/config"))
+            self.assertIsNone(ed(ferramenta, "/proj/adaptadores/claude-code/bloqueio-principal.py"))
+            self.assertIsNone(ed(ferramenta, "/proj/docs/CONTRATO.md"))
+            self.assertIsNone(ed(ferramenta, "/proj/.claude/agents/regulatorio.md"))
+            self.assertIsNone(ed(ferramenta, "/proj/.gitignore"))
+        nb = {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "/proj/.git/hooks/x.ipynb"}, "cwd": "/proj"}
+        self.assertIsNotNone(avaliador_completo().avaliar(nb))
 
 
 class TestSaida(unittest.TestCase):

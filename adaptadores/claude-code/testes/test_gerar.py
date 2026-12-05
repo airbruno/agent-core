@@ -124,8 +124,11 @@ class TestGeracao(unittest.TestCase):
                            "mcp__github__delete_file", "mcp__github__issue_write", "mcp__github__label_write",
                            "mcp__plugin_github_github__merge_pull_request"]:
             self.assertRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
-        for ferramenta in ["Edit", "Write", "Read"]:
+        for ferramenta in ["Edit", "Write", "MultiEdit", "NotebookEdit"]:
+            self.assertRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
+        for ferramenta in ["Read", "Glob", "Grep", "WebFetch"]:
             self.assertNotRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
+        self.assertEqual(s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], gerar.TIMEOUT_GANCHO)
         self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO).is_file())
 
     def test_preserva_settings_e_e_idempotente(self):
@@ -152,6 +155,7 @@ class TestGeracao(unittest.TestCase):
         self.rodar()
         grupos = json.loads((pasta / "settings.json").read_text())["hooks"]["PreToolUse"]
         self.assertEqual([g["matcher"] for g in grupos], [gerar.MATCHER_GANCHO])
+        self.assertEqual(grupos[0]["hooks"][0].get("timeout"), gerar.TIMEOUT_GANCHO)
 
     def test_troca_de_branch_principal_remove_regras_antigas(self):
         self.rodar()
