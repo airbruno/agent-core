@@ -9,7 +9,7 @@ Traduz as fichas neutras para o formato do Claude Code. O que o adaptador faz es
 | `gerar.py` | O script gerador. Só usa a biblioteca padrão do Python 3. |
 | `traducao.json` | A tabela padrão de modelos por nível e a tradução de cada permissão das fichas em ferramentas. |
 | `bloqueio-principal.py` | O gancho de bloqueio, copiado para o projeto. |
-| `risco.py` | A classificação de risco e os gates do merge automático do PR final: função pura, sem rede, que recebe os dados lidos do GitHub e o `config.md` da principal e devolve o nível e os gates que falham. Usa a leitura do `config.md`, a lista fixa e a normalização do `gerar.py`. O gancho ainda não a usa. |
+| `risco.py` | A classificação de risco e os gates do merge automático do PR final: função pura, sem rede, que recebe os dados lidos do GitHub e o `config.md` da principal e devolve o nível e os gates que falham. Usa a leitura do `config.md`, a lista fixa e a normalização do `gerar.py`. O gancho a carrega no caminho que libera o merge automático; o gerador copia os dois para o projeto. |
 | `vault.py` | O gancho de início que clona o vault em `.vault/`, copiado para o projeto quando o `config.md` declara `repositorio-de-conhecimento`. |
 | `comando-feature.md` | O modelo do comando `/feature`. |
 | `testes/` | Testes do gerador, do gancho e da classificação de risco, e um `config.md` de exemplo. |
@@ -28,9 +28,9 @@ O gerador recusa rodar se a versão não bater. Também recusa um `config.md` co
 
 - `.claude/agents/<agente>.md`: um arquivo por ficha, com nome, descrição (o papel), modelo, ferramentas, ferramentas negadas e, no corpo, as regras da ficha, o texto dos contratos que ela usa e o `config.md` do projeto.
 - `.claude/commands/feature.md`: o comando `/feature <pedido>`, que faz da sessão principal o orquestrador.
-- `.claude/hooks/agent-core-bloqueio-principal.py`: o gancho de bloqueio.
+- `.claude/hooks/agent-core-bloqueio-principal.py`: o gancho de bloqueio, com `agent-core-risco.py` e `agent-core-gerar.py`, que ele carrega para conferir o merge automático do PR final.
 - `.claude/hooks/agent-core-vault.py`: o gancho que clona o vault em `.vault/`, só quando há `repositorio-de-conhecimento`.
-- `.claude/settings.json`: o gancho de bloqueio (PreToolUse, matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, `timeout` de 30 s), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
+- `.claude/settings.json`: o gancho de bloqueio (PreToolUse, matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, `timeout` de 90 s), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
 - `.gitignore`: acrescenta `.agent-core/` e `.vault/` quando faltam.
 - Os bibliotecários recebem, no arquivo de agente, onde fica a cópia do vault e como atualizá-la.
 - `.claude/agent-core.json`: a tabela de modelos aplicada e, por agente, as ferramentas, as negadas e as negações que valem só pela regra escrita.
@@ -39,12 +39,16 @@ O gerador recusa rodar se a versão não bater. Também recusa um `config.md` co
 
 - Cada ação no GitHub recebe a ferramenta do servidor MCP do GitHub (`mcp__github__*`, com o servidor registrado como `github`) e o Bash, para usar o `gh` quando o servidor não existir.
 - Consequência: todos os agentes que tocam o GitHub têm o Bash, e o Bash não distingue comentar de etiquetar. A lista de ferramentas é a primeira barreira, não a única.
-- `fazer-merge-sob-condicao: pr-final` (o merge automático do PR final, só do orquestrador) vira só o Bash, sem a ferramenta MCP de merge. O gancho ainda não libera esse merge: até ter o caminho que confere os gates, todo PR final espera o dono. Mesmo com ele, enquanto os agentes publicarem com a conta do dono (caso atual do Logbook), os gates de etiqueta e de identidade não se cumprem e não há merge automático. Com uma conta só para todos os agentes, a autoria de um veredito entre eles não é verificável; separar pede uma conta ou um GitHub App por revisor.
+- `fazer-merge-sob-condicao: pr-final` (o merge automático do PR final, só do orquestrador) vira só o Bash, sem a ferramenta MCP de merge. O gancho libera esse merge só no comando exato `gh pr merge <n> --squash --match-head-commit <sha>`, com todos os gates verdes (seção "O que libera"). O gerador passa ao gancho, em `--podem-mesclar-pr-final`, os agentes com essa permissão. Mesmo com ele, enquanto os agentes publicarem com a conta do dono (caso atual do Logbook), os gates de etiqueta e de identidade não se cumprem e não há merge automático. Com uma conta só para todos os agentes, a autoria de um veredito entre eles não é verificável; separar pede uma conta ou um GitHub App por revisor.
 - Uma negação sem ferramenta própria (por exemplo, `escrever: outras-issues`) vale só pela regra escrita na ficha e aparece em `negacoes-so-por-regra` no `agent-core.json`.
 
 ## Gancho de bloqueio
 
-Vale para a sessão principal e para os subagentes, no Bash, nas ferramentas de edição e em toda ferramenta MCP (matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, com qualquer nome de servidor e `timeout` de 30 s). Só restringe: nada no gancho libera um merge. Protege contra erro e contra os caminhos óbvios; contra um agente determinado a contornar, a barreira definitiva é a proteção de branch no GitHub, no servidor.
+Vale para a sessão principal e para os subagentes, no Bash, nas ferramentas de edição e em toda ferramenta MCP (matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, com qualquer nome de servidor e `timeout` de 90 s). Libera uma coisa só, o merge automático do PR final (seção "O que libera"); fora isso, só restringe. Protege contra erro e contra os caminhos óbvios; contra um agente determinado a contornar, a barreira definitiva é a proteção de branch no GitHub, no servidor.
+
+### O que libera
+
+Só `gh pr merge <n> --squash --match-head-commit <sha>`, exatamente assim (um comando, sem `-R`, sem variável, sem nada antes ou depois), de um PR cuja base é a principal, pedido pela sessão principal ou por um agente em `--podem-mesclar-pr-final`. O gancho lê da API REST do GitHub, só com GET e paginado inteiro (`gh api --paginate`), o `config.md` da principal no remoto (sem switch ligado, para aí e nega), o PR (aberto, com o sha do comando como commit atual e a linha `Issue mãe: #<N>`), os arquivos e os modos deles pelas árvores do commit atual e da base de merge, a issue mãe, os comentários do repositório desde a criação dela (vereditos, PRs de tarefa, aprovação do dono), os PRs de tarefa, as sub-issues e as issues que citam a mãe, os eventos de etiqueta do PR e da issue mãe, os check runs do commit, a conta autenticada (a dos agentes) e os PRs mesclados na principal nas últimas 24 horas. O dono é a conta dona do repositório; repositório de organização nega. Com esses dados, o `risco.py` decide: libera só com `pode_mesclar` e nenhum gate falhando. Qualquer leitura que falha, resposta ilegível, mais de 24 chamadas ou mais de 60 s negam. PR de tarefa (base que não é a principal) segue a conferência de sempre. Nenhum outro comando, nem a ferramenta MCP de merge, é liberado.
 
 ### O que bloqueia
 
@@ -63,7 +67,8 @@ Vale para a sessão principal e para os subagentes, no Bash, nas ferramentas de 
 - o token do GitHub fora do gh: `gh auth token`, `gh auth git-credential`, `gh auth status --show-token`, `git credential fill` e `git credential-*`, os arquivos de configuração do gh (`~/.config/gh/*.yml`), as chaves do sistema e `$GH_TOKEN`/`$GITHUB_TOKEN`;
 - escrita na API do GitHub pelo `curl`, `wget` e outros clientes HTTP (com o host conferido já sem aspas), e qualquer menção à API no código que um interpretador recebe na linha (`-c`, `-e`) ou pela entrada padrão;
 - gravação do próprio gancho (`.claude/hooks/`), do `.claude/settings*.json`, da configuração e dos ganchos do `.git/` do projeto (`.git/config`, `.git/hooks/`, `.git/info/`, os mesmos em `.git/worktrees/*` e o `.git` inteiro) e da configuração global do git (`~/.gitconfig`, `~/.config/git/`), pelo Edit, Write, MultiEdit e NotebookEdit (com o caminho real, depois de seguir links simbólicos) e, no Bash, por redireção, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm`, `dd`, `ln`, `git config --file`, `tar -C`/`--directory`, `unzip -d`, `git checkout <rev> -- <caminho>` e `git restore --source` (com `.`, caminho em variável ou protegido), e `patch`/`git apply`/`git am` cujo diff toca um caminho protegido (diff que não dá para ler bloqueia). Os arquivos do agent-core (`adaptadores/`, `docs/`), o `.claude/agents/` e o `.git/index.lock` continuam editáveis;
-- comando do Bash com mais de 200 KB, antes de qualquer leitura (o texto vai por arquivo: Write e `--body-file`), e comando que estoura o orçamento do gancho: teto de trabalho na leitura, no máximo 8 chamadas ao `gh` e ao `git` (consultas repetidas vêm do cache), 6 s por chamada e prazo total de 15 s, dentro do `timeout` de 30 s do settings.
+- comando do Bash com mais de 200 KB, antes de qualquer leitura (o texto vai por arquivo: Write e `--body-file`), e comando que estoura o orçamento do gancho: teto de trabalho na leitura, no máximo 8 chamadas ao `gh` e ao `git` (consultas repetidas vêm do cache), 6 s por chamada e prazo total de 15 s, dentro do `timeout` de 90 s do settings;
+- editar ou apagar comentário (`PATCH`/`DELETE` em `issues/comments/<id>`, `gh pr comment`/`gh issue comment` com `--edit-last` ou `--delete-last`, as mutations `updateIssueComment` e `deleteIssueComment` e as ferramentas MCP de comentário que editam ou apagam), para um veredito publicado não mudar.
 
 ### Como lê o comando
 

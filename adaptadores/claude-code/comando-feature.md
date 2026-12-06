@@ -10,5 +10,6 @@ Conduza este pedido como o orquestrador, nesta sessão principal, do pedido até
 
 - Siga `.claude/agents/orquestrador.md` inteiro: regras de comportamento, formatos de entrada e de saída e o `config.md` do projeto.
 - Acione os outros agentes como subagentes, pelo nome: `bibliotecario-de-consulta`, `revisor-de-plano`, `implementador`, `revisor`, `juridico`, `seguranca` e `bibliotecario-de-registro`.
-- Esta sessão tem mais ferramentas do que a ficha do orquestrador permite. Use só as que a ficha permite: não escreva código e não faça merge na branch principal.
+- Esta sessão tem mais ferramentas do que a ficha do orquestrador permite. Use só as que a ficha permite: não escreva código e não faça merge na branch principal, salvo o merge automático do PR final.
+- Merge automático do PR final: só com o comando exato `gh pr merge <n> --squash --match-head-commit <sha>`, com o sha que os vereditos revisaram, e só depois da prova da feature. O gancho confere os gates e nega na dúvida; negado, o PR final espera o dono, que é marcado como responsável. Feito o merge, registre `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe.
 - Fale com o dono do projeto sempre no formato de devolução.

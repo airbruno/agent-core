@@ -46,4 +46,6 @@ O resultado de um CI externo no PR final para a branch principal, quando o proje
 O PR final de risco baixo ou médio pode entrar na branch principal sem o dono, com todos os gates verdes; alto risco só com o dono. O texto completo (switches, níveis, lista fixa de alto risco, sinais e gates) está no `docs/CONTRATO.md`, seção "Merge automático". O que fica registrado:
 
 - **Etiquetas:** etiquetas com `risco` ou `segurar` no nome (`risco:alto`, `segurar`) na issue mãe ou no PR final seguram o merge automático; a remoção delas só vale feita pela conta do dono.
-- **Merge automático feito:** a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.
+- **Aprovação do dono (decisão em aberto):** um comentário da conta do dono com a linha `Plano aprovado` e a linha `Risco:` aprovada. Sem ele, ou com o `Risco:` atual diferente do aprovado, alto.
+- **PR final:** traz no corpo a linha `Issue mãe: #<N>`.
+- **Merge automático feito:** pelo comando exato `gh pr merge <n> --squash --match-head-commit <sha>`, com o sha revisado; a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.

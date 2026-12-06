@@ -44,7 +44,11 @@ import unicodedata
 from datetime import timedelta, timezone
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("agent_core_gerar", Path(__file__).resolve().parent / "gerar.py")
+# No agent-core, gerar.py fica ao lado; no projeto, o gerador copia os dois para .claude/hooks/ com o prefixo
+# agent-core- (agent-core-risco.py e agent-core-gerar.py), junto do gancho.
+_PASTA = Path(__file__).resolve().parent
+_GERAR = next((_PASTA / n for n in ("gerar.py", "agent-core-gerar.py") if (_PASTA / n).is_file()), _PASTA / "gerar.py")
+_spec = importlib.util.spec_from_file_location("agent_core_gerar", _GERAR)
 gerar = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gerar)
 
