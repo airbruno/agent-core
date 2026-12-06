@@ -1,6 +1,6 @@
 # Contrato: issue mãe (feature)
 
-Fonte: `docs/CONTRATO.md`, seções "Entrada: o trabalho a fazer", "Branch por feature", "Fichas dos agentes" e "Métricas do workflow". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
+Fonte: `docs/CONTRATO.md`, seções "Entrada: o trabalho a fazer", "Branch por feature", "Merge automático", "Fichas dos agentes" e "Métricas do workflow". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
 
 Uma issue mãe por feature pedida. O trabalho é organizado em três níveis: issue mãe da feature, sub-issues de tarefa e PR.
 
@@ -19,6 +19,7 @@ Qualquer orquestrador, em qualquer plataforma, deve conseguir retomar o trabalho
 ## O que mais é registrado na issue mãe
 
 - **Plano:** o orquestrador escreve o plano na issue mãe e o envia ao revisor de plano antes de mostrá-lo ao dono do projeto.
+- **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo. Sem a linha, a feature é alto risco. Dividir um pedido em várias features para ficar abaixo de um limite é proibido.
 - **Veredito do revisor de plano:** PLANO APROVADO ou AJUSTES NECESSÁRIOS, com a lista de pontos, como comentário na issue mãe.
 - **Execuções:** a cada agente acionado, o orquestrador registra uma linha `Execução: <agente>` na issue mãe.
 - **Vigia de features paradas:** o mantenedor diário, ao encontrar uma issue mãe em andamento sem atualização há muitas horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
@@ -29,7 +30,7 @@ Cada issue mãe tem a sua branch de feature.
 
 - Os PRs de tarefa têm como destino a branch da feature, não a principal.
 - Depois da aprovação do revisor, o PR de tarefa entra na branch da feature sem passar pelo dono do projeto.
-- Com todas as tarefas prontas, um único PR leva a feature para a branch principal. O dono do projeto faz esse merge.
+- Com todas as tarefas prontas, um único PR leva a feature para a branch principal. O dono do projeto faz esse merge, salvo o merge automático, nas condições da seção "Merge automático" do `docs/CONTRATO.md`.
 - Assim, a entrega do projeto (build de distribuição, publicação) dispara uma vez por feature, e não uma vez por tarefa.
 
 ## Prova da feature
@@ -37,4 +38,11 @@ Cada issue mãe tem a sua branch de feature.
 O resultado de um CI externo no PR final para a branch principal, quando o projeto declara um no `config.md`.
 
 - Se a prova da feature falhar no PR final, o orquestrador abre uma tarefa de correção como sub-issue nova na mesma feature, com o erro no contexto e a linha `Tentativa N de 2`. Na terceira falha, a feature vira bloqueada.
-- O orquestrador só pede o merge do PR final depois que a prova da feature passar.
+- O orquestrador só pede o merge do PR final, ou faz o merge automático, depois que a prova da feature passar.
+
+## Merge automático
+
+O PR final de risco baixo ou médio pode entrar na branch principal sem o dono, com todos os gates verdes; alto risco só com o dono. O texto completo (switches, níveis, lista fixa de alto risco, sinais e gates) está no `docs/CONTRATO.md`, seção "Merge automático". O que fica registrado:
+
+- **Etiquetas:** `risco:alto` ou `segurar` na issue mãe ou no PR final seguram o merge automático; a remoção delas só vale feita pela conta do dono.
+- **Merge automático feito:** a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.

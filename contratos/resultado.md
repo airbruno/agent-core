@@ -1,6 +1,6 @@
 # Contrato: resultado de uma tarefa
 
-Fonte: `docs/CONTRATO.md`, seções "Saída: o resultado de uma tarefa", "Verificação em dois níveis" e "Fichas dos agentes". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
+Fonte: `docs/CONTRATO.md`, seções "Saída: o resultado de uma tarefa", "Verificação em dois níveis", "Merge automático" e "Fichas dos agentes". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
 
 ## As quatro partes
 
@@ -34,3 +34,19 @@ O revisor devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista d
 - A conferência de um conflito de merge usa outro cabeçalho e não entra na conta.
 - Nenhum PR é marcado como pronto sem passar pelo revisor.
 - Quando o orquestrador aciona o jurídico ou o de segurança, o veredito deles também vai ao PR ("Jurídico — Rodada N de 3", "Segurança — Rodada N de 3"), e o PR só entra na branch da feature com todos os vereditos acionados aprovados. O jurídico tem um terceiro veredito, DONO DECIDE.
+
+## Veredito do PR final
+
+Com algum switch do merge automático ligado, o orquestrador aciona no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios dos PRs de tarefa, aplicados ao diff inteiro.
+
+- O veredito começa com a linha `Revisão do PR final` (`Jurídico — Revisão do PR final`, `Segurança — Revisão do PR final`), seguida das linhas `Commit: <sha revisado>` e `Risco: baixo|médio|alto`. Não conta rodada.
+- Sem a linha `Risco:`, o PR final é alto risco. Qualquer veredito que não seja APROVADO deixa o PR final para o dono. Um commit novo no PR final pede vereditos novos.
+- `Risco: alto` quando o diff toca qualquer item da lista de alto risco; na dúvida, alto:
+  - **Financeiro:** pagamento, compra, assinatura, preço, cálculo de remuneração ou de valor pago ao usuário.
+  - **Dados:** apagar, migrar ou perder dados, escrita em lote em banco de produção, mudança de esquema sem compatibilidade, remoção de coleção, de campo ou de função exportada.
+  - **Acesso e segredos:** autenticação, regras de acesso, segredos, sessões, permissões do aparelho, dependências novas, manifestos e lockfiles.
+  - **Entrega e produção:** o que o merge dispara em produção (deploy, build de distribuição, deploys manuais), configuração de deploy, workflows e scripts que o CI executa, tarefas agendadas, pastas nativas e de build, `arquivos-de-risco` do projeto.
+  - **Efeito externo sem volta:** chamadas a serviços de terceiros com efeito colateral, notificações, rede nova para fora, dado pessoal em logs.
+  - **Domínio regulado e legal do projeto,** declarado no corpo do `config.md`; DONO DECIDE do jurídico; dado pessoal novo; termos e política.
+  - **Lista fixa:** `config.md`, `.claude/**`, `.agent-core/**`, `CLAUDE.md` e `AGENTS.md` em qualquer pasta, `.github/**`, a pasta de skills do projeto, e o agent-core inteiro.
+- `Risco: baixo` só quando o diff toca apenas texto (`.md` ou `.txt`) sem nada de alto; o resto é `Risco: médio`.

@@ -10,8 +10,10 @@ Definir como os agentes trabalham de modo neutro, seguindo inversão de dependê
 
 - **agent-core:** o repositório central no GitHub. Fonte única das fichas, dos contratos e dos adaptadores.
 - **config.md:** o único arquivo de configuração de cada projeto.
-- **Dono do projeto:** a pessoa que aprova os planos e faz o merge na branch principal.
+- **Dono do projeto:** a pessoa que aprova os planos e faz o merge na branch principal, salvo o merge automático do PR final (seção "Merge automático").
 - **Feature:** um pedido do dono do projeto, registrado em uma issue mãe.
+- **Merge automático:** o merge do PR final na branch principal sem o dono do projeto, só com risco baixo ou médio e nas condições da seção "Merge automático". Não se confunde com o merge automático do CI de skills e de vault, que acontece em outros repositórios.
+- **Nível de risco:** baixo, médio ou alto, de um PR final (seção "Merge automático").
 - **Tarefa:** uma parte da feature, registrada em uma sub-issue e entregue em um PR.
 - **Vault:** o repositório de conhecimento, com as notas de decisões, bugs e padrões.
 
@@ -62,7 +64,7 @@ Cada issue mãe tem a sua branch de feature.
 
 - Os PRs de tarefa têm como destino a branch da feature, não a principal.
 - Depois da aprovação do revisor, o PR de tarefa entra na branch da feature sem passar pelo dono do projeto.
-- Com todas as tarefas prontas, um único PR leva a feature para a branch principal. O dono do projeto faz esse merge.
+- Com todas as tarefas prontas, um único PR leva a feature para a branch principal. O dono do projeto faz esse merge, salvo o merge automático, nas condições da seção "Merge automático".
 - Assim, a entrega do projeto (build de distribuição, publicação) dispara uma vez por feature, e não uma vez por tarefa.
 
 ## Saída: o resultado de uma tarefa
@@ -91,11 +93,88 @@ Sem a prova de verificação ou sem a declaração do que não foi verificado, a
 
 ## Regras gerais
 
-- Só o dono do projeto faz o merge na branch principal.
+- Só o dono do projeto faz o merge na branch principal, com uma exceção: o merge automático do PR final de risco baixo ou médio, nas condições da seção "Merge automático". Alto risco, só o dono.
 - Nenhum PR é marcado como pronto sem passar pelo revisor.
 - Toda mudança de estado passa por etiqueta no GitHub, mesmo com o orquestrador vivo.
 - Nenhum agente edita as definições do agent-core dentro do projeto. Melhorias viram PR no agent-core.
 - Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR.
+
+## Merge automático
+
+O PR final de uma feature pode entrar na branch principal sem o dono do projeto, com o parecer positivo dos revisores, quando o nível de risco é baixo ou médio e o projeto ligou o switch desse nível no `config.md`. Alto risco só entra com o dono. Tudo é fechado por padrão: switch desligado, campo ausente, dado ilegível, erro ou dúvida deixam o PR final para o dono, como sem o recurso.
+
+### Switches e horário
+
+- `auto-merge-baixo` e `auto-merge-medio`, no cabeçalho do `config.md`, com os valores `sim` ou `nao`. Sem o campo, vale `nao`.
+- `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua todos os `arquivos-de-risco`.
+- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. Sem o campo, nenhum merge automático acontece, mesmo com o switch ligado.
+- Os switches, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local.
+- Ligar um switch, em qualquer projeto, é um PR que muda o `config.md`: alto risco, que só o dono mescla. O agent-core nunca liga o switch.
+
+### Nível de risco
+
+O nível do PR final é o mais alto entre:
+
+- o nível declarado no plano, na linha `Risco: baixo|médio|alto` da issue mãe;
+- o nível de cada veredito do PR final, na linha `Risco:`;
+- o nível de cada arquivo do PR;
+- os sinais de processo.
+
+Alto vence médio, que vence baixo. Sem a linha `Risco:` (no plano ou num veredito), com ela ilegível, ou com erro ao ler qualquer dado: alto.
+
+Nível de cada arquivo, conferido no caminho novo e, quando o arquivo é renomeado, também no antigo (uma remoção conta no caminho antigo):
+
+- **Alto:** casa com a lista fixa abaixo, com `risco-alto-caminhos` ou com `arquivos-de-risco`; ou é link simbólico, submódulo, mudança de modo ou arquivo binário.
+- **Baixo:** casa com `risco-baixo-caminhos`, tem a extensão `.md` ou `.txt` e não é alto. Código nunca é baixo, e nenhum caminho é baixo por padrão.
+- **Médio:** o resto.
+
+Caminhos em `risco-alto-caminhos` e `risco-baixo-caminhos`: relativos à raiz do repositório, com `/`, diferenciando maiúsculas e minúsculas. `*` casa dentro de uma pasta e `**`, sozinho entre barras, casa qualquer número de pastas. Um caminho sem curinga vale o arquivo ou a pasta inteira com esse nome (`docs` e `docs/` casam com tudo dentro de `docs/`). O gerador recusa caminho absoluto, `.`, `..`, `\`, pasta vazia, outros curingas (`?`, `[]`, `{}`, `!`) e `**` colado a outro texto; em `risco-baixo-caminhos`, também curinga na primeira pasta (`*`, `**`, `*.md`), por ser amplo demais.
+
+Lista fixa de alto risco, que nenhum `config.md` desliga:
+
+- `config.md`; `.claude/**` (agentes, ganchos, `settings*.json`, `agent-core.json` e skills); `.agent-core/**`; `CLAUDE.md` e `AGENTS.md`, em qualquer pasta; `.github/**`; a pasta de skills do projeto.
+- O agent-core inteiro (contrato, contratos, fichas, esquema, gancho e gerador) e o repositório de teste: todo PR neles é de alto risco.
+
+Alto risco pelo que a mudança faz. O projeto traduz o que conseguir em `risco-alto-caminhos`, e o revisor marca o resto na linha `Risco:` do veredito:
+
+- **Financeiro:** pagamento, compra, assinatura, preço, cálculo de remuneração ou de valor pago ao usuário.
+- **Dados:** apagar, migrar ou perder dados, escrita em lote em banco de produção, mudança de esquema sem compatibilidade, remoção de coleção, de campo ou de função exportada.
+- **Acesso e segredos:** autenticação, regras de acesso, segredos, sessões, permissões do aparelho, dependências novas, manifestos e lockfiles.
+- **Entrega e produção:** o que o merge dispara em produção (deploy, build de distribuição, deploys manuais), configuração de deploy, workflows e scripts que o CI executa, tarefas agendadas, pastas nativas e de build, `arquivos-de-risco` do projeto.
+- **Efeito externo sem volta:** chamadas a serviços de terceiros com efeito colateral, notificações, rede nova para fora, dado pessoal em logs.
+- **Domínio regulado e legal do projeto,** declarado no corpo do `config.md`; DONO DECIDE do jurídico; dado pessoal novo; termos e política.
+
+Sinais de processo, todos alto:
+
+- PR para a branch principal que não seja o PR final de uma feature.
+- Alguma tarefa da feature chegou à rodada 3 de 3.
+- A feature teve tarefa de correção (`Tentativa N de 2`), isto é, mais de uma tentativa de prova da feature.
+- A lista de arquivos do PR veio truncada (a API do GitHub devolve no máximo 3000) ou não bate com o total de arquivos do PR.
+
+Dividir um pedido em várias features para ficar abaixo de um limite é proibido; o revisor de plano aponta.
+
+### Vereditos do PR final
+
+Com algum switch ligado no `config.md` da branch principal, o orquestrador aciona no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios dos PRs de tarefa, aplicados ao diff inteiro do PR final. Na dúvida, aciona.
+
+- O veredito começa com a linha "Revisão do PR final" ("Jurídico — Revisão do PR final", "Segurança — Revisão do PR final"), seguida das linhas `Commit: <sha revisado>` e `Risco: baixo|médio|alto`. Não conta rodada.
+- Qualquer veredito que não seja APROVADO deixa o PR final para o dono. Um commit novo no PR final pede vereditos novos, no sha novo.
+- O orquestrador escreve no PR final um comentário que começa com a linha `Classificação de risco: baixo|médio|alto`, seguida de `Commit: <sha>` e dos motivos (caminhos, sinais e vereditos). O comentário é informativo: quem decide é o gate, em código.
+
+### Gates
+
+O merge automático só acontece com todos os gates verdes, conferidos em código no instante do merge, com os dados lidos do GitHub e o `config.md` da branch principal:
+
+1. Nível baixo com `auto-merge-baixo: sim`, ou nível médio com `auto-merge-medio: sim`.
+2. Os vereditos exigidos do PR final, todos APROVADO, com `Commit:` igual ao commit atual do PR.
+3. Nenhum DONO DECIDE na feature.
+4. A prova da feature e os checks do PR aprovados no commit atual.
+5. Nenhuma etiqueta `risco:alto` ou `segurar` no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
+6. Dentro de `auto-merge-horario`.
+7. Dentro do teto diário de merges automáticos por projeto. O contrato ainda não fixa o número; sem ele, não há merge automático.
+8. Os agentes publicam com uma conta própria, separada da conta do dono, e a aprovação do dono só vale como evento da conta dele.
+
+O merge é direto, com squash e travado no commit conferido: um commit novo muda o sha, e o merge falha. O auto-merge nativo do GitHub não é usado. Um gate que falha deixa o PR final para o dono, que é marcado como responsável. Feito o merge automático, o orquestrador registra a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe.
 
 ## Ficha neutra do agente
 
@@ -113,18 +192,21 @@ Cada agente é definido por uma ficha com cinco campos:
 
 1. **Papel e objetivo:** recebe o pedido do dono do projeto, planeja, cria a issue mãe e as sub-issues, distribui as tarefas e acompanha até pedir o merge.
 2. **Recebe e devolve:** recebe o pedido em linguagem natural e a lista de notas do bibliotecário de consulta. Devolve a issue mãe com o plano e, no fim, um resumo com PRs prontos para merge, pendências e bloqueios.
-3. **Permissões:** lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; cria a branch da feature; faz o merge dos PRs de tarefa aprovados nela; abre o PR final para a branch principal. Não escreve código e não faz merge na branch principal.
+3. **Permissões:** lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; cria a branch da feature; faz o merge dos PRs de tarefa aprovados nela; abre o PR final para a branch principal; faz o merge automático do PR final, só nas condições da seção "Merge automático". Não escreve código e não faz nenhum outro merge na branch principal.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
    - Consultar o bibliotecário antes de planejar.
    - Dividir as tarefas seguindo as regras de divisão.
    - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
+   - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo. Sem a linha, a feature é alto risco. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
    - Esperar a aprovação do dono do projeto antes de criar as sub-issues e iniciar a implementação.
    - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
    - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
    - Em cada PR de tarefa, além do revisor, acionar o jurídico quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o de segurança quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar.
    - Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados. MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador e conta no mesmo limite de três rodadas do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR.
+   - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios, aplicados ao diff inteiro; cada veredito traz as linhas `Commit:` e `Risco:` (seção "Merge automático"). Escrever no PR final o comentário de classificação de risco.
+   - Fazer o merge automático do PR final só pelo caminho que o adaptador libera depois de conferir os gates. Alto risco, gate que falha, sem esse caminho ou na dúvida: o PR final espera o dono, que é marcado como responsável.
    - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
 
 Como o orquestrador conduz a feature, na versão 1:
@@ -134,7 +216,7 @@ Como o orquestrador conduz a feature, na versão 1:
 - Ao acionar o implementador, aplica `agente:em-andamento`. A cada agente acionado, registra uma linha "Execução: <agente>" na issue mãe.
 - Conflito de merge na branch da feature: devolve a tarefa ao implementador, que atualiza a branch e resolve. O revisor confere só a resolução, sem contar rodada. Se a resolução exigir mudar a lógica de outra tarefa, a tarefa vira bloqueada. O conflito é registrado no bloco "Atenção".
 - Prova da feature falhou no PR final: abre uma tarefa de correção como sub-issue nova na mesma feature, com o erro no contexto e a linha "Tentativa N de 2". Na terceira falha, a feature vira bloqueada.
-- Só pede o merge do PR final depois que a prova da feature passar.
+- Só pede o merge do PR final, ou faz o merge automático, depois que a prova da feature passar.
 
 ### Revisor de plano
 
@@ -162,21 +244,22 @@ Como o orquestrador conduz a feature, na versão 1:
 
 ### Revisor
 
-1. **Papel e objetivo:** revisa um PR contra o critério de pronto da tarefa. Só aponta, nunca corrige.
-2. **Recebe e devolve:** recebe o PR com as quatro partes e a sub-issue. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
-3. **Permissões:** só leitura no código, no PR e na sub-issue; executa os comandos de verificação; comenta no PR e troca a etiqueta. Não escreve código e não faz merge.
+1. **Papel e objetivo:** revisa um PR de tarefa contra o critério de pronto, ou o PR final contra o critério de aceite da feature. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR com as quatro partes e a sub-issue; no PR final, o PR e a issue mãe. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR e troca a etiqueta. Não escreve código e não faz merge.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
    - Recusar de imediato se faltar a prova de verificação ou a declaração do que não foi verificado na sessão. A declaração é aceita como válida.
    - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
    - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
    - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os vereditos anteriores no PR antes de começar. A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a issue como `agente:bloqueada` e chamar o dono do projeto.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto. Não conta rodada, não troca etiqueta e não exige as quatro partes.
 
 ### Jurídico
 
-1. **Papel e objetivo:** revisa um PR de tarefa quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige.
-2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, quando o orquestrador o aciona pelo critério jurídico. Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
-3. **Permissões:** só leitura no código, no PR e na sub-issue; lê a web para conferir a norma na fonte oficial; comenta no PR. Não escreve código, não troca etiqueta e não faz merge.
+1. **Papel e objetivo:** revisa um PR de tarefa, ou o PR final, quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico. Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a web para conferir a norma na fonte oficial; comenta no PR. Não escreve código, não troca etiqueta e não faz merge.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
    - O parecer é uma triagem de risco, não um parecer de advogado. O que for grave vai ao dono do projeto.
@@ -184,18 +267,20 @@ Como o orquestrador conduz a feature, na versão 1:
    - Para cada ponto: o trecho, a norma, o risco e a correção sugerida. Sem certeza da norma, conferir na fonte oficial ou escrever "confirmar com advogado".
    - O veredito começa com a linha "Jurídico — Rodada N de 3", com a mesma rodada do revisor no PR.
    - DONO DECIDE quando o risco é relevante e depende de decisão de negócio ou de advogado.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto.
 
 ### Segurança
 
-1. **Papel e objetivo:** revisa a segurança de um PR de tarefa que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige.
-2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, quando o orquestrador o aciona pelo critério de segurança. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
-3. **Permissões:** só leitura no código, no PR e na sub-issue; executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
+1. **Papel e objetivo:** revisa a segurança de um PR de tarefa, ou do PR final, que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério de segurança. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
+3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
    - Pensar como quem quer abusar da mudança.
    - Conferir regras de acesso, backend, pagamentos, segredos, logs e erros, dependência nova, dado externo tratado como dado e o que não tem volta.
    - Para cada ponto: o trecho, o cenário de abuso e a correção sugerida; sugestões que não bloqueiam ficam à parte.
    - O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto.
 
 ### Bibliotecário de consulta
 
@@ -264,7 +349,7 @@ O agent-core guarda as fichas neutras, os contratos, os adaptadores e a lista de
 
 Cada projeto tem um único arquivo de configuração, o `config.md`. É o único arquivo que muda de um projeto para outro, e substitui as configurações separadas por agente.
 
-- **Cabeçalho estruturado:** campos que os scripts conseguem ler, no formato "campo: valor", um por linha: projeto, plataforma, versão do agent-core, modelos por nível, repositório de conhecimento, repositório de skills, CI externo, comandos de verificação (separados em formatar, lint e testar), branch principal, arquivos de risco e pastas sem build.
+- **Cabeçalho estruturado:** campos que os scripts conseguem ler, no formato "campo: valor", um por linha: projeto, plataforma, versão do agent-core, modelos por nível, repositório de conhecimento, repositório de skills, CI externo, comandos de verificação (separados em formatar, lint e testar), branch principal, arquivos de risco, pastas sem build e, para o merge automático, os switches, as listas de caminhos de risco e o horário.
 - **Corpo em texto livre:** outras particularidades do projeto que os agentes precisam conhecer, como convenções e exceções.
 
 O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é o corpo. Os nomes dos campos formam uma lista fechada:
@@ -282,6 +367,9 @@ O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é 
 | `branch-principal` | sim | Nome da branch principal. |
 | `arquivos-de-risco` | não | Lista separada por vírgula. |
 | `pastas-sem-build` | não | Lista separada por vírgula. |
+| `auto-merge-baixo`, `auto-merge-medio` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o merge automático do PR final de risco baixo e de risco médio (seção "Merge automático"). `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua os `arquivos-de-risco`. |
+| `risco-alto-caminhos`, `risco-baixo-caminhos` | não | Lista de caminhos separada por vírgula, com a sintaxe da seção "Merge automático". |
+| `auto-merge-horario` | não | Janela do merge automático, `HH:MM-HH:MM UTC±H`. Sem o campo, nenhum merge automático. |
 
 Exemplo ilustrativo de cabeçalho:
 
@@ -299,17 +387,20 @@ branch-principal: main
 
 O setup é uma conversa: o dono do projeto pede ao agente para configurar o projeto, e o agente conduz. O resultado é o `config.md`. A lista de perguntas fica no agent-core, em formato neutro, e cada adaptador conduz a conversa do jeito da sua plataforma.
 
-Cinco perguntas ao dono do projeto, cada uma com resposta padrão para ele só confirmar:
+Seis perguntas ao dono do projeto, cada uma com resposta padrão para ele só confirmar:
 
 1. Nome do projeto, que também vira a pasta dele no vault.
 2. Plataforma de agentes. Padrão: Claude Code.
 3. Versão do agent-core. Padrão: a mais recente estável.
 4. Modelos por nível: manter a tabela padrão ou mudar algum.
 5. Se existe um CI externo para a prova da feature.
+6. Merge automático do PR final, com o parecer positivo dos revisores: não, só baixo risco, ou baixo e médio risco. Padrão: não. Alto risco sempre espera o dono do projeto.
 
-O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build.
+O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de alto risco (o que o merge dispara em produção, financeiro, dados, acesso, regulado) e os de baixo risco, e pergunta o horário em que o merge automático pode acontecer.
 
-No fim, o agente grava o `config.md`, roda o script que gera os arquivos de agente e abre um PR de configuração para o dono do projeto aprovar.
+Um projeto já configurado liga ou desliga o merge automático por um PR que muda o `config.md`, que é de alto risco e só o dono mescla.
+
+No fim, o agente grava o `config.md` (com a resposta da pergunta 6 nos campos `auto-merge-baixo` e `auto-merge-medio`), roda o script que gera os arquivos de agente e abre um PR de configuração para o dono do projeto aprovar.
 
 ## Adaptador: Claude Code
 
@@ -317,7 +408,8 @@ Primeiro adaptador, com o implementador como piloto.
 
 - **Geração por script:** o arquivo de agente do Claude Code é gerado por um script a partir da ficha neutra, nunca escrito à mão, para as duas versões não divergirem.
 - **Níveis de modelo:** rápido = Haiku, equilibrado = Sonnet, forte = Opus. A tabela fica no adaptador; cada projeto pode sobrescrever no `config.md`.
-- **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Cada ação no GitHub usa a ferramenta do servidor MCP do GitHub e, como reserva, o `gh` pelo Bash. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela: um gancho que vale para todos os agentes e também bloqueia o merge de quem não tem `fazer-merge` na ficha. O gancho vê o Bash, as ferramentas de edição e as ferramentas MCP e também bloqueia a escrita na principal pela API do GitHub (REST, GraphQL, `curl` e afins), a troca da base de um PR para a principal, a remoção ou edição das etiquetas de risco (nome com `risco` ou `segurar`), o uso do token do GitHub fora do `gh`, o comando que o git executa por configuração, variável ou subcomando (`core.fsmonitor`, `credential.helper`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `rebase -x`, `bisect run`, `submodule foreach` e afins) e a gravação do próprio gancho, do `.claude/settings*.json`, da configuração e dos ganchos do `.git/` do projeto e da configuração global do git, também por link simbólico, versão antiga (`git checkout <rev> --`, `git restore --source`), `patch`, `git apply`, `tar` e `unzip`. Comando que estoura o orçamento do gancho (mais de 200 KB, teto de leitura, mais de 8 chamadas ao `gh` e ao `git` ou 15 s no total, dentro do `timeout` de 30 s) é bloqueado. Ele só restringe: não libera merge nenhum. O que ele não consegue ler e parece merge, escrita na principal ou mexida em etiqueta de risco, ele bloqueia, com o motivo em português; texto entre aspas simples e heredoc com delimitador entre aspas (corpo de PR, comentário, mensagem de commit) são dados, não comandos. O gancho protege contra erro e contra os caminhos óbvios, não contra um agente determinado a contornar: a barreira definitiva é a proteção de branch no GitHub, no servidor. A lista do que bloqueia e do que fica de fora está no `adaptadores/claude-code/README.md`.
+- **Permissões:** o script traduz as permissões da ficha para a lista de ferramentas do agente. Cada ação no GitHub usa a ferramenta do servidor MCP do GitHub e, como reserva, o `gh` pelo Bash. Como a lista sozinha não impede o merge (o agente precisa rodar comandos), o adaptador também gera uma regra de bloqueio nas configurações do projeto, proibindo o merge na branch principal e o envio direto para ela: um gancho que vale para todos os agentes e também bloqueia o merge de quem não tem `fazer-merge` na ficha. O gancho vê o Bash, as ferramentas de edição e as ferramentas MCP e também bloqueia a escrita na principal pela API do GitHub (REST, GraphQL, `curl` e afins), a troca da base de um PR para a principal, a remoção ou edição das etiquetas de risco (nome com `risco` ou `segurar`), o uso do token do GitHub fora do `gh`, o comando que o git executa por configuração, variável ou subcomando (`core.fsmonitor`, `credential.helper`, `GIT_SSH_COMMAND`, `GIT_EDITOR`, `rebase -x`, `bisect run`, `submodule foreach` e afins) e a gravação do próprio gancho, do `.claude/settings*.json`, da configuração e dos ganchos do `.git/` do projeto e da configuração global do git, também por link simbólico, versão antiga (`git checkout <rev> --`, `git restore --source`), `patch`, `git apply`, `tar` e `unzip`. Comando que estoura o orçamento do gancho (mais de 200 KB, teto de leitura, mais de 8 chamadas ao `gh` e ao `git` ou 15 s no total, dentro do `timeout` de 30 s) é bloqueado. Ele só restringe: não libera merge nenhum. Nesta versão, o gancho ainda não tem o caminho que libera o merge automático do PR final; sem ele, todo PR final espera o dono, mesmo com o switch ligado. O que ele não consegue ler e parece merge, escrita na principal ou mexida em etiqueta de risco, ele bloqueia, com o motivo em português; texto entre aspas simples e heredoc com delimitador entre aspas (corpo de PR, comentário, mensagem de commit) são dados, não comandos. O gancho protege contra erro e contra os caminhos óbvios, não contra um agente determinado a contornar: a barreira definitiva é a proteção de branch no GitHub, no servidor. A lista do que bloqueia e do que fica de fora está no `adaptadores/claude-code/README.md`.
+- **Campos do merge automático:** o gerador valida `auto-merge-baixo`, `auto-merge-medio`, `risco-alto-caminhos`, `risco-baixo-caminhos` e `auto-merge-horario` pelas regras da seção "Merge automático" e recusa o `config.md` fora delas. Sem esses campos, gera como antes. A permissão `fazer-merge-sob-condicao: pr-final` vira só o Bash, sem a ferramenta MCP de merge.
 - **Disparo:** subagentes dentro da sessão e um comando para iniciar a feature, `/feature <pedido>`, gerado pelo script. Com ele, a sessão principal passa a ser o orquestrador e aciona os outros agentes como subagentes. A sessão principal não fica presa à lista de ferramentas da ficha; o que segura o merge na branch principal é a regra de bloqueio.
 - **Vault:** no início da sessão, um gancho gerado clona o `repositorio-de-conhecimento` do `config.md` em `.vault/`, na raiz do projeto, quando a cópia não existe. A pasta fica fora do Git do projeto. Os bibliotecários usam essa cópia.
 - **Skills:** a plataforma descobre as skills sozinha. O adaptador define o caminho da pasta de skills e a gravação da skill direto na sessão, para valer na hora.
@@ -329,7 +421,7 @@ Primeiro adaptador, com o implementador como piloto.
 
 Todas as métricas saem do GitHub, porque todo o estado passa por etiquetas, PRs e comentários com cabeçalho fixo. O próprio Mission Control (`mission-control/src/calcular.mjs`) calcula, sem modelo e ao vivo, um resumo dos últimos 7 dias, por projeto e geral, direto do GitHub. Não há repositório de dados nem publicação diária.
 
-Janela: os últimos 7 dias, comparados com os 7 dias anteriores (tendência) e com uma série diária de 7 pontos. Tempos aparecem como **mediana (p50) e p90**, não como média, para a cauda lenta não ficar escondida. Métrica de estado de agora (itens abertos) não tem período anterior nem série. O dono do projeto é marcado como responsável de uma feature em dois momentos previstos: aprovar o plano e fazer o merge. Qualquer marcação além dessas é uma **intervenção não prevista**.
+Janela: os últimos 7 dias, comparados com os 7 dias anteriores (tendência) e com uma série diária de 7 pontos. Tempos aparecem como **mediana (p50) e p90**, não como média, para a cauda lenta não ficar escondida. Métrica de estado de agora (itens abertos) não tem período anterior nem série. O dono do projeto é marcado como responsável de uma feature em dois momentos previstos: aprovar o plano e fazer o merge (quando o merge não é automático). Qualquer marcação além dessas é uma **intervenção não prevista**.
 
 | Grupo | Métrica | Definição | O que mostra |
 | --- | --- | --- | --- |
@@ -367,6 +459,10 @@ Para o script conseguir ler, os agentes escrevem marcadores fixos:
 - Tarefa de correção: "Tentativa N de 2".
 - Comentário de bloqueio: uma linha "Motivo:" com um valor da lista fechada.
 - Agente acionado: uma linha "Execução: <agente>" na issue mãe.
+- Risco declarado no plano e nos vereditos do PR final: uma linha "Risco: baixo|médio|alto".
+- Veredito do PR final: "Revisão do PR final" (com "Jurídico — " ou "Segurança — " na frente), com as linhas "Commit:" e "Risco:".
+- Classificação do PR final: uma linha "Classificação de risco: baixo|médio|alto" no PR final.
+- Merge automático feito: uma linha "Merge automático: #<PR> <sha>" no PR final e na issue mãe.
 
 Motivos de bloqueio (lista fechada):
 
@@ -387,8 +483,8 @@ Um painel web lê o GitHub ao vivo e mostra, no geral e por projeto: as métrica
 - **Estado de um agente:** ativo, esperando o dono do projeto, esperando o CI ou parado.
 - **Seções, versão 2.0:** o que quebrou; um resumo com os indicadores principais (lead time, taxa de falha de mudança, tempo de recuperação, autonomia, espera por você e falha de CI); dependência de você (com o estado do workflow, a fila por ação e "Sua vez" do item mais antigo para o mais novo); retrabalho; confiabilidade; vazão; saúde dos agentes; conhecimento; features em andamento; agentes; PRs abertos; issues abertas. O estado do workflow é derivado só da fila e dos estados das features: "fluindo sozinho" (fila vazia), "esperando você" (fila com itens) ou "parado esperando você" (fila com itens e toda feature em andamento esperando plano, merge ou destravamento). Os campos `resumo` e `dependencia` são só de apresentação, calculados no aparelho.
 - **Itens de "Sua vez":** fazer merge, aprovar plano, destravar tarefa e retomar feature (escrito pela vigia de features paradas), mais o que o painel deduz do estado do GitHub, sem depender do texto do agente: aprovar execução de workflow parada em `waiting` ou `action_required`, revisar PR em que o dono é revisor pedido ou issue e PR atribuídos a ele, e responder à revisão de um PR seu com mudanças pedidas. Um item que o bloco da issue mãe já traz não se repete.
-- **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono, bloqueada ou prova da feature falhou.
-- **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono, prova da feature em andamento ou prova da feature falhou.
+- **Estado de uma feature em andamento:** em andamento, plano aguardando o dono, aguardando o merge do dono (com "alto risco" quando a última classificação do PR final é alta), bloqueada ou prova da feature falhou.
+- **Estado de um PR aberto:** em revisão (com a rodada), aprovado, aguardando o merge do dono ("alto risco: aguardando o dono", pela classificação do PR final), prova da feature em andamento ou prova da feature falhou. Um PR final mesclado é "mesclado automaticamente" só pela linha "Merge automático:", nunca pela conta que fez o merge.
 - **Hospedagem:** página estática, sem build, em `mission-control/`, publicada no GitHub Pages do agent-core e instalável como PWA. O agent-core é público e nenhum dado real é publicado: o painel lê os repositórios dos projetos e o knowledge-vault pela API do GitHub, com um token fine-grained só de leitura (Contents, Issues, Pull requests, Actions e Metadata; Checks, se o GitHub oferecer), de validade curta, colado no aparelho. Nenhum token entra em arquivo.
 - **Limitações conhecidas:** execuções de CI com nova tentativa (`run_attempt` maior que 1) contam só a última; `Motivo:` só aceita número de issue; o CI externo é datado pelo término da checagem; em repositório público só contam marcadores de autor confiável (dono, membro, colaborador ou bot); o limite de uso que o painel acompanha é o primário (o 304 não o consome). Metas e orçamento de erro (SLO) ficam para a versão 2.1.
 - **Sem token:** o painel mostra dados de exemplo.
