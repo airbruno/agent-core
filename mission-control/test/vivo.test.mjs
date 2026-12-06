@@ -142,6 +142,8 @@ test('fonte ao vivo: classificação editada ou ausente deixa o PR final em alto
   assert.equal(await estado((rotas, comentario) => { rotas['/repos/airbruno/demo/issues/comments'][2] = comentario(7, `Classificação de risco: baixo\nCommit: ${sha}`, true); }), 'alto-risco');
   assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/issues/comments'].pop(); }), 'alto-risco');
   assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].updated_at; }), 'alto-risco');
+  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].created_at; }), 'alto-risco');
+  assert.equal(await estado((rotas) => { const x = rotas['/repos/airbruno/demo/issues/comments'][2]; delete x.created_at; delete x.updated_at; }), 'alto-risco');
   assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/pulls'][0].head.ref = 'feature/9-outra'; }), 'alto-risco');
 });
 

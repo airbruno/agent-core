@@ -109,6 +109,7 @@ const umValor = (t, campo) => { const v = valoresDe(t, campo); return v.length =
 const maisAlto = (a, b) => (ORDEM_NIVEL[a] >= ORDEM_NIVEL[b] ? a : b);
 const intacto = (c) => c.editado === false;
 const RE_REGISTRO = /registro\s*do\s*plano/i; // também mal escrito ("**Registro do plano**")
+const RE_CLASSIFICACAO = /classifica[cç][aã]o\s*de\s*risco/i; // idem ("**Classificação de risco:** baixo")
 const RE_NIVEL = /(?<![\p{L}\p{N}_])(baixo|médio|alto)(?![\p{L}\p{N}_])/gu;
 
 // Nível de um valor de "Risco:" ou "Classificação de risco:": começa com o nível; outro nível citado
@@ -150,7 +151,7 @@ export function nivelDoFinal(p, pr, mae) {
   for (const r of registros) {
     const risco = umValor(r.corpo, 'Risco');
     const ok = intacto(r) && primeiraLinha(r.corpo) === 'Registro do plano' && risco !== null
-      && umValor(r.corpo, 'Branch da feature') === pr.ramo && umValor(r.corpo, 'Jurídico') !== null;
+      && aparar(umValor(r.corpo, 'Branch da feature') ?? '', '`').trim() === pr.ramo && umValor(r.corpo, 'Jurídico') !== null;
     subir(ok ? nivelDoValor(risco) : 'alto');
   }
 
@@ -179,7 +180,8 @@ export function usaMergeAutomatico(p, pr, mae) {
   const numeros = [pr.numero, ...(mae ? [mae.numero] : [])];
   return numeros.some((n) => (p.comentarios[n] ?? []).some((c) => {
     const corpo = nfc(c.corpo);
-    return primeiraLinha(corpo).startsWith('Classificação de risco:') || RE_REGISTRO.test(corpo.replace(/[*_`#>~]/g, ''))
+    const semMarcas = corpo.replace(/[*_`#>~]/g, '');
+    return RE_CLASSIFICACAO.test(semMarcas) || RE_REGISTRO.test(semMarcas)
       || /^[ \t]*Merge automático:/m.test(corpo);
   }));
 }
@@ -572,12 +574,17 @@ export function listasDoProjeto(p, avisos, dono = null, desde = null) {
       else if (estados.includes('prova-pendente')) { estado = 'em-andamento'; detalhe = `PR final #${finais[0].numero} em verificação`; }
       else { estado = estados.includes('alto-risco') ? 'alto-risco' : 'aguardando-merge'; detalhe = `PR final #${finais[0].numero}`; }
     }
-    else if (finalAutomatico(mae)) { estado = 'mesclado-automaticamente'; detalhe = `PR final #${finalAutomatico(mae).numero}`; }
+    else if (finalAutomatico(mae)) {
+      // Entregue: some da lista 7 dias depois do merge, com a mãe aberta ou fechada.
+      const final = finalAutomatico(mae);
+      estado = desde && final.mesclado < desde ? null : 'mesclado-automaticamente';
+      detalhe = `PR final #${final.numero}`;
+    }
     else if (!refs.length) estado = esperandoVoce ? 'aguardando-plano' : 'em-andamento';
     else estado = 'em-andamento';
     const f = { projeto: p.id, nome: mae.titulo, issue: mae.numero, link: mae.link, feitas, total: refs.length, estado };
     if (detalhe) f.detalhe = detalhe;
-    features.push(f);
+    if (estado) features.push(f);
     infos.push({ mae, estado, finais, refs, esperandoVoce });
 
     for (const linha of corpoVez.split(/\r?\n/)) {

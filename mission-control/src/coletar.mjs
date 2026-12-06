@@ -125,7 +125,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     const numero = Number(c.issue_url.replace(/\/+$/, '').split('/').pop());
     // Editado: `updated_at` diferente de `created_at` (sem as datas, conta como editado). Os marcadores do
     // merge automático só valem em comentário intacto.
-    const editado = !c.created_at || !c.updated_at || c.updated_at !== c.created_at;
+    const editado = !c.created_at || c.updated_at !== c.created_at;
     (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at), editado });
   }
 

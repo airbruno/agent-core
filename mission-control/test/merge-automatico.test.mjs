@@ -292,3 +292,58 @@ test('validar: "mesclado-automaticamente" não é estado de PR aberto', () => {
   doc.escopos.teste.prs[0].estado = 'mesclado-automaticamente';
   assert.ok(validar(doc).some((e) => e.includes('estado desconhecido (mesclado-automaticamente)')));
 });
+
+// ---------- Rodada 1 da revisão ----------
+
+test('mesclada automaticamente: aparece até 7 dias depois do merge e some depois, com a mãe aberta ou fechada', () => {
+  const dias = (n) => new Date(FIM.getTime() - n * 86_400_000);
+  for (const aberta of [true, false]) {
+    for (const [n, aparece] of [[6, true], [8, false]]) {
+      const p = mesclado(undefined, undefined, { mesclado: dias(n) });
+      if (!aberta) p.issues[0] = issue(2, MAE, { aberta: false, fechada: 4 });
+      const f = escopo(p).features.filter((x) => x.issue === 2);
+      assert.equal(f.length, aparece ? 1 : 0, `mãe ${aberta ? 'aberta' : 'fechada'}, ${n} dias`);
+      if (aparece) assert.equal(f[0].estado, 'mesclado-automaticamente');
+    }
+  }
+});
+
+test('casos conservadores do registro, dos vereditos e do Risco: com dois níveis', () => {
+  const casos = {
+    'registro sem Jurídico:': (p) => { p.comentarios[2] = [c(REGISTRO.replace('\nJurídico: não', ''), 1)]; },
+    'registro em negrito junto de um válido': (p) => { p.comentarios[2] = [c(REGISTRO, 1), c(`**Registro do plano**\nBranch da feature: ${RAMO}\nRisco: baixo\nJurídico: não`, 2)]; },
+    'veredito sem Commit:': (p) => { p.comentarios[7].push(c('Revisão do PR final\nRisco: baixo\nVeredito: APROVADO\nJurídico: não', 9)); },
+    'Risco: com dois níveis no registro': (p) => { p.comentarios[2] = [c(REGISTRO.replace('Risco: baixo', 'Risco: baixo, alto no build'), 1)]; },
+    'Risco: com dois níveis no veredito': (p) => { p.comentarios[7].push(c(veredito('Revisão do PR final', { risco: 'baixo ou alto' }), 9)); },
+    'classificação com dois níveis': (p) => { p.comentarios[7].push(c(CLASSIFICACAO('baixo, talvez alto'), 11)); },
+    'comentário sem as datas': (p) => { p.comentarios[7] = p.comentarios[7].map(({ editado, ...resto }) => resto); },
+  };
+  for (const [caso, mudar] of Object.entries(casos)) {
+    const p = projeto();
+    mudar(p);
+    assert.equal(nivel(p), 'alto', caso);
+    assert.equal(estadoDoPr(p), 'alto-risco', caso);
+  }
+});
+
+test('branch do registro entre crases vale, como no gancho', () => {
+  const p = projeto();
+  p.comentarios[2] = [c(REGISTRO.replace(`Branch da feature: ${RAMO}`, `Branch da feature: \`${RAMO}\``), 1)];
+  assert.equal(nivel(p), 'baixo');
+  p.comentarios[2] = [c(REGISTRO.replace(`Branch da feature: ${RAMO}`, `Branch da feature: \`${RAMO}-outra\``), 1)];
+  assert.equal(nivel(p), 'alto');
+});
+
+test('"Merge automático:" só vale no começo de uma linha, em qualquer linha do comentário', () => {
+  const noMeio = mesclado([c(`Feito. Merge automático: #7 ${SHA}`, 13)], [c(`Feito. Merge automático: #7 ${SHA}`, 13)]);
+  assert.equal(mescladoAutomaticamente(noMeio, noMeio.prs[0], noMeio.issues[0]), false);
+  const segunda = mesclado([c(`Feito.\n${MARCA()}`, 13)], [c(`Feito.\n  ${MARCA()}`, 13)]);
+  assert.equal(mescladoAutomaticamente(segunda, segunda.prs[0], segunda.issues[0]), true);
+});
+
+test('classificação mal escrita também marca que a feature usa o merge automático', () => {
+  const p = projeto();
+  p.comentarios = { 7: [c(`**Classificação de risco:** baixo\nCommit: ${SHA}`, 10)] };
+  assert.equal(usaMergeAutomatico(p, p.prs[0], p.issues[0]), true);
+  assert.equal(estadoDoPr(p), 'alto-risco');
+});
