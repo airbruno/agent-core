@@ -107,7 +107,7 @@ O PR final de uma feature pode entrar na branch principal sem o dono do projeto,
 
 - `auto-merge-baixo` e `auto-merge-medio`, no cabeçalho do `config.md`, com os valores `sim` ou `nao`. Sem o campo, vale `nao`.
 - `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua todos os `arquivos-de-risco`. A lista fixa de alto risco vale sempre, sem precisar ser repetida ali.
-- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, não há restrição de horário.
+- `auto-merge-horario` (opcional, sem uso por padrão): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, não há restrição de horário.
 - Os switches, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local. O gate lê o cabeçalho com o mesmo leitor do gerador, do topo até a primeira linha em branco: um campo no corpo nunca vale.
 - Ligar um switch, em qualquer projeto, é um PR que muda o `config.md`: alto risco, que só o dono mescla. O agent-core nunca liga o switch.
 
@@ -119,7 +119,7 @@ O gate só trata como PR final o PR cuja base é a branch principal e cuja head 
 
 O nível do PR final é o mais alto entre:
 
-- o nível declarado no plano, na linha `Risco: baixo|médio|alto` da issue mãe. Vale o nível mais alto entre todas as versões da linha no histórico de edições da issue mãe; editar a linha depois da aprovação do dono conta como alto;
+- o nível declarado no plano, na linha `Risco: baixo|médio|alto` da issue mãe. Vale o nível mais alto entre todas as versões da linha no histórico de edições da issue mãe; uma versão da issue mãe sem a linha conta como alto (a issue mãe nasce com ela); editar a linha depois da aprovação do dono conta como alto;
 - o nível de cada veredito do PR final, na linha `Risco:`;
 - o nível de cada arquivo do PR;
 - os sinais de processo.
@@ -132,11 +132,11 @@ Nível de cada arquivo, conferido no caminho novo e, quando o arquivo é renomea
 - **Baixo:** casa com `risco-baixo-caminhos`, tem a extensão `.md` ou `.txt`, não é manifesto (`requirements*.txt`, `constraints*.txt`, `CMakeLists.txt`) e não é alto. Código nunca é baixo, e nenhum caminho é baixo por padrão.
 - **Médio:** o resto.
 
-Caminhos em `risco-alto-caminhos` e `risco-baixo-caminhos`: relativos à raiz do repositório, com `/`. `*` casa dentro de uma pasta e `**`, sozinho entre barras, casa qualquer número de pastas. Um caminho sem curinga vale o arquivo ou a pasta inteira com esse nome (`docs` e `docs/` casam com tudo dentro de `docs/`). A lista fixa, `risco-alto-caminhos` e `arquivos-de-risco` casam sem diferenciar maiúsculas e minúsculas, depois da normalização Unicode (NFC), porque o disco do macOS não diferencia; `risco-baixo-caminhos` diferencia. O gerador recusa caminho absoluto, `.`, `..`, `\`, pasta vazia, outros curingas (`?`, `[]`, `{}`, `!`) e `**` colado a outro texto; em `risco-baixo-caminhos`, também curinga na primeira pasta (`*`, `**`, `*.md`), por ser amplo demais, caminho que cai na lista fixa e manifesto.
+Caminhos em `risco-alto-caminhos` e `risco-baixo-caminhos`: relativos à raiz do repositório, com `/`. `*` casa dentro de uma pasta e `**`, sozinho entre barras, casa qualquer número de pastas. Um caminho sem curinga vale o arquivo ou a pasta inteira com esse nome (`docs` e `docs/` casam com tudo dentro de `docs/`). A lista fixa, `risco-alto-caminhos` e `arquivos-de-risco` casam sem diferenciar maiúsculas e minúsculas, sem os caracteres invisíveis (categoria Unicode Cf) e depois da normalização Unicode (NFC), porque o disco do macOS não diferencia; `risco-baixo-caminhos` diferencia, e um caminho com caractere invisível nunca é baixo. O gerador recusa caminho absoluto, `.`, `..`, `\`, pasta vazia, outros curingas (`?`, `[]`, `{}`, `!`) e `**` colado a outro texto; em `risco-baixo-caminhos`, também curinga na primeira pasta (`*`, `**`, `*.md`), por ser amplo demais, caminho que cai na lista fixa e manifesto.
 
 Lista fixa de alto risco, que nenhum `config.md` desliga:
 
-- Pastas, em qualquer nível: `**/.claude/**` (agentes, ganchos, `settings*.json`, `agent-core.json` e skills), `**/.agent-core/**`, `**/.github/**`, `**/.githooks/**`, `**/.husky/**`, `**/.vscode/**`, `**/.devcontainer/**`, `**/ci_scripts/**` e a pasta de skills do projeto.
+- Pastas, em qualquer nível: `**/.claude/**` (agentes, ganchos, `settings*.json`, `agent-core.json` e skills), `**/.agent-core/**`, `**/.github/**`, `**/.githooks/**`, `**/.husky/**`, `**/.vscode/**`, `**/.devcontainer/**`, `**/ci_scripts/**` e a pasta de skills do projeto (no adaptador do Claude Code, as skills do projeto ficam em `.claude/`).
 - Arquivos, em qualquer pasta: `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.gitattributes`, `.gitmodules` e `.npmrc`.
 - Na raiz: `config.md`.
 - O agent-core inteiro (contrato, contratos, fichas, esquema, gancho e gerador) e o repositório de teste: todo PR neles é de alto risco.
@@ -175,6 +175,7 @@ O que o gate considera:
 
 - Todos os vereditos do PR final com `Commit:` igual ao commit atual. O mais restritivo vence: qualquer `Veredito:` que não seja APROVADO, ou um `Risco: alto`, deixa o PR final para o dono. Um commit novo pede vereditos novos, no sha novo.
 - Só valem comentários publicados pela conta dos agentes. Um comentário de veredito editado conta como alto.
+- Um veredito da conta do dono no commit atual só restringe, nunca libera: o `Risco:` dele conta no nível, e um `Veredito:` que não seja APROVADO deixa o PR final para o dono. Ele nunca supre um veredito exigido.
 - Com uma conta só para todos os agentes, a autoria entre eles não é verificável: o orquestrador poderia publicar o veredito de um revisor que não rodou. O contrato aceita esse limite com a conta própria dos agentes (gate 8); separar a autoria pede uma conta ou um GitHub App por revisor. Enquanto os agentes publicarem com a conta do dono, os gates 5 e 8 não se cumprem e não há merge automático.
 
 O orquestrador escreve no PR final um comentário que começa com a linha `Classificação de risco: baixo|médio|alto`, seguida de `Commit: <sha>` e dos motivos (caminhos, sinais e vereditos). O comentário é informativo: quem decide é o gate, em código.
@@ -185,9 +186,9 @@ O merge automático só acontece com todos os gates verdes, conferidos em códig
 
 1. Nível baixo com `auto-merge-baixo: sim`, ou nível médio com `auto-merge-medio: sim`.
 2. Os vereditos exigidos do PR final (seção "Vereditos do PR final"), todos com `Veredito: APROVADO` e `Commit:` igual ao commit atual do PR, e nenhum veredito do commit atual mais restritivo.
-3. Nenhum DONO DECIDE na feature.
-4. A prova da feature e os checks do PR aprovados no commit atual.
-5. Nenhuma etiqueta `risco:alto` ou `segurar` no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
+3. Nenhum DONO DECIDE na feature. Conta a expressão em qualquer lugar de um comentário do jurídico (o que começa com "Jurídico"), no PR final ou num PR de tarefa.
+4. A prova da feature e os checks do PR aprovados no commit atual: todos os checks do commit atual com sucesso (na fila, em andamento ou sem conclusão não valem) e, com `ci-externo` no `config.md`, um check desse CI, com o app ou o nome do check igual ao valor do campo, com sucesso. Um PR final que só toca `pastas-sem-build`, no caminho novo e no antigo, não exige o check do `ci-externo`; os outros checks do commit atual continuam exigidos.
+5. Nenhuma etiqueta com `risco` ou `segurar` no nome (como `risco:alto`, `risco: alto` e `segurar-merge`, a mesma regra do gancho) no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
 6. Dentro de `auto-merge-horario`, quando o campo existe.
 7. Dentro do teto diário de 100 merges automáticos por projeto. As features abertas a partir do mesmo pedido contam juntas.
 8. Os agentes publicam com uma conta própria, separada da conta do dono, e a aprovação do dono só vale como evento da conta dele.
@@ -216,7 +217,7 @@ Cada agente é definido por uma ficha com cinco campos:
    - Consultar o bibliotecário antes de planejar.
    - Dividir as tarefas seguindo as regras de divisão.
    - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
-   - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco; editar a linha depois da aprovação do dono também. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
+   - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, em qualquer versão da issue mãe, a feature é alto risco (a issue mãe nasce com ela); editar a linha depois da aprovação do dono também. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
    - Esperar a aprovação do dono do projeto antes de criar as sub-issues e iniciar a implementação.
    - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
@@ -421,7 +422,7 @@ Seis perguntas ao dono do projeto, cada uma com resposta padrão para ele só co
 5. Se existe um CI externo para a prova da feature.
 6. Merge automático do PR final, com o parecer positivo dos revisores: não, só baixo risco, ou baixo e médio risco. Padrão: não. Alto risco sempre espera o dono do projeto.
 
-O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de alto risco (o que o merge dispara em produção, financeiro, dados, acesso, regulado) e os de baixo risco, e pergunta o horário em que o merge automático pode acontecer.
+O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de alto risco (o que o merge dispara em produção, financeiro, dados, acesso, regulado) e os de baixo risco. O setup não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 
 Um projeto já configurado liga ou desliga o merge automático por um PR que muda o `config.md`, que é de alto risco e só o dono mescla.
 

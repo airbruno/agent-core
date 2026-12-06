@@ -150,6 +150,19 @@ class TestNivel(Base):
     def test_arquivos_de_risco(self):
         self.nivel(com_arquivos(arquivo("Package-Lock.json")), risco.ALTO)
 
+    def test_arquivos_de_risco_sem_repetir_em_risco_alto_caminhos(self):
+        d = com_arquivos(arquivo("app/Package.resolved"))
+        d["config_principal"] = (
+            "projeto: app\nplataforma: claude-code\nversao-agent-core: v6\nbranch-principal: main\n"
+            "arquivos-de-risco: app/Package.resolved\nauto-merge-baixo: sim\nrisco-baixo-caminhos: docs/\n")
+        self.nivel(d, risco.ALTO)
+
+    def test_caracteres_invisiveis_no_caminho(self):
+        self.nivel(com_arquivos(arquivo("docs/.c\u200claude/x.md")), risco.ALTO)
+        self.nivel(com_arquivos(arquivo("docs/CLAUDE\u200b.md")), risco.ALTO)
+        self.nivel(com_arquivos(arquivo("src/paga\u200dmentos/x.py")), risco.ALTO)
+        self.nivel(com_arquivos(arquivo("docs/gu\u200bia.md")), risco.MEDIO)
+
     def test_arquivos_de_risco_fora_da_sintaxe_e_alto(self):
         d = base()
         d["config_principal"] = CONFIG.replace("arquivos-de-risco: package-lock.json",
@@ -337,6 +350,17 @@ class TestGates(Base):
         r = self.falha(com_arquivos(arquivo("config.md")), 1)
         self.assertEqual(r["nivel"], risco.ALTO)
 
+    def test_nivel_alto_nunca_mescla_mesmo_sem_o_gate_do_switch(self):
+        original = risco._Avaliacao.gate_switch
+        risco._Avaliacao.gate_switch = lambda self: None
+        try:
+            r = risco.avaliar(com_arquivos(arquivo("config.md")))
+        finally:
+            risco._Avaliacao.gate_switch = original
+        self.assertEqual(r["nivel"], risco.ALTO)
+        self.assertEqual(r["gates"], {}, r)
+        self.assertFalse(r["pode_mesclar"])
+
     def test_gate_2_falta_veredito_exigido(self):
         for i in [1, 2]:
             with self.subTest(i=i):
@@ -396,6 +420,21 @@ class TestGates(Base):
                 d["comentarios_pr_final"].append(veredito("Jurídico — Revisão do PR final"))
                 self.assertTrue(risco.avaliar(d)["pode_mesclar"], risco.avaliar(d))
 
+    def test_gate_2_dono_so_restringe(self):
+        d = base()
+        d["comentarios_pr_final"].append(veredito("Segurança — Revisão do PR final", resultado="MUDANÇAS NECESSÁRIAS",
+                                                  autor="dono"))
+        self.falha(d, 2)
+        d = base()
+        d["comentarios_pr_final"].append(veredito("Revisão do PR final", risco_="médio", autor="Dono", juridico="não"))
+        self.nivel(d, risco.MEDIO)
+        d = base()
+        d["comentarios_pr_final"].append(veredito("Revisão do PR final", risco_="alto", autor="dono", juridico="não"))
+        self.nivel(d, risco.ALTO)
+        d = base()
+        d["comentarios_pr_final"][2] = veredito("Segurança — Revisão do PR final", autor="dono")
+        self.falha(d, 2)
+
     def test_gate_3_dono_decide(self):
         for onde in ["comentarios_tarefas", "comentarios_pr_final"]:
             with self.subTest(onde=onde):
@@ -422,8 +461,36 @@ class TestGates(Base):
         del d["checks"]
         self.falha(d, 4)
 
+    def test_gate_4_prova_da_feature_do_ci_externo(self):
+        def com_ci(*arquivos, checks):
+            d = com_arquivos(*arquivos) if arquivos else base()
+            d["config_principal"] = CONFIG.replace("branch-principal", "ci-externo: xcode-cloud\n"
+                                                   "pastas-sem-build: docs, notas\nbranch-principal")
+            d["checks"] = checks
+            return d
+
+        ci_ok = {"nome": "CI ok", "app": "github-actions", "sha": SHA, "conclusao": "success"}
+        prova = {"nome": "Logbook | Build", "app": "xcode-cloud", "sha": SHA, "conclusao": "success"}
+        src = arquivo("src/app.py")
+        # Sem a prova, um check qualquer verde não basta.
+        self.falha(com_ci(src, checks=[ci_ok]), 4)
+        self.falha(com_ci(src, checks=[ci_ok, {**prova, "conclusao": "in_progress"}]), 4)
+        self.falha(com_ci(src, checks=[ci_ok, {**prova, "sha": SHA_VELHO}]), 4)
+        self.assertTrue(risco.avaliar(com_ci(src, checks=[ci_ok, prova]))["pode_mesclar"])
+        self.assertTrue(risco.avaliar(com_ci(src, checks=[ci_ok, {**prova, "app": None, "nome": "Xcode-Cloud"}]))
+                        ["pode_mesclar"])
+        # Só pastas-sem-build: a prova externa não é exigida, os checks do commit atual sim.
+        self.assertTrue(risco.avaliar(com_ci(checks=[ci_ok]))["pode_mesclar"])
+        self.falha(com_ci(checks=[]), 4)
+        self.falha(com_ci(checks=[{**ci_ok, "conclusao": "failure"}]), 4)
+        # Um arquivo fora delas (ou renomeado de fora) volta a exigir a prova.
+        self.falha(com_ci(arquivo("docs/a.md"), src, checks=[ci_ok]), 4)
+        self.falha(com_ci(arquivo("docs/a.md", "renamed", "src/a.md"), checks=[ci_ok]), 4)
+        self.falha(com_ci(arquivo("Docs/a.md"), checks=[ci_ok]), 4)
+
     def test_gate_5_etiquetas(self):
-        for onde, nome in [("pr", "segurar"), ("issue_mae", "risco:alto"), ("pr", "Risco:Alto")]:
+        for onde, nome in [("pr", "segurar"), ("issue_mae", "risco:alto"), ("pr", "Risco:Alto"),
+                           ("pr", "risco: alto"), ("issue_mae", "segurar-merge"), ("pr", "seg\u200burar")]:
             with self.subTest(onde=onde, nome=nome):
                 d = base()
                 d["etiquetas"][onde].append(nome)
@@ -436,6 +503,9 @@ class TestGates(Base):
                 d["eventos_de_etiqueta"] += [{"acao": "labeled", "etiqueta": "segurar", "ator": "dono"},
                                              {"acao": "unlabeled", "etiqueta": "segurar", "ator": ator}]
                 self.falha(d, 5)
+        d = base()
+        d["eventos_de_etiqueta"].append({"acao": "unlabeled", "etiqueta": "Risco: Alto", "ator": "agentes"})
+        self.falha(d, 5)
         d = base()
         d["eventos_de_etiqueta"] += [{"acao": "labeled", "etiqueta": "segurar", "ator": "agentes"},
                                      {"acao": "unlabeled", "etiqueta": "segurar", "ator": "Dono"}]

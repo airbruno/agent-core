@@ -25,7 +25,8 @@ Uso:
   comentarios_pr_final   [{"autor", "corpo", "editado"}] do PR final.
   comentarios_tarefas    [{"autor", "corpo"}] dos PRs de tarefa da feature.
   sub_issues             [corpo] das sub-issues da feature.
-  checks                 [{"nome", "sha", "conclusao"}] do PR final.
+  checks                 [{"nome", "app", "sha", "conclusao"}] do PR final, todos os do commit atual
+                         (app: slug do GitHub App que publicou o check).
   etiquetas              {"pr": [nome], "issue_mae": [nome]}.
   eventos_de_etiqueta    [{"acao": "labeled"|"unlabeled", "etiqueta", "ator"}] do PR final e da issue mãe.
   conta_dos_agentes      login da conta com que os agentes publicam.
@@ -54,7 +55,8 @@ TETO_DIARIO = 100
 LIMITE_DE_ARQUIVOS = 3000
 # Todo PR no agent-core e no repositório de teste é de alto risco.
 REPOSITORIOS_SEMPRE_ALTO = {"agent-core", "agent-core-teste"}
-ETIQUETAS_QUE_SEGURAM = {"risco:alto", "segurar"}
+# Etiquetas que seguram o merge automático: a mesma regra ampla do gancho (de_risco), nome com "risco" ou "segurar".
+PALAVRAS_QUE_SEGURAM = ("risco", "segurar")
 EXTENSOES_BAIXO = (".md", ".txt")
 MODOS = {"100644", "100755", "120000", "160000"}
 MODOS_ALTO = {"120000": "link simbólico", "160000": "submódulo"}
@@ -72,6 +74,21 @@ class DadoIlegivel(Exception):
 
 def _nfc(texto):
     return unicodedata.normalize("NFC", texto)
+
+
+def _sem_invisiveis(texto):
+    """Tira os caracteres de formatação invisíveis (categoria Cf, como o U+200C), que o HFS+ ignorava."""
+    return "".join(c for c in texto if unicodedata.category(c) != "Cf")
+
+
+def _alto_sem_caixa(texto):
+    """Forma de comparar com as listas de alto risco: sem invisíveis, NFC e sem diferenciar maiúsculas."""
+    return gerar._sem_caixa(_sem_invisiveis(texto))
+
+
+def etiqueta_que_segura(nome):
+    nome = _alto_sem_caixa(nome)
+    return any(p in nome for p in PALAVRAS_QUE_SEGURAM)
 
 
 def _texto(valor, nome):
@@ -118,15 +135,16 @@ def casa_caminho(padrao, caminho, sem_caixa, pasta_inteira):
     """Diz se o caminho de arquivo casa com o padrão da sintaxe do contrato.
 
     sem_caixa: compara sem diferenciar maiúsculas, depois de NFC (lista fixa, risco-alto-caminhos e
-    arquivos-de-risco); sem ele, compara o texto como veio (risco-baixo-caminhos).
+    arquivos-de-risco), sem os caracteres invisíveis; sem ele, compara o texto como veio
+    (risco-baixo-caminhos e pastas-sem-build).
     pasta_inteira: o padrão casa também com uma pasta acima do arquivo. O contrato garante isso para o
     padrão sem curinga; nas listas de alto risco vale também com curinga, porque casar mais é mais restritivo.
     """
     segs_padrao = gerar._segmentos_do_caminho("caminho de risco", padrao)
     segs_caminho = _segmentos_do_arquivo(caminho)
     if sem_caixa:
-        segs_padrao = [gerar._sem_caixa(s) for s in segs_padrao]
-        segs_caminho = [gerar._sem_caixa(s) for s in segs_caminho]
+        segs_padrao = [_alto_sem_caixa(s) for s in segs_padrao]
+        segs_caminho = [_alto_sem_caixa(s) for s in segs_caminho]
     if pasta_inteira:
         return any(_casa_segmentos(segs_padrao, segs_caminho[:k]) for k in range(1, len(segs_caminho) + 1))
     return _casa_segmentos(segs_padrao, segs_caminho)
@@ -135,13 +153,14 @@ def casa_caminho(padrao, caminho, sem_caixa, pasta_inteira):
 def nivel_do_caminho(caminho, cfg):
     """Nível de um caminho de arquivo pela lista fixa e pelas listas do config.md."""
     segs = _segmentos_do_arquivo(caminho)
-    if gerar.na_lista_fixa(segs):
+    if gerar.na_lista_fixa([_sem_invisiveis(s) for s in segs]):
         return ALTO, f"{caminho}: lista fixa de alto risco"
     for campo in ("risco-alto-caminhos", "arquivos-de-risco"):
         for padrao in cfg.get(campo, []):
             if casa_caminho(padrao, caminho, sem_caixa=True, pasta_inteira=True):
                 return ALTO, f"{caminho}: {campo} ({padrao})"
-    baixo = (caminho.endswith(EXTENSOES_BAIXO) and not gerar.e_manifesto_txt(segs[-1])
+    baixo = (caminho.endswith(EXTENSOES_BAIXO) and _sem_invisiveis(caminho) == caminho
+             and not gerar.e_manifesto_txt(segs[-1])
              and any(casa_caminho(p, caminho, sem_caixa=False, pasta_inteira="*" not in p)
                      for p in cfg.get("risco-baixo-caminhos", [])))
     return (BAIXO, None) if baixo else (MEDIO, f"{caminho}: fora de risco-baixo-caminhos ou não é .md/.txt")
@@ -322,6 +341,9 @@ class _Avaliacao:
     def vereditos(self):
         self.lidos = []
         agentes = gerar._sem_caixa(_texto(self.d.get("conta_dos_agentes"), "conta_dos_agentes"))
+        dono = self.d.get("dono")
+        dono = gerar._sem_caixa(dono) if isinstance(dono, str) and dono else None
+        sha = _texto(self.d["pr"].get("sha"), "sha do PR").lower()
         for comentario in _lista(self.d.get("comentarios_pr_final"), "comentários do PR final"):
             if not isinstance(comentario, dict):
                 raise DadoIlegivel("comentário do PR final ilegível")
@@ -329,18 +351,29 @@ class _Avaliacao:
             if veredito is None:
                 continue
             autor = comentario.get("autor")
-            if not isinstance(autor, str) or gerar._sem_caixa(autor) != agentes:
+            autor = gerar._sem_caixa(autor) if isinstance(autor, str) else None
+            if autor is not None and autor == dono and autor != agentes:
+                self.restringir_pelo_dono(veredito, sha)
+            if autor is None or autor != agentes:
                 continue  # só valem os comentários da conta dos agentes
             if veredito["editado"]:
                 self.subir(ALTO, f"veredito editado ({veredito['tipo']})")
             if "ilegivel" in veredito:
                 self.subir(ALTO, f"veredito ilegível ({veredito['tipo']}): {veredito['ilegivel']}")
             self.lidos.append(veredito)
-        sha = _texto(self.d["pr"].get("sha"), "sha do PR").lower()
         self.atuais = [v for v in self.lidos if v.get("commit") == sha]
         for v in self.atuais:
             if "ilegivel" not in v:
                 self.subir(v["risco"], f"veredito ({v['tipo']}) com Risco: {v['risco']}")
+
+    def restringir_pelo_dono(self, veredito, sha):
+        """Um veredito da conta do dono no commit atual só restringe: sobe o nível e, se não aprova, falha o gate 2.
+        Nunca conta como veredito exigido."""
+        if "ilegivel" in veredito or veredito.get("commit") != sha:
+            return
+        self.subir(veredito["risco"], f"comentário do dono com Risco: {veredito['risco']}")
+        if veredito["veredito"] != "APROVADO":
+            self.falha(2, f"comentário do dono com Veredito: {veredito['veredito']}")
 
     def sinais(self):
         for comentario in _lista(self.d.get("comentarios_tarefas"), "comentários dos PRs de tarefa"):
@@ -396,11 +429,40 @@ class _Avaliacao:
         checks = _lista(self.d.get("checks"), "checks")
         if not checks:
             self.falha(4, "nenhum check no commit atual")
+        verdes = []
         for c in checks:
             if not isinstance(c, dict) or not isinstance(c.get("sha"), str) or c["sha"].lower() != sha:
                 self.falha(4, f"check fora do commit atual ou ilegível: {c!r}")
-            elif c.get("conclusao") != "success":
+            elif c.get("conclusao") != "success":  # queued, in_progress e sem conclusão também falham
                 self.falha(4, f"check {c.get('nome')!r} sem sucesso ({c.get('conclusao')!r})")
+            else:
+                verdes.append(c)
+        ci = self.cfg.get("ci-externo")
+        if ci and not self.so_pastas_sem_build():
+            alvo = gerar._sem_caixa(ci.strip())
+            if not any(alvo in (gerar._sem_caixa(str(c.get("app") or "")), gerar._sem_caixa(str(c.get("nome") or "")))
+                       for c in verdes):
+                self.falha(4, f"sem a prova da feature: nenhum check do ci-externo ({ci}) com sucesso no commit atual")
+
+    def so_pastas_sem_build(self):
+        """Diz se todo arquivo do PR, no caminho novo e no antigo, está em pastas-sem-build. Na dúvida, não."""
+        try:
+            pastas = self.cfg.get("pastas-sem-build", [])
+            arquivos = _lista(self.d.get("arquivos"), "arquivos")
+            if not pastas or not arquivos:
+                return False
+            for arquivo in arquivos:
+                caminhos = [arquivo["filename"]]
+                if arquivo.get("previous_filename") is not None:
+                    caminhos.append(arquivo["previous_filename"])
+                for caminho in caminhos:
+                    if (not isinstance(caminho, str) or _sem_invisiveis(caminho) != caminho
+                            or not any(casa_caminho(p, caminho, sem_caixa=False, pasta_inteira="*" not in p)
+                                       for p in pastas)):
+                        return False
+            return True
+        except Exception:
+            return False
 
     def gate_etiquetas(self):
         etiquetas = self.d.get("etiquetas")
@@ -409,13 +471,13 @@ class _Avaliacao:
         dono = gerar._sem_caixa(_texto(self.d.get("dono"), "dono"))
         for onde in ("pr", "issue_mae"):
             for nome in _lista(etiquetas.get(onde), f"etiquetas ({onde})"):
-                if gerar._sem_caixa(_texto(nome, "etiqueta").strip()) in ETIQUETAS_QUE_SEGURAM:
+                if etiqueta_que_segura(_texto(nome, "etiqueta")):
                     self.falha(5, f"etiqueta {nome} ({onde})")
         for evento in _lista(self.d.get("eventos_de_etiqueta"), "eventos de etiqueta"):
             if not isinstance(evento, dict) or evento.get("acao") not in ("labeled", "unlabeled"):
                 raise DadoIlegivel(f"evento de etiqueta ilegível: {evento!r}")
-            nome = gerar._sem_caixa(_texto(evento.get("etiqueta"), "etiqueta do evento").strip())
-            if evento["acao"] == "unlabeled" and nome in ETIQUETAS_QUE_SEGURAM:
+            nome = _texto(evento.get("etiqueta"), "etiqueta do evento")
+            if evento["acao"] == "unlabeled" and etiqueta_que_segura(nome):
                 ator = evento.get("ator")
                 if not isinstance(ator, str) or gerar._sem_caixa(ator) != dono:
                     self.falha(5, f"etiqueta {evento['etiqueta']} removida por outra conta ({ator!r})")

@@ -19,7 +19,7 @@ Qualquer orquestrador, em qualquer plataforma, deve conseguir retomar o trabalho
 ## O que mais é registrado na issue mãe
 
 - **Plano:** o orquestrador escreve o plano na issue mãe e o envia ao revisor de plano antes de mostrá-lo ao dono do projeto.
-- **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco. Vale o nível mais alto entre todas as versões da linha no histórico de edições; editar a linha depois da aprovação do dono conta como alto. Dividir um pedido em várias features para ficar abaixo de um limite é proibido; o revisor de plano aponta.
+- **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, em qualquer versão da issue mãe, a feature é alto risco (a issue mãe nasce com ela). Vale o nível mais alto entre todas as versões da linha no histórico de edições; editar a linha depois da aprovação do dono conta como alto. Dividir um pedido em várias features para ficar abaixo de um limite é proibido; o revisor de plano aponta.
 - **Branch da feature:** o orquestrador registra a branch da feature na linha `Branch da feature: <nome>`. O gate só trata como PR final o PR com essa head, no mesmo repositório (não de um fork), e a base na principal.
 - **Veredito do revisor de plano:** PLANO APROVADO ou AJUSTES NECESSÁRIOS, com a lista de pontos, como comentário na issue mãe.
 - **Execuções:** a cada agente acionado, o orquestrador registra uma linha `Execução: <agente>` na issue mãe.
@@ -45,5 +45,5 @@ O resultado de um CI externo no PR final para a branch principal, quando o proje
 
 O PR final de risco baixo ou médio pode entrar na branch principal sem o dono, com todos os gates verdes; alto risco só com o dono. O texto completo (switches, níveis, lista fixa de alto risco, sinais e gates) está no `docs/CONTRATO.md`, seção "Merge automático". O que fica registrado:
 
-- **Etiquetas:** `risco:alto` ou `segurar` na issue mãe ou no PR final seguram o merge automático; a remoção delas só vale feita pela conta do dono.
+- **Etiquetas:** etiquetas com `risco` ou `segurar` no nome (`risco:alto`, `segurar`) na issue mãe ou no PR final seguram o merge automático; a remoção delas só vale feita pela conta do dono.
 - **Merge automático feito:** a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.
