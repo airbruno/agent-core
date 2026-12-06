@@ -62,7 +62,7 @@ def base():
         ],
         "comentarios_tarefas": [{"autor": "agentes", "corpo": "Rodada 1 de 3\n\nVeredito: APROVADO"}],
         "sub_issues": ["Contexto: guia.\n\nCritério de pronto: guia escrito."],
-        "checks": [{"nome": "CI ok", "sha": SHA, "conclusao": "success"}],
+        "checks": [{"nome": "CI ok", "app": "github-actions", "sha": SHA, "conclusao": "success"}],
         "etiquetas": {"pr": [], "issue_mae": ["agente:revisao"]},
         "eventos_de_etiqueta": [{"acao": "labeled", "etiqueta": "agente:revisao", "ator": "agentes"}],
         "conta_dos_agentes": "agentes",
@@ -447,11 +447,14 @@ class TestGates(Base):
                 self.assertEqual(r["nivel"], risco.ALTO)
 
     def test_gate_4_checks(self):
-        casos = [[], [{"nome": "CI ok", "sha": SHA, "conclusao": "failure"}],
-                 [{"nome": "CI ok", "sha": SHA, "conclusao": None}],
-                 [{"nome": "CI ok", "sha": SHA_VELHO, "conclusao": "success"}],
-                 [{"nome": "CI ok", "sha": SHA, "conclusao": "success"},
-                  {"nome": "Xcode Cloud", "sha": SHA, "conclusao": "skipped"}]]
+        ok = {"nome": "CI ok", "app": "github-actions", "sha": SHA, "conclusao": "success"}
+        casos = [[], [{**ok, "conclusao": "failure"}], [{**ok, "conclusao": None}], [{**ok, "sha": SHA_VELHO}],
+                 [{**ok, "conclusao": "skipped"}], [{**ok, "conclusao": "neutral"}],
+                 [{**ok, "app": "outro-app"}], [{**ok, "nome": "ci ok"}], [{**ok, "app": None}],
+                 [{"nome": "Testes", "app": "github-actions", "sha": SHA, "conclusao": "success"}],
+                 [ok, {**ok, "conclusao": "failure"}]]
+        for outra in ["failure", "cancelled", "timed_out", "action_required", "stale", None, "queued"]:
+            casos.append([ok, {"nome": "Outro", "app": "github-actions", "sha": SHA, "conclusao": outra}])
         for checks in casos:
             with self.subTest(checks=checks):
                 d = base()
@@ -460,6 +463,38 @@ class TestGates(Base):
         d = base()
         del d["checks"]
         self.falha(d, 4)
+
+    def test_gate_4_checks_reais_do_logbook(self):
+        # Check runs do commit de um PR final do Logbook (PR #416): os pulados por filtro de caminho não seguram.
+        reais = [
+            {"nome": "CI ok", "app": "github-actions", "conclusao": "success"},
+            {"nome": "Typecheck e testes", "app": "github-actions", "conclusao": "success"},
+            {"nome": "Family app (build)", "app": "github-actions", "conclusao": "skipped"},
+            {"nome": "Firestore security rules (emulator)", "app": "github-actions", "conclusao": "skipped"},
+            {"nome": "Android capture module", "app": "github-actions", "conclusao": "skipped"},
+            {"nome": "Logbook | Prova da feature (PR) | Build - iOS", "app": "xcode-cloud", "conclusao": "success"},
+        ]
+        d = com_arquivos(arquivo("src/app.py"))
+        d["config_principal"] = CONFIG.replace("branch-principal", "ci-externo: xcode-cloud\nbranch-principal")
+        d["checks"] = [{**c, "sha": SHA} for c in reais]
+        r = risco.avaliar(d)
+        self.assertTrue(r["pode_mesclar"], r)
+        self.assertNotIn(4, r["gates"], r)
+        sem_prova = copy.deepcopy(d)
+        sem_prova["checks"] = sem_prova["checks"][:-1]
+        self.falha(sem_prova, 4)
+        prova_em_andamento = copy.deepcopy(d)
+        prova_em_andamento["checks"][-1]["conclusao"] = None
+        self.falha(prova_em_andamento, 4)
+        prova_pulada = copy.deepcopy(d)
+        prova_pulada["checks"][-1]["conclusao"] = "skipped"
+        self.falha(prova_pulada, 4)
+        sem_ci_ok = copy.deepcopy(d)
+        sem_ci_ok["checks"] = sem_ci_ok["checks"][1:]
+        self.falha(sem_ci_ok, 4)
+        cancelado = copy.deepcopy(d)
+        cancelado["checks"][2]["conclusao"] = "cancelled"
+        self.falha(cancelado, 4)
 
     def test_gate_4_prova_da_feature_do_ci_externo(self):
         def com_ci(*arquivos, checks):

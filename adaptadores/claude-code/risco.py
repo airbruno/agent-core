@@ -25,8 +25,9 @@ Uso:
   comentarios_pr_final   [{"autor", "corpo", "editado"}] do PR final.
   comentarios_tarefas    [{"autor", "corpo"}] dos PRs de tarefa da feature.
   sub_issues             [corpo] das sub-issues da feature.
-  checks                 [{"nome", "app", "sha", "conclusao"}] do PR final, todos os do commit atual
-                         (app: slug do GitHub App que publicou o check).
+  checks                 [{"nome", "app", "sha", "conclusao"}] do PR final, todos os check runs do commit atual
+                         (GET /commits/{sha}/check-runs, paginado inteiro): nome = name, app = app.slug,
+                         conclusao = conclusion (None na fila ou em andamento).
   etiquetas              {"pr": [nome], "issue_mae": [nome]}.
   eventos_de_etiqueta    [{"acao": "labeled"|"unlabeled", "etiqueta", "ator"}] do PR final e da issue mãe.
   conta_dos_agentes      login da conta com que os agentes publicam.
@@ -55,6 +56,12 @@ TETO_DIARIO = 100
 LIMITE_DE_ARQUIVOS = 3000
 # Todo PR no agent-core e no repositório de teste é de alto risco.
 REPOSITORIOS_SEMPRE_ALTO = {"agent-core", "agent-core-teste"}
+# Agregador de CI que todo projeto precisa ter para o merge automático (contrato, gate 4).
+CHECK_CI_OK = "CI ok"
+APP_CI_OK = "github-actions"
+# Conclusões dos outros checks do commit atual que não seguram o gate 4 (por exemplo, job pulado por filtro de
+# caminho). Qualquer outra (failure, cancelled, timed_out, action_required, stale, na fila, em andamento) segura.
+CONCLUSOES_QUE_NAO_SEGURAM = {"success", "skipped", "neutral"}
 # Etiquetas que seguram o merge automático: a mesma regra ampla do gancho (de_risco), nome com "risco" ou "segurar".
 PALAVRAS_QUE_SEGURAM = ("risco", "segurar")
 EXTENSOES_BAIXO = (".md", ".txt")
@@ -429,19 +436,24 @@ class _Avaliacao:
         checks = _lista(self.d.get("checks"), "checks")
         if not checks:
             self.falha(4, "nenhum check no commit atual")
-        verdes = []
+        validos = []
         for c in checks:
             if not isinstance(c, dict) or not isinstance(c.get("sha"), str) or c["sha"].lower() != sha:
                 self.falha(4, f"check fora do commit atual ou ilegível: {c!r}")
-            elif c.get("conclusao") != "success":  # queued, in_progress e sem conclusão também falham
-                self.falha(4, f"check {c.get('nome')!r} sem sucesso ({c.get('conclusao')!r})")
+            elif c.get("conclusao") not in CONCLUSOES_QUE_NAO_SEGURAM:  # sem conclusão: na fila ou em andamento
+                self.falha(4, f"check {c.get('nome')!r} segura o merge ({c.get('conclusao')!r})")
             else:
-                verdes.append(c)
+                validos.append(c)
+        # O agregador "CI ok" do GitHub Actions: nome e app, os dois; todos os que existirem com sucesso.
+        ci_ok = [c for c in validos if c.get("nome") == CHECK_CI_OK and c.get("app") == APP_CI_OK]
+        if not ci_ok or any(c.get("conclusao") != "success" for c in ci_ok):
+            self.falha(4, f"sem o check {CHECK_CI_OK!r} ({APP_CI_OK}) com sucesso no commit atual")
         ci = self.cfg.get("ci-externo")
         if ci and not self.so_pastas_sem_build():
             alvo = gerar._sem_caixa(ci.strip())
-            if not any(alvo in (gerar._sem_caixa(str(c.get("app") or "")), gerar._sem_caixa(str(c.get("nome") or "")))
-                       for c in verdes):
+            if not any(c.get("conclusao") == "success"
+                       and alvo in (gerar._sem_caixa(str(c.get("app") or "")), gerar._sem_caixa(str(c.get("nome") or "")))
+                       for c in validos):
                 self.falha(4, f"sem a prova da feature: nenhum check do ci-externo ({ci}) com sucesso no commit atual")
 
     def so_pastas_sem_build(self):
