@@ -12,19 +12,26 @@ Bloqueia, em qualquer sessão ou subagente do projeto:
 - o token do GitHub nas mãos de outro programa (gh auth token e afins);
 - a gravação do próprio gancho, do .claude/settings*.json e do .git do projeto.
 
-Só restringe: nada aqui libera um merge. Na dúvida (comando que não dá para
+Libera uma coisa só: o merge automático do PR final, na forma exata
+`gh pr merge <n> --squash --match-head-commit <sha>`, quando o risco.py dá
+todos os gates verdes com os dados lidos da API do GitHub e o config.md da
+principal no remoto (seção "Merge automático" do contrato). Qualquer falha ao
+ler nega. Fora isso, só restringe. Na dúvida (comando que não dá para
 ler e parece merge, escrita na principal ou mexida em etiqueta de risco),
 bloqueia. Protege contra erro e contra os caminhos óbvios; não é uma fronteira
 de segurança contra um agente determinado: a proteção de branch no GitHub
 continua sendo a barreira definitiva.
 
 Uso (no settings.json do projeto):
-  python3 bloqueio-principal.py --branch-principal main --podem-mesclar orquestrador
+  python3 bloqueio-principal.py --branch-principal main --podem-mesclar orquestrador \
+      --podem-mesclar-pr-final orquestrador
 Lê o evento do Claude Code na entrada padrão. Sai com 2 e o motivo na saída de
 erro para bloquear; sai com 0 para deixar passar.
 """
 
 import argparse
+import base64
+import importlib.util
 import json
 import os
 import posixpath
@@ -32,7 +39,9 @@ import re
 import subprocess
 import sys
 import time
-from urllib.parse import unquote
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, unquote
 
 FERRAMENTA_MERGE_MCP = "mcp__github__merge_pull_request"
 # Teto do comando do Bash, conferido antes de qualquer leitura. Um comando real (inclusive o corpo de um
@@ -46,6 +55,15 @@ TETO_TRABALHO = 3_000_000
 LIMITE_PROCESSOS = 8
 PRAZO_TOTAL = 15.0
 TEMPO_PROCESSO = 6.0
+# O caminho que libera o merge automático lê muito mais da API (arquivos, árvores, comentários, checks), com
+# orçamento próprio, sempre abaixo do timeout que o settings.json gerado dá ao gancho (90 s): estourar nega.
+LIMITE_PROCESSOS_LIBERACAO = 24
+PRAZO_LIBERACAO = 60.0
+TEMPO_PROCESSO_LIBERACAO = 20.0
+TETO_SAIDA_API = 32 * 1024 * 1024
+# A única forma que o gancho libera: o PR pelo número e o merge travado no sha avaliado.
+FORMA_MERGE_AUTOMATICO = re.compile(r"gh pr merge ([1-9][0-9]{0,9}) --squash --match-head-commit ([0-9a-f]{40})")
+SEGUE = object()  # o comando não é o merge do PR final na principal: segue a conferência de sempre
 _PRAZO = [None]  # instante (time.monotonic) em que vence o prazo da decisão em curso
 LIMITE_ANINHAMENTO = 8
 LIMITE_ARQUIVO = 256 * 1024
@@ -109,13 +127,13 @@ VARIAVEIS_EXECUTAM = {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_EDITOR", "GIT_SEQUENCE_
                       "PAGER", "GH_EDITOR", "GH_PAGER", "GH_BROWSER", "BROWSER"}
 GIT_CHAVES_PERIGOSAS = re.compile(
     r"^(alias\.|push\.|remote\..*\.push$|remote\.pushdefault$|branch\..*\.push|include\.|includeif\.|"
-    r"core\.hookspath$)", re.I)
+    r"core\.hookspath$|remote\..*\.(url|pushurl|gh-resolved)$)", re.I)
 # Mutations do GraphQL que mesclam, mexem em refs, em etiquetas ou na proteção da branch.
 MUTACOES_SEMPRE = (
     r"mergePullRequest", r"enablePullRequestAutoMerge", r"enqueuePullRequest", r"mergeBranch",
     r"updateRefs?", r"deleteRef", r"removeLabelsFromLabelable", r"clearLabelsFromLabelable",
     r"deleteLabel", r"updateLabel", r"(?:create|update|delete)BranchProtectionRule",
-    r"(?:create|update|delete)RepositoryRuleset",
+    r"(?:create|update|delete)RepositoryRuleset", r"updateIssueComment", r"deleteIssueComment",
 )
 RE_MUTACOES = re.compile(r"|".join(rf"\b{m}\b" for m in MUTACOES_SEMPRE), re.I)
 HOST_API = re.compile(r"api\.github\.com|uploads\.github\.com|/api/v3\b|/api/graphql", re.I)
@@ -189,6 +207,70 @@ def etiquetas_da_issue(numero, repo, cwd):
         # Sem etiqueta nenhuma a saída é vazia; confere que a issue existe.
         return [] if _rodar(base + ["--json", "number", "-q", ".number", "--", str(numero)], cwd) else None
     return saida.splitlines()
+
+
+def api_do_github(endpoint, paginar, cwd):
+    """Saída de `gh api` (só leitura, GET), paginada inteira com --paginate. None se falhar ou passar do teto."""
+    cmd = ["gh", "api", "-X", "GET"] + (["--paginate"] if paginar else []) + ["--", endpoint]
+    try:
+        limite = TEMPO_PROCESSO_LIBERACAO
+        if _PRAZO[0] is not None:
+            limite = min(limite, max(0.1, _PRAZO[0] - time.monotonic()))
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limite)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if r.returncode != 0 or len(r.stdout) > TETO_SAIDA_API:
+        return None
+    return r.stdout
+
+
+def _rodar_com_codigo(cmd, cwd):
+    """(código de saída, saída) de um comando, ou None se ele não rodou."""
+    try:
+        limite = TEMPO_PROCESSO
+        if _PRAZO[0] is not None:
+            limite = min(limite, max(0.1, _PRAZO[0] - time.monotonic()))
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limite)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return r.returncode, r.stdout
+
+
+def repositorio_da_pasta(cwd, rodar=None, ambiente=None):
+    """dono/nome do repositório em que o `gh pr merge` da pasta age, pela mesma resolução do gh
+    (`gh api repos/{owner}/{repo}`, REST). None (e o caminho que libera não roda) quando a resolução pode divergir:
+    GH_REPO ou GH_HOST no ambiente, mais de um remoto do github.com, ou gh-resolved que aponta para outro lugar."""
+    rodar = rodar or _rodar_com_codigo
+    ambiente = os.environ if ambiente is None else ambiente
+    if ambiente.get("GH_REPO") or ambiente.get("GH_HOST"):
+        return None
+    remotos = rodar(["git", "-C", cwd, "remote", "-v"], cwd)
+    if remotos is None or remotos[0] != 0:
+        return None
+    do_github = {}
+    for linha in remotos[1].splitlines():
+        partes = linha.split()
+        if len(partes) >= 2 and re.search(r"github\.com[:/]", partes[1]):
+            m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                             r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", partes[1])
+            do_github.setdefault(partes[0], set()).add(m.group(1).lower() if m else None)
+    if len(do_github) != 1:
+        return None
+    (enderecos,) = do_github.values()
+    if len(enderecos) != 1 or None in enderecos:
+        return None
+    resolvido = rodar(["git", "-C", cwd, "config", "--get-regexp", r"^remote\..*\.gh-resolved$"], cwd)
+    if resolvido is None or resolvido[0] not in (0, 1):  # 1: nenhuma chave
+        return None
+    valores = [l.split(None, 1)[1].strip() if len(l.split(None, 1)) == 2 else "" for l in resolvido[1].splitlines()]
+    saida = rodar(["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"], cwd)
+    if saida is None or saida[0] != 0:
+        return None
+    repo = saida[1].strip()
+    if (not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or repo.lower() not in enderecos
+            or any(v not in ("base", repo) for v in valores)):
+        return None
+    return repo
 
 
 def alias_do_git(pasta, nome):
@@ -630,12 +712,297 @@ class Contexto:
             ctx = ctx.externo
 
 
+# Merge automático do PR final --------------------------------------------------------
+#
+# O único caminho que libera. Isolado do resto do gancho: recebe o número do PR e o sha do comando, lê tudo da
+# API do GitHub (só GET, paginado inteiro) e do config.md da principal no remoto, e decide pelo risco.py.
+# Qualquer erro, dado ausente, página que falha ou estouro do orçamento nega.
+
+
+class NegaMerge(Exception):
+    pass
+
+
+class NaoEPrFinal(Exception):
+    """O PR não dá para ler ou a base não é a principal: o comando segue a conferência de sempre."""
+
+
+def _carregar_modulo(nome, candidatos):
+    """Carrega um módulo irmão do gancho (no projeto, .claude/hooks/agent-core-<nome>.py)."""
+    pasta = os.path.dirname(os.path.abspath(__file__))
+    for arquivo in candidatos:
+        caminho = os.path.join(pasta, arquivo)
+        if os.path.isfile(caminho):
+            spec = importlib.util.spec_from_file_location(nome, caminho)
+            modulo = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(modulo)
+            return modulo
+    raise NegaMerge(f"{candidatos[0]} não está junto do gancho")
+
+
+def _documentos_json(texto):
+    """Os documentos JSON da saída do gh api --paginate (uma página atrás da outra)."""
+    decodificador = json.JSONDecoder()
+    docs, i = [], 0
+    while True:
+        while i < len(texto) and texto[i] in " \t\r\n":
+            i += 1
+        if i >= len(texto):
+            return docs
+        doc, i = decodificador.raw_decode(texto, i)
+        docs.append(doc)
+
+
+def _sem_marcas(texto):
+    """Texto sem marcação nem espaços especiais, em minúsculas: acha um 'Registro do plano' mal escrito."""
+    texto = "".join(" " if unicodedata.category(c) in ("Zs", "Cf") else c for c in texto)
+    return re.sub(r"[*_#>`~\[\]]+", " ", texto).casefold()
+
+
+def _data(texto):
+    if not isinstance(texto, str):
+        raise NegaMerge(f"data ilegível: {texto!r}")
+    return datetime.fromisoformat(texto.replace("Z", "+00:00"))
+
+
+class MergeAutomatico:
+    def __init__(self, principal, resolver_api, agora=None, carregar_risco=None):
+        self.principal = principal
+        self.resolver_api = resolver_api
+        self.agora = agora or (lambda: datetime.now(timezone.utc))
+        self.carregar_risco = carregar_risco or (
+            lambda: _carregar_modulo("agent_core_risco", ["risco.py", "agent-core-risco.py"]))
+        self.chamadas = 0
+        self.fim = None
+
+    # Leitura da API
+
+    def _ler(self, endpoint, paginar=False):
+        if self.chamadas >= LIMITE_PROCESSOS_LIBERACAO or time.monotonic() > self.fim:
+            raise NegaMerge("leitura da API além do orçamento do gancho")
+        self.chamadas += 1
+        texto = self.resolver_api(endpoint, paginar, self.cwd)
+        if time.monotonic() > self.fim:
+            raise NegaMerge("leitura da API além do prazo do gancho")
+        if texto is None:
+            raise NegaMerge(f"não foi possível ler {endpoint.split('?')[0]}")
+        try:
+            docs = _documentos_json(texto)
+        except ValueError:
+            raise NegaMerge(f"resposta ilegível de {endpoint.split('?')[0]}")
+        if not docs:
+            raise NegaMerge(f"resposta vazia de {endpoint.split('?')[0]}")
+        return docs
+
+    def _objeto(self, endpoint):
+        docs = self._ler(endpoint)
+        if len(docs) != 1 or not isinstance(docs[0], dict):
+            raise NegaMerge(f"resposta inesperada de {endpoint.split('?')[0]}")
+        return docs[0]
+
+    def _lista(self, endpoint, chave=None):
+        """Todas as páginas de uma lista (ou da lista `chave` de cada página)."""
+        itens = []
+        for doc in self._ler(endpoint, paginar=True):
+            pagina = doc.get(chave) if chave and isinstance(doc, dict) else doc
+            if not isinstance(pagina, list) or not all(isinstance(i, dict) for i in pagina):
+                raise NegaMerge(f"página ilegível de {endpoint.split('?')[0]}")
+            itens += pagina
+        return itens
+
+    # Decisão
+
+    def decidir(self, repo, numero, sha, cwd):
+        """None libera o merge; um texto é o motivo da negação."""
+        self.cwd = cwd
+        self.fim = time.monotonic() + PRAZO_LIBERACAO
+        anterior = _PRAZO[0]
+        _PRAZO[0] = self.fim
+        try:
+            return self._decidir(repo, numero, sha)
+        except NaoEPrFinal:
+            return SEGUE
+        except NegaMerge as erro:
+            return f"merge automático negado: {erro}; o PR final espera o dono do projeto."
+        except Exception as erro:  # fechado por padrão
+            return (f"merge automático negado: erro ao conferir ({erro.__class__.__name__}); "
+                    "o PR final espera o dono do projeto.")
+        finally:
+            _PRAZO[0] = anterior
+
+    def _decidir(self, repo, numero, sha):
+        if not isinstance(repo, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise NegaMerge("repositório da pasta ilegível")
+        r = f"repos/{repo}"
+
+        # 1. O PR, pela API REST: a base decide se é o caminho que libera (só a principal) ou a conferência de sempre.
+        try:
+            pr = self._objeto(f"{r}/pulls/{numero}")
+        except NegaMerge:
+            raise NaoEPrFinal()
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        if base.get("ref") != self.principal:
+            raise NaoEPrFinal()
+        risco = self.carregar_risco()
+
+        # 2. O config.md da principal, no remoto. Sem switch ligado, nada mais é lido.
+        conteudo = self._objeto(f"{r}/contents/config.md?ref={quote(self.principal, safe='')}")
+        if conteudo.get("encoding") != "base64" or not isinstance(conteudo.get("content"), str):
+            raise NegaMerge("config.md da principal ilegível")
+        config = base64.b64decode(conteudo["content"], validate=False).decode("utf-8")
+        try:
+            cfg = risco.gerar.ler_config_texto(config)
+        except risco.gerar.ErroGerador as erro:
+            raise NegaMerge(f"config.md da principal ilegível ({erro})")
+        if "sim" not in (cfg.get("auto-merge-baixo"), cfg.get("auto-merge-medio")):
+            raise NegaMerge("nenhum switch de merge automático ligado no config.md da principal")
+
+        # 3. O PR aberto, o sha do comando e a issue mãe (linha "Issue mãe: #N" no corpo do PR final).
+        if pr.get("state") != "open" or pr.get("merged") is not False or pr.get("draft") is not False:
+            raise NegaMerge("o PR não está aberto, ou é rascunho")
+        if not isinstance(head.get("sha"), str) or head["sha"].lower() != sha:
+            raise NegaMerge("o sha do comando não é o commit atual do PR")
+        maes = re.findall(r"^[ \t]*Issue mãe:[ \t]*#([0-9]+)[ \t]*$", pr.get("body") or "", re.M)
+        if len(set(maes)) != 1:
+            raise NegaMerge("o PR final não traz uma única linha 'Issue mãe: #N'")
+        mae = maes[0]
+        dono_do_repo = ((base.get("repo") or {}).get("owner") or {})
+        if dono_do_repo.get("type") != "User":
+            raise NegaMerge("o repositório não é de uma conta pessoal (organização nega): o dono não é conhecido")
+        dono = dono_do_repo.get("login")
+        agentes = self._objeto("user").get("login")
+
+        # 4. Arquivos, com o modo de cada lado (árvore do commit atual e da base de merge).
+        arquivos = self._lista(f"{r}/pulls/{numero}/files?per_page=100")
+        base_de_merge = self._objeto(f"{r}/compare/{base.get('sha')}...{sha}").get("merge_base_commit") or {}
+        modos = {}
+        for lado, commit in (("novo", sha), ("antigo", base_de_merge.get("sha"))):
+            if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+                raise NegaMerge("base de merge ilegível")
+            arvore = self._objeto(f"{r}/git/trees/{commit}?recursive=1")
+            if arvore.get("truncated") is not False or not isinstance(arvore.get("tree"), list):
+                raise NegaMerge("árvore de arquivos truncada ou ilegível")
+            modos[lado] = {e.get("path"): e.get("mode") for e in arvore["tree"] if isinstance(e, dict)}
+        lista = []
+        for a in arquivos:
+            novo, antigo = a.get("filename"), a.get("previous_filename") or a.get("filename")
+            lista.append({
+                "filename": novo, "status": a.get("status"), "previous_filename": a.get("previous_filename"),
+                "patch": a.get("patch"), "modo_novo": modos["novo"].get(novo), "modo_antigo": modos["antigo"].get(antigo),
+            })
+
+        # 5. Issue mãe, comentários (com edição por created_at e updated_at), PRs de tarefa e sub-issues.
+        issue = self._objeto(f"{r}/issues/{mae}")
+        if issue.get("pull_request") is not None:
+            raise NegaMerge("a issue mãe indicada é um PR")
+        if issue.get("state") != "open":
+            raise NegaMerge("a issue mãe não está aberta")
+        desde = quote(issue.get("created_at") or "", safe="")
+        if not desde:
+            raise NegaMerge("issue mãe sem data de criação")
+        comentarios = self._lista(f"{r}/issues/comments?since={desde}&per_page=100")
+
+        def de(n):
+            return [c for c in comentarios if c.get("issue_url") == f"https://api.github.com/{r}/issues/{n}"]
+
+        def editado(c):
+            criado, atualizado = c.get("created_at"), c.get("updated_at")
+            return not (isinstance(criado, str) and criado and criado == atualizado)
+
+        def forma(c):
+            return {"autor": (c.get("user") or {}).get("login"), "corpo": c.get("body"), "editado": editado(c)}
+
+        tarefas = {f"https://api.github.com/{r}/issues/{p.get('number')}" for p in self._lista(
+            f"{r}/pulls?base={quote(head.get('ref') or '', safe='')}&state=all&per_page=100")}
+        corpos_sub = [i.get("body") or "" for i in self._lista(f"{r}/issues/{mae}/sub_issues?per_page=100")]
+        corpos_sub += [i.get("body") or "" for i in self._lista(f"{r}/issues?state=all&since={desde}&per_page=100")
+                       if i.get("pull_request") is None and str(i.get("number")) != mae
+                       and re.search(rf"#{mae}\b", i.get("body") or "")]
+
+        # Registro do plano: o dono aprova o plano no chat; o orquestrador registra na issue mãe, pela conta dos
+        # agentes, um comentário "Registro do plano" com Branch da feature, Risco e Jurídico. É âncora imutável (o
+        # gancho bloqueia editar e apagar comentário): editado, malformado, de outra branch ou ausente nega. Os
+        # registros entram nas versões do plano junto do texto atual; vale o mais restritivo de todos.
+        registros = []
+        for c in de(mae):
+            autor = (c.get("user") or {}).get("login")
+            corpo = c.get("body") or ""
+            if not (isinstance(autor, str) and isinstance(agentes, str) and autor.lower() == agentes.lower()):
+                continue
+            if not re.search(r"registro\s*do\s*plano", _sem_marcas(corpo)):
+                continue
+            if next((l.strip() for l in corpo.split("\n") if l.strip()), "") != "Registro do plano":
+                raise NegaMerge("registro do plano malformado (a primeira linha deve ser exatamente 'Registro do plano')")
+            if editado(c):
+                raise NegaMerge("registro do plano editado")
+            campos = {k: risco._linhas(corpo, k) for k in ("Branch da feature", "Risco", "Jurídico")}
+            if any(len(v) != 1 for v in campos.values()):
+                raise NegaMerge("registro do plano sem uma única linha Branch da feature, Risco e Jurídico")
+            if campos["Branch da feature"][0].strip("`").strip() != head.get("ref"):
+                raise NegaMerge("a branch do registro do plano não é a head do PR final")
+            registros.append(corpo)
+        if not registros:
+            raise NegaMerge("a issue mãe não tem o registro do plano")
+        versoes = [issue.get("body") or ""] + registros  # um registro por último: o risco.py lê a branch nele
+
+        # 6. Etiquetas e eventos, check runs do commit atual e merges na principal nas últimas 24 horas.
+        eventos = []
+        for n in (numero, mae):
+            eventos += [{"acao": e.get("event"), "etiqueta": (e.get("label") or {}).get("name"),
+                         "ator": (e.get("actor") or {}).get("login")}
+                        for e in self._lista(f"{r}/issues/{n}/events?per_page=100")
+                        if e.get("event") in ("labeled", "unlabeled")]
+        checks = self._lista(f"{r}/commits/{sha}/check-runs?per_page=100", chave="check_runs")
+        agora = self.agora()
+        desde_24h = (agora - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        busca = self._objeto("search/issues?per_page=100&q=" + quote(
+            f"repo:{repo} is:pr is:merged base:{self.principal} merged:>={desde_24h}", safe=""))
+        if busca.get("incomplete_results") is not False or type(busca.get("total_count")) is not int:
+            raise NegaMerge("busca dos merges do dia incompleta")
+        merges = [_data((i.get("pull_request") or {}).get("merged_at")) for i in busca.get("items") or []]
+        merges += [agora] * max(0, busca["total_count"] - len(merges))
+
+        dados = {
+            "repositorio": repo,
+            "config_principal": config,
+            "pr": {"base": base.get("ref"), "head": head.get("ref"),
+                   "repo_da_head": (head.get("repo") or {}).get("full_name"), "sha": sha,
+                   "total_arquivos": pr.get("changed_files")},
+            "arquivos": lista,
+            "issue_mae": {"versoes": versoes, "editada_apos_aprovacao": False},
+            "comentarios_pr_final": [forma(c) for c in de(numero)],
+            "comentarios_tarefas": [forma(c) for c in comentarios if c.get("issue_url") in tarefas],
+            "sub_issues": corpos_sub,
+            "checks": [{"nome": c.get("name"), "app": (c.get("app") or {}).get("slug"), "sha": c.get("head_sha"),
+                        "conclusao": c.get("conclusion")} for c in checks],
+            "etiquetas": {"pr": [e.get("name") for e in pr.get("labels") or []],
+                          "issue_mae": [e.get("name") for e in issue.get("labels") or []]},
+            "eventos_de_etiqueta": eventos,
+            "conta_dos_agentes": agentes,
+            "dono": dono,
+            "merges_automaticos": merges,
+            "agora": agora,
+        }
+        resultado = risco.avaliar(dados)
+        if resultado.get("pode_mesclar") is True and not resultado.get("gates") and resultado.get("nivel") != risco.ALTO:
+            return None
+        gates = "; ".join(f"gate {n}: {', '.join(m)}" for n, m in resultado.get("gates", {}).items())
+        motivos = "; ".join(resultado.get("motivos", [])[:5])
+        raise NegaMerge(f"nível {resultado.get('nivel')}" + (f" ({motivos})" if motivos else "")
+                        + f", {gates or 'gates não conferidos'}")
+
+
 class Avaliador:
     def __init__(self, principal, podem_mesclar, resolver_base=base_do_pr, resolver_branch=branch_atual,
                  resolver_push=destino_do_push, resolver_etiquetas=etiquetas_da_issue,
-                 resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo, prazo_total=PRAZO_TOTAL):
+                 resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo, prazo_total=PRAZO_TOTAL,
+                 podem_mesclar_pr_final=(), resolver_repo=repositorio_da_pasta, resolver_api=api_do_github,
+                 agora=None, carregar_risco=None):
         self.principal = principal
         self.podem_mesclar = set(podem_mesclar)
+        self.podem_mesclar_pr_final = set(podem_mesclar_pr_final)
+        self.resolver_repo = resolver_repo
+        self.merge_automatico = MergeAutomatico(principal, resolver_api, agora, carregar_risco)
         self.resolver_base = resolver_base
         self.resolver_branch = resolver_branch
         self.resolver_push = resolver_push
@@ -675,6 +1042,21 @@ class Avaliador:
         return re.search(rf"(^|[^\w./-]|refs/heads/){re.escape(self.principal)}($|[^\w./-])", texto) is not None
 
     # Merge -------------------------------------------------------------------
+
+    def _merge_do_pr_final(self, comando, agente, cwd):
+        """O caminho que libera: só a forma exata, só para o PR cuja base é a principal. SEGUE devolve o comando
+        à conferência de sempre (PR de tarefa, forma diferente ou base que não dá para saber)."""
+        m = FORMA_MERGE_AUTOMATICO.fullmatch(comando)
+        if not m:
+            return SEGUE
+        numero, sha = m.groups()
+        if not self.podem_mesclar_pr_final or (agente and agente not in self.podem_mesclar_pr_final):
+            return SEGUE  # sem a permissão fazer-merge-sob-condicao: a conferência de sempre bloqueia
+        repo = self._consultar("repo", self.resolver_repo, cwd)
+        if repo is None:
+            return SEGUE
+        # A base vem do PR lido pela API REST; base que não é a principal (PR de tarefa) segue a conferência de sempre.
+        return self.merge_automatico.decidir(repo, numero, sha, cwd)
 
     def merge(self, agente, seletor, repo, cwd):
         if agente and agente not in self.podem_mesclar:
@@ -1316,6 +1698,11 @@ class Avaliador:
             return "o token do GitHub não pode ser lido pelo git credential."
         if sub == "config":
             return self._git_config(resto, ctx)
+        if sub == "remote":
+            acao = next((a for a in resto if not a.startswith("-")), None)
+            if acao is not None and (ilegivel(acao) or acao in ("add", "set-url", "rename")):
+                return ("criar, renomear ou mudar o endereço de um remoto não é permitido: muda o repositório em que o "
+                        "gh age.")
         if sub not in GIT_COMUNS and not opaco and not sub.startswith("-") and pasta:
             expansao = self._consultar("alias", self.resolver_alias_git, pasta, sub)
             if expansao and (expansao.startswith("!") or re.search(r"\bpush\b|send-pack|subtree", expansao)):
@@ -1528,6 +1915,9 @@ class Avaliador:
             return self._pr_merge(args, agente, ctx, repo)
         if grupo in ("pr", "issue") and sub == "edit":
             return self._edit(resto, grupo)
+        if grupo in ("pr", "issue") and sub == "comment" and any(
+                re.match(r"^--(edit|delete)-last", a) for a in resto):
+            return "editar ou apagar comentário não é permitido: um veredito publicado não muda."
         if grupo == "label" and sub in ("delete", "edit"):
             nome = next((a for a in resto if not a.startswith("-")), None)
             if ilegivel(nome) or de_risco(nome):
@@ -1538,6 +1928,8 @@ class Avaliador:
             return "o token do GitHub não pode sair do gh; o gancho só confere o que passa pelo gh."
         if grupo == "alias" and sub in ("set", "import"):
             return "criar alias do gh não é permitido: o gancho não confere o que o alias executa."
+        if grupo == "repo" and sub == "set-default" and not any(a in ("-v", "--view") for a in resto):
+            return "mudar o repositório padrão do gh não é permitido: muda o repositório em que o gh pr merge age."
         if grupo == "repo" and sub == "sync":
             return self._repo_sync(resto)
         if grupo == "repo" and sub in ("edit", "rename") and any(
@@ -1713,6 +2105,8 @@ class Avaliador:
             return None
         if re.search(r"(^|/)rulesets(/|$)", e):
             return "mudar as regras do repositório (rulesets) pela API não é permitido."
+        if re.search(r"(^|/)issues/comments/[^/]+$", e):
+            return "editar ou apagar comentário pela API não é permitido: um veredito publicado não muda."
         m = re.search(r"(^|/)issues/[^/]+/labels(/(.+))?$", e)
         if m:
             nome = m.group(3)
@@ -1779,6 +2173,10 @@ class Avaliador:
                 return (f"escrita de arquivo pela ferramenta {nome} na branch principal ({self.principal}) "
                         "ou sem branch não é permitida.")
             return None
+        # Editar ou apagar comentário vale para qualquer servidor MCP, com qualquer nome (veredito e registro do plano
+        # não mudam depois de publicados): pelo nome da ferramenta e pelos textos da entrada (API genérica, GraphQL).
+        if self._mcp_muda_comentario(nome_min, entrada):
+            return "editar ou apagar comentário não é permitido: um veredito publicado não muda."
         if not do_github:
             return None
         if nome in ("issue_write", "update_issue") and "labels" in entrada \
@@ -1808,6 +2206,36 @@ class Avaliador:
                 return "remover, apagar ou editar etiqueta de risco não é permitido: ela é só do dono."
         return None
 
+    @staticmethod
+    def _mcp_muda_comentario(nome_min, entrada):
+        textos = []
+
+        def juntar(v, prof=0):
+            if prof > 8:
+                textos.append(MARCA)
+            elif isinstance(v, str):
+                textos.append(v)
+            elif isinstance(v, dict):
+                for k, x in v.items():
+                    textos.append(str(k))
+                    juntar(x, prof + 1)
+            elif isinstance(v, list):
+                for x in v:
+                    juntar(x, prof + 1)
+
+        juntar(entrada)
+        modos = {str(entrada.get(k) or "").lower() for k in ("method", "action", "operation", "mode", "verb")}
+        muda = bool(modos & {"update", "edit", "delete", "remove", "patch", "put", "post"})
+        if "comment" in nome_min and (re.search(r"update|edit|delete|remove|patch", nome_min) or muda):
+            return True
+        texto = "\n".join(textos)
+        if re.search(r"\b(updateIssueComment|deleteIssueComment)\b", texto, re.I):
+            return True
+        if re.search(r"issues/comments/[^/\s\"'?#]+/?(?=$|[\s\"'?#])", texto, re.I | re.M) and (
+                muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto)):
+            return True
+        return False
+
     # Evento ------------------------------------------------------------------
 
     def avaliar(self, evento):
@@ -1829,6 +2257,9 @@ class Avaliador:
                 if len(comando) > TETO_COMANDO:
                     return (f"comando com mais de {TETO_COMANDO // 1024} KB não é conferido pelo gancho; grave o "
                             "texto num arquivo (Write) e passe o arquivo, por exemplo com --body-file.")
+                decisao = self._merge_do_pr_final(comando, agente, cwd)
+                if decisao is not SEGUE:
+                    return decisao
                 return self.bash(comando, agente, cwd)
             if ferramenta in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 caminho = entrada.get("file_path") or entrada.get("notebook_path") or entrada.get("path")
@@ -1855,13 +2286,15 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--branch-principal", required=True)
     p.add_argument("--podem-mesclar", default="")
+    p.add_argument("--podem-mesclar-pr-final", default="")
     args = p.parse_args(argv)
-    podem = [a for a in args.podem_mesclar.split(",") if a]
+    podem = [a for a in args.podem_mesclar.split(",") if a and a != "-"]
+    podem_pr_final = [a for a in args.podem_mesclar_pr_final.split(",") if a and a != "-"]
     texto = ""
     try:
         texto = sys.stdin.read()
         evento = json.loads(texto)
-        motivo = Avaliador(args.branch_principal, podem).avaliar(evento)
+        motivo = Avaliador(args.branch_principal, podem, podem_mesclar_pr_final=podem_pr_final).avaliar(evento)
     except Exception as erro:  # na dúvida, bloqueia o que parece merge, envio, etiqueta ou arquivo protegido
         if not texto or PALAVRAS_DA_EXCECAO.search(texto):
             motivo = f"erro no gancho ({erro.__class__.__name__}); bloqueado por segurança."

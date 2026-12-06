@@ -5,7 +5,8 @@ Lê as fichas neutras deste repositório e o config.md de um projeto e grava,
 no projeto:
 - .claude/agents/<agente>.md: um arquivo de agente por ficha;
 - .claude/commands/feature.md: o comando para iniciar a feature;
-- .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio;
+- .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio, com agent-core-risco.py e
+  agent-core-gerar.py, que ele usa para conferir o merge automático do PR final;
 - .claude/hooks/agent-core-vault.py: o gancho que clona o vault, se declarado;
 - .claude/settings.json: os ganchos e as regras de bloqueio, mesclados no que já existe;
 - .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado;
@@ -33,13 +34,17 @@ RAIZ = ADAPTADOR.parent.parent
 MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
 NOME_GANCHO_VAULT = "agent-core-vault.py"
+# Módulos que o gancho carrega no caminho que libera o merge automático (classificação de risco e leitura do
+# config.md). Ficam em .claude/hooks/, protegidos pelo próprio gancho como ele.
+NOME_RISCO = "agent-core-risco.py"
+NOME_GERAR = "agent-core-gerar.py"
 # O gancho de bloqueio vê o Bash, as ferramentas de edição (para proteger o próprio gancho, o settings.json
 # e o .git do projeto) e toda ferramenta MCP, com qualquer nome de servidor: merge, escrita de arquivo, troca
 # de base e etiquetas também passam por ferramentas MCP (update_pull_request, push_files...).
 MATCHER_GANCHO = "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
-# Teto de tempo do gancho, em segundos. O gancho responde em menos de 1 s (teto de tamanho e de trabalho);
-# o valor declarado só evita o padrão de 60 s do Claude Code.
-TIMEOUT_GANCHO = 30
+# Teto de tempo do gancho, em segundos. Em geral o gancho responde em menos de 1 s (prazo próprio de 15 s); o
+# caminho que libera o merge automático lê a API com prazo próprio de 60 s, que fica sempre abaixo deste teto.
+TIMEOUT_GANCHO = 90
 PASTA_VAULT = ".vault"
 IGNORADOS = [".agent-core/", f"{PASTA_VAULT}/"]
 
@@ -319,6 +324,10 @@ def e_manifesto_txt(nome):
 
 def validar_merge_automatico(cfg):
     """Valida os campos do merge automático. Sem os campos, nada muda (vale 'nao')."""
+    if cfg.get("ci-externo", "").strip().casefold() == "github-actions":
+        raise ErroGerador(
+            "config.md: ci-externo não pode ser github-actions: a prova da feature é um CI fora do GitHub Actions, "
+            "e o check agregador 'CI ok' já é do GitHub Actions.")
     for campo in CONFIG_SIM_NAO:
         if campo in cfg and cfg[campo] not in ("sim", "nao"):
             raise ErroGerador(f"config.md: {campo} deve ser 'sim' ou 'nao', sem acento (veio {cfg[campo]!r}).")
@@ -479,9 +488,10 @@ def regras_deny(principal):
     return [f"Bash(git push origin {principal} *)", f"Bash(git push origin HEAD:{principal} *)"]
 
 
-def comando_gancho(principal, podem_mesclar):
+def comando_gancho(principal, podem_mesclar, podem_mesclar_pr_final=()):
     return (f'python3 "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{NOME_GANCHO}" '
-            f"--branch-principal {principal} --podem-mesclar {','.join(podem_mesclar) or '-'}")
+            f"--branch-principal {principal} --podem-mesclar {','.join(podem_mesclar) or '-'} "
+            f"--podem-mesclar-pr-final {','.join(podem_mesclar_pr_final) or '-'}")
 
 
 def comando_gancho_vault(repositorio):
@@ -573,7 +583,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     saidas[comando_feature] = arquivo_de_comando(versao, adaptador)
 
     podem_mesclar = [f["agente"] for f in fichas if any(p.startswith("fazer-merge:") for p in f["permitido"])]
-    comando = comando_gancho(principal, podem_mesclar)
+    podem_pr_final = [f["agente"] for f in fichas if "fazer-merge-sob-condicao:pr-final" in f["permitido"]]
+    comando = comando_gancho(principal, podem_mesclar, podem_pr_final)
     novas_regras = regras_deny(principal)
     repo_vault = cfg.get("repositorio-de-conhecimento")
     settings_caminho = pasta_claude / "settings.json"
@@ -584,7 +595,9 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     gancho = pasta_claude / "hooks" / NOME_GANCHO
     gancho_vault = pasta_claude / "hooks" / NOME_GANCHO_VAULT
     gitignore = projeto / ".gitignore"
-    copias = {gancho: adaptador / "bloqueio-principal.py"}
+    copias = {gancho: adaptador / "bloqueio-principal.py",
+              pasta_claude / "hooks" / NOME_RISCO: adaptador / "risco.py",
+              pasta_claude / "hooks" / NOME_GERAR: adaptador / "gerar.py"}
     if repo_vault:
         copias[gancho_vault] = adaptador / "vault.py"
     manifesto = {
@@ -593,6 +606,7 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
         "modelos": modelos,
         "agentes": agentes,
         "podem-mesclar": podem_mesclar,
+        "podem-mesclar-pr-final": podem_pr_final,
         "regras-deny": novas_regras,
         "arquivos": sorted(str(p.relative_to(projeto)) for p in [*saidas, *copias, settings_caminho]),
     }

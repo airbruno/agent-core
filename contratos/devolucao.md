@@ -14,6 +14,7 @@ Toda mensagem do orquestrador para o dono do projeto segue três blocos, nesta o
 - No máximo cerca de dez linhas no total.
 - Detalhe técnico só quando ele pedir.
 - O bloco "Sua vez" é o mesmo que fica no topo da issue mãe.
+- O dono do projeto aprova o plano no chat. O orquestrador nunca pede a ele um comentário no GitHub: registra a aprovação na issue mãe, no comentário `Registro do plano`.
 
 ## O que entra no bloco "Atenção"
 
