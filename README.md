@@ -41,3 +41,4 @@ Rodar localmente: `python3 -m http.server 8765 -d mission-control` e abrir http:
 
 - Nenhum agente edita estas definições dentro de um projeto. Melhorias viram PR neste repositório.
 - Cada projeto declara no `config.md` a versão do agent-core que usa, nunca "a mais recente".
+- Merge automático do PR final: só com risco baixo ou médio, com o switch do nível ligado no `config.md` do projeto (`auto-merge-baixo`, `auto-merge-medio`, desligados por padrão) e todos os gates verdes; alto risco só com o dono. As regras estão no contrato, seção "Merge automático". Todo PR neste repositório é de alto risco: só o dono mescla. Enquanto os agentes publicarem com a conta do dono, não há merge automático; com uma conta só para todos os agentes, a autoria de um veredito entre eles não é verificável.

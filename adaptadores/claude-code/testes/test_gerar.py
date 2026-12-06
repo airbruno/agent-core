@@ -58,6 +58,37 @@ class TestFichas(unittest.TestCase):
         podem = [f["agente"] for f in gerar.ler_fichas() if any(p.startswith("fazer-merge:") for p in f["permitido"])]
         self.assertEqual(podem, ["orquestrador"])
 
+    def test_merge_sob_condicao_so_do_orquestrador_no_pr_final(self):
+        verbos, _ = gerar.ler_esquema()
+        self.assertIn("fazer-merge-sob-condicao", verbos)
+        fichas = {f["agente"]: f for f in gerar.ler_fichas()}
+        com = {nome: [p for p in f["permitido"] if p.startswith("fazer-merge-sob-condicao:")] for nome, f in fichas.items()}
+        self.assertEqual({n: p for n, p in com.items() if p}, {"orquestrador": ["fazer-merge-sob-condicao:pr-final"]})
+        orq = fichas["orquestrador"]
+        self.assertIn("fazer-merge:branch-principal", orq["negado"])
+        ferramentas = gerar.ler_traducao()["permitido"]["fazer-merge-sob-condicao:pr-final"]
+        self.assertNotIn("mcp__github__merge_pull_request", ferramentas)
+
+    def test_revisores_leem_e_comentam_no_pr_final(self):
+        fichas = {f["agente"]: f for f in gerar.ler_fichas()}
+        for nome in ["revisor", "seguranca", "juridico"]:
+            for p in ["ler:pr-final", "ler:issue-mae", "comentar:pr-final"]:
+                self.assertIn(p, fichas[nome]["permitido"], nome)
+            self.assertIn("Revisão do PR final", fichas[nome]["corpo"], nome)
+        self.assertIn("Risco: baixo|médio|alto", fichas["orquestrador"]["corpo"])
+
+    def test_vereditos_do_pr_final_com_linha_fixa(self):
+        fichas = {f["agente"]: f for f in gerar.ler_fichas()}
+        for nome in ["revisor", "seguranca"]:
+            self.assertIn("`Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`", fichas[nome]["corpo"], nome)
+        self.assertIn("`Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`", fichas["juridico"]["corpo"])
+        self.assertIn("`Jurídico: sim|não`", fichas["revisor"]["corpo"])
+
+    def test_revisor_de_plano_confere_risco_e_divisao(self):
+        corpo = {f["agente"]: f for f in gerar.ler_fichas()}["revisor-de-plano"]["corpo"]
+        self.assertIn("linha `Risco:`", corpo)
+        self.assertIn("ficar abaixo de um limite", corpo)
+
 
 class TestConfig(unittest.TestCase):
     def setUp(self):
@@ -90,6 +121,101 @@ class TestConfig(unittest.TestCase):
         for texto in casos:
             with self.assertRaises(gerar.ErroGerador, msg=texto):
                 gerar.ler_config(self.escrever(texto))
+
+    BASE = "projeto: x\nplataforma: claude-code\nversao-agent-core: v1\nbranch-principal: main\n"
+
+    def test_campos_do_merge_automatico(self):
+        cfg, _ = gerar.ler_config(self.escrever(
+            self.BASE + "arquivos-de-risco: package-lock.json\nauto-merge-baixo: sim\nauto-merge-medio: sim\n"
+            "risco-alto-caminhos: package-lock.json, functions/**, src/features/*/pagamento.ts\n"
+            "risco-baixo-caminhos: docs/, docs/**/*.md, README.md\nauto-merge-horario: 22:00-06:00 UTC-3\n"))
+        self.assertEqual(cfg["auto-merge-baixo"], "sim")
+        self.assertEqual(cfg["auto-merge-medio"], "sim")
+        self.assertEqual(cfg["risco-alto-caminhos"], ["package-lock.json", "functions/**", "src/features/*/pagamento.ts"])
+        self.assertEqual(cfg["risco-baixo-caminhos"], ["docs/", "docs/**/*.md", "README.md"])
+        self.assertEqual(cfg["auto-merge-horario"], "22:00-06:00 UTC-3")
+        for horario in ["08:00-20:00 UTC", "00:00-23:59 UTC+14", "09:30-18:00 UTC-12"]:
+            gerar.ler_config(self.escrever(self.BASE + f"auto-merge-horario: {horario}\n"))
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "auto-merge-baixo: nao\nauto-merge-medio: nao\n"))
+        self.assertEqual(cfg["auto-merge-medio"], "nao")
+
+    def test_recusa_campos_do_merge_automatico(self):
+        casos = [
+            ("auto-merge-baixo: Sim\n", "'sim' ou 'nao'"),
+            ("auto-merge-baixo: não\n", "'sim' ou 'nao'"),
+            ("auto-merge-baixo:\n", "'sim' ou 'nao'"),
+            ("auto-merge-medio: true\n", "'sim' ou 'nao'"),
+            ("auto-merge-medio: sim\nrisco-alto-caminhos: functions/**\n", "exige auto-merge-baixo: sim"),
+            ("auto-merge-baixo: sim\nauto-merge-medio: sim\n", "risco-alto-caminhos não vazia"),
+            ("auto-merge-baixo: sim\nauto-merge-medio: sim\narquivos-de-risco: a.lock, b.lock\n"
+             "risco-alto-caminhos: a.lock\n", "inclua os arquivos-de-risco: b.lock"),
+            ("risco-baixo-caminhos: **\n", "amplo demais"),
+            ("risco-baixo-caminhos: *\n", "amplo demais"),
+            ("risco-baixo-caminhos: *.md\n", "amplo demais"),
+            ("risco-baixo-caminhos: docs, **/*.md\n", "amplo demais"),
+            ("risco-alto-caminhos: /etc/x\n", "caminho fora do formato"),
+            ("risco-alto-caminhos: ../fora\n", "caminho fora do formato"),
+            ("risco-alto-caminhos: a//b\n", "caminho fora do formato"),
+            ("risco-alto-caminhos: src/**.ts\n", "caminho fora do formato"),
+            ("risco-alto-caminhos: src/?.ts\n", "caminho fora do formato"),
+            ("risco-baixo-caminhos: docs/{a,b}\n", "caminho fora do formato"),
+            ("risco-alto-caminhos: a\\b\n", "caminho fora do formato"),
+            ("auto-merge-horario: 8:00-20:00 UTC-3\n", "HH:MM-HH:MM UTC"),
+            ("auto-merge-horario: 08:00-24:00 UTC\n", "HH:MM-HH:MM UTC"),
+            ("auto-merge-horario: 08:00-20:00\n", "HH:MM-HH:MM UTC"),
+            ("auto-merge-horario: 08:00-20:00 BRT\n", "HH:MM-HH:MM UTC"),
+            ("auto-merge-horario: 08:00-20:00 UTC-15\n", "HH:MM-HH:MM UTC"),
+            ("auto-merge-horario: 08:00-08:00 UTC\n", "início e fim iguais"),
+        ]
+        for extra, motivo in casos:
+            with self.assertRaisesRegex(gerar.ErroGerador, motivo, msg=extra):
+                gerar.ler_config(self.escrever(self.BASE + extra))
+
+    def test_recusa_caminho_baixo_na_lista_fixa(self):
+        for caminho in [".claude/", ".Claude/skills/x.md", "docs/.claude/", ".github/**/*.md", "CLAUDE.md",
+                        "docs/Agents.md", ".mcp.json", "config.md", "ci_scripts/", "app/ci_scripts/notas.md",
+                        ".husky/", ".githooks/", ".vscode/", ".devcontainer/", ".gitattributes", ".gitmodules",
+                        ".npmrc", ".agent-core/", "docs/requirements-dev.txt", "docs/constraints.txt",
+                        "docs/CMakeLists.txt"]:
+            with self.assertRaisesRegex(gerar.ErroGerador, "lista fixa de alto risco|manifesto", msg=caminho):
+                gerar.ler_config(self.escrever(self.BASE + f"risco-baixo-caminhos: {caminho}\n"))
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "risco-baixo-caminhos: docs/, docs/config.md, notas/\n"))
+        self.assertEqual(cfg["risco-baixo-caminhos"], ["docs/", "docs/config.md", "notas/"])
+
+    def test_contrato_traz_a_lista_fixa_e_o_exemplo_novo(self):
+        raiz = ADAPTADOR.parent.parent
+        contrato = (raiz / "docs" / "CONTRATO.md").read_text(encoding="utf-8")
+        secao = contrato.split("Lista fixa de alto risco", 1)[1].split("\n\n", 2)[1]
+        for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
+            self.assertIn(nome, secao, nome)
+        resultado = (raiz / "contratos" / "resultado.md").read_text(encoding="utf-8")
+        for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
+            self.assertIn(nome, resultado, nome)
+        exemplo = contrato.split("Exemplo ilustrativo de cabeçalho", 1)[1].split("```", 2)[1]
+        for campo in ["auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos",
+                      "auto-merge-horario"]:
+            self.assertIn(f"\n{campo}: ", exemplo, campo)
+
+    def test_contrato_e_setup_descrevem_os_campos(self):
+        raiz = ADAPTADOR.parent.parent
+        contrato = (raiz / "docs" / "CONTRATO.md").read_text(encoding="utf-8")
+        secao = contrato.split("## config.md", 1)[1].split("\n## ", 1)[0]
+        tabela = []
+        for linha in secao.splitlines():
+            if linha.startswith("| `"):
+                tabela += [c for c in linha.split("|")[1].replace("`", "").replace(",", " ").split()]
+        self.assertEqual(sorted(tabela), sorted(gerar.CAMPOS_CONFIG))
+
+        def perguntas(texto):
+            return [l for l in texto.splitlines() if l[:2] in {f"{n}." for n in range(1, 10)}]
+
+        setup = contrato.split("## Setup de um projeto", 1)[1].split("\n## ", 1)[0]
+        lista = (raiz / "setup" / "perguntas.md").read_text(encoding="utf-8")
+        self.assertEqual(perguntas(setup), perguntas(lista))
+        self.assertEqual(len(perguntas(lista)), 6)
+        self.assertIn("Seis perguntas", setup)
+        self.assertIn("Seis perguntas", lista)
+        self.assertIn("merge automático", perguntas(lista)[5].lower())
 
 
 class TestGeracao(unittest.TestCase):
@@ -130,6 +256,20 @@ class TestGeracao(unittest.TestCase):
             self.assertNotRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
         self.assertEqual(s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], gerar.TIMEOUT_GANCHO)
         self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO).is_file())
+
+    def test_campos_do_merge_automatico_nao_mudam_a_geracao(self):
+        exemplo = (self.proj / "config.md").read_text()
+        self.assertIn("auto-merge-baixo: nao\n", exemplo)
+        com = self.rodar()
+        sem_texto = "".join(l for l in exemplo.splitlines(keepends=True)
+                            if not l.startswith(("auto-merge-", "risco-alto-caminhos:", "risco-baixo-caminhos:")))
+        self.assertNotIn("auto-merge", sem_texto)
+        (self.proj / "config.md").write_text(sem_texto)
+        sem = self.rodar()
+        self.assertEqual(com, sem)
+        settings = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        self.assertIn("--podem-mesclar orquestrador", settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        self.assertNotIn("fazer-merge-sob-condicao", settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
 
     def test_preserva_settings_e_e_idempotente(self):
         pasta = self.proj / ".claude"

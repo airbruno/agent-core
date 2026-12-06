@@ -1,10 +1,10 @@
 # Contrato: devolução ao dono do projeto
 
-Fonte: `docs/CONTRATO.md`, seções "Devolução ao dono do projeto" e "Regras gerais". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
+Fonte: `docs/CONTRATO.md`, seções "Devolução ao dono do projeto", "Regras gerais" e "Merge automático". Este arquivo só reorganiza o que está lá; em caso de diferença, vale o `docs/CONTRATO.md`.
 
 Toda mensagem do orquestrador para o dono do projeto segue três blocos, nesta ordem:
 
-1. **Sua vez:** só o que depende dele, uma linha por item, com o link (fazer merge de um PR, decidir um ponto, destravar uma tarefa). Sem pendências, dizer apenas "nada pendente de você".
+1. **Sua vez:** só o que depende dele, uma linha por item, com o link (fazer merge de um PR, decidir um ponto, destravar uma tarefa). O merge do PR final só entra aqui quando não é automático: alto risco, switch desligado ou gate que falha, com o motivo. Sem pendências, dizer apenas "nada pendente de você".
 2. **Andamento:** uma linha por tarefa, com o estado: pronta, em andamento ou bloqueada.
 3. **Atenção:** só aparece se houver risco ou discordância que ele precise conhecer.
 
@@ -23,3 +23,7 @@ Toda mensagem do orquestrador para o dono do projeto segue três blocos, nesta o
 ## Avisos
 
 Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR.
+
+## Merge automático
+
+Só o dono do projeto faz o merge na branch principal, com uma exceção: o merge automático do PR final de risco baixo ou médio, nas condições da seção "Merge automático" do `docs/CONTRATO.md`. Alto risco, só o dono. Feito o merge automático, o bloco "Andamento" traz uma linha com o link do PR final e o nível de risco.

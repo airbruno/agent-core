@@ -19,11 +19,13 @@ ao subconjunto definido em fichas/ESQUEMA.md; qualquer coisa fora dele é erro.
 """
 
 import argparse
+import fnmatch
 import json
 import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 ADAPTADOR = Path(__file__).resolve().parent
@@ -50,9 +52,20 @@ CAMPOS_CONFIG = [
     "repositorio-de-conhecimento", "repositorio-de-skills", "ci-externo",
     "comando-formatar", "comando-lint", "comando-testar",
     "branch-principal", "arquivos-de-risco", "pastas-sem-build",
+    "auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos", "auto-merge-horario",
 ]
 CONFIG_OBRIGATORIOS = ["projeto", "plataforma", "versao-agent-core", "branch-principal"]
-CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build"]
+CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "risco-alto-caminhos", "risco-baixo-caminhos"]
+# Merge automático (docs/CONTRATO.md, seção "Merge automático"). O gerador só valida; quem decide é o gate.
+CONFIG_SIM_NAO = ["auto-merge-baixo", "auto-merge-medio"]
+_HORA = r"(?:[01]\d|2[0-3]):[0-5]\d"
+_HORARIO = re.compile(rf"^({_HORA})-({_HORA}) UTC(?:[+-](?:[1-9]|1[0-4]))?$")
+# Lista fixa de alto risco do contrato, comparada sem diferenciar maiúsculas (depois de NFC). O gerador a usa
+# só para recusar caminhos de baixo risco que caiam nela; a classificação é do gate.
+FIXA_PASTAS = [".claude", ".agent-core", ".github", ".githooks", ".husky", ".vscode", ".devcontainer", "ci_scripts"]
+FIXA_ARQUIVOS_EM_QUALQUER_PASTA = ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".gitattributes", ".gitmodules", ".npmrc"]
+FIXA_ARQUIVOS_NA_RAIZ = ["config.md"]
+MANIFESTOS_TXT = ["requirements*.txt", "constraints*.txt", "CMakeLists.txt"]
 
 
 class ErroGerador(Exception):
@@ -253,7 +266,72 @@ def ler_config(caminho):
         raise ErroGerador(f"config.md: faltam campos obrigatórios: {', '.join(faltando)}.")
     if cfg["plataforma"] != "claude-code":
         raise ErroGerador(f"config.md: plataforma '{cfg['plataforma']}' não é a deste adaptador (claude-code).")
+    validar_merge_automatico(cfg)
     return cfg, texto
+
+
+def _segmentos_do_caminho(campo, caminho):
+    """Confere a sintaxe de um caminho de risco e devolve as pastas dele."""
+    segmentos = caminho[:-1].split("/") if caminho.endswith("/") else caminho.split("/")
+    if (caminho.startswith("/") or "\\" in caminho or re.search(r"[?\[\]{}!]", caminho)
+            or any(s in ("", ".", "..") for s in segmentos)
+            or any("**" in s and s != "**" for s in segmentos)):
+        raise ErroGerador(
+            f"config.md: {campo}: caminho fora do formato: {caminho!r}. Use caminho relativo à raiz, "
+            "com '/', e só os curingas '*' (dentro de uma pasta) e '**' (pasta inteira).")
+    return segmentos
+
+
+def _sem_caixa(texto):
+    return unicodedata.normalize("NFC", texto).casefold()
+
+
+def _conferir_caminho_baixo(caminho, segmentos):
+    if "*" in segmentos[0]:
+        raise ErroGerador(
+            f"config.md: risco-baixo-caminhos: caminho amplo demais: {caminho!r}. "
+            "A primeira pasta não pode ter curinga.")
+    segs = [_sem_caixa(s) for s in segmentos]
+    pastas = {_sem_caixa(p) for p in FIXA_PASTAS}
+    arquivos = {_sem_caixa(a) for a in FIXA_ARQUIVOS_EM_QUALQUER_PASTA}
+    if (any(s in pastas for s in segs) or segs[-1] in arquivos
+            or (len(segs) == 1 and segs[0] in {_sem_caixa(a) for a in FIXA_ARQUIVOS_NA_RAIZ})):
+        raise ErroGerador(
+            f"config.md: risco-baixo-caminhos: {caminho!r} cai na lista fixa de alto risco do contrato.")
+    if any(fnmatch.fnmatchcase(segs[-1], _sem_caixa(m)) for m in MANIFESTOS_TXT):
+        raise ErroGerador(f"config.md: risco-baixo-caminhos: {caminho!r} é um manifesto, que nunca é baixo risco.")
+
+
+def validar_merge_automatico(cfg):
+    """Valida os campos do merge automático. Sem os campos, nada muda (vale 'nao')."""
+    for campo in CONFIG_SIM_NAO:
+        if campo in cfg and cfg[campo] not in ("sim", "nao"):
+            raise ErroGerador(f"config.md: {campo} deve ser 'sim' ou 'nao', sem acento (veio {cfg[campo]!r}).")
+    for campo in ("risco-alto-caminhos", "risco-baixo-caminhos"):
+        for caminho in cfg.get(campo, []):
+            segmentos = _segmentos_do_caminho(campo, caminho)
+            if campo == "risco-baixo-caminhos":
+                _conferir_caminho_baixo(caminho, segmentos)
+    horario = cfg.get("auto-merge-horario")
+    if horario:
+        m = _HORARIO.match(horario)
+        if not m:
+            raise ErroGerador(
+                f"config.md: auto-merge-horario fora do formato 'HH:MM-HH:MM UTC±H' (veio {horario!r}), "
+                "por exemplo '08:00-20:00 UTC-3'.")
+        if m.group(1) == m.group(2):
+            raise ErroGerador("config.md: auto-merge-horario com início e fim iguais.")
+    if cfg.get("auto-merge-medio") == "sim":
+        if cfg.get("auto-merge-baixo") != "sim":
+            raise ErroGerador("config.md: auto-merge-medio: sim exige auto-merge-baixo: sim.")
+        alto = cfg.get("risco-alto-caminhos", [])
+        if not alto:
+            raise ErroGerador("config.md: auto-merge-medio: sim exige risco-alto-caminhos não vazia.")
+        faltam = [a for a in cfg.get("arquivos-de-risco", []) if a not in alto]
+        if faltam:
+            raise ErroGerador(
+                "config.md: auto-merge-medio: sim exige que risco-alto-caminhos inclua os arquivos-de-risco: "
+                f"{', '.join(faltam)}.")
 
 
 def versao_do_agent_core(raiz=RAIZ):

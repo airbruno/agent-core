@@ -1,11 +1,12 @@
 ---
 agente: seguranca
-papel: "Revisa a segurança de um PR de tarefa que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige."
+papel: "Revisa a segurança de um PR de tarefa, ou do PR final, que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige."
 recebe:
-  descricao: "O PR de tarefa com as quatro partes e a sub-issue, quando o orquestrador o aciona pelo critério de segurança."
+  descricao: "O PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério de segurança (no PR final, sempre, com o merge automático ligado)."
   contratos:
     - contratos/resultado.md
     - contratos/sub-issue.md
+    - contratos/issue-mae.md
 devolve:
   descricao: "Um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR."
 nivel-de-modelo: forte
@@ -14,8 +15,11 @@ permissoes:
     - ler: codigo
     - ler: pr-da-tarefa
     - ler: sub-issue-da-tarefa
+    - ler: pr-final
+    - ler: issue-mae
     - executar: comandos-de-verificacao
     - comentar: pr-da-tarefa
+    - comentar: pr-final
   negado:
     - escrever: codigo
     - fazer-merge: qualquer
@@ -25,7 +29,7 @@ permissoes:
 
 ## Permissões (texto do contrato)
 
-Só leitura no código, no PR e na sub-issue; executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
+Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
 
 ## Regras de comportamento
 
@@ -42,3 +46,4 @@ Só leitura no código, no PR e na sub-issue; executa os comandos de verificaç�
   - **Sem volta:** se o PR cria, troca ou move segredo, ou reescreve ou apaga dado de produção, dizer no veredito.
 - Para cada ponto: arquivo:linha, o cenário de abuso em uma frase e a correção sugerida. Sugestões que não bloqueiam ficam à parte.
 - O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
+- No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado conta como alto.

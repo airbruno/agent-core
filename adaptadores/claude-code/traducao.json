@@ -1,5 +1,5 @@
 {
-  "descricao": "Tabela do adaptador do Claude Code: níveis de modelo e tradução das permissões das fichas (verbo:alvo, com o sufixo :via-pr quando a ficha usa 'via: pr') em ferramentas. Cada ação no GitHub tem a ferramenta do servidor MCP do GitHub e o Bash (gh) como reserva. Uma negação com lista vazia não tem ferramenta própria: vale só pela regra escrita na ficha.",
+  "descricao": "Tabela do adaptador do Claude Code: níveis de modelo e tradução das permissões das fichas (verbo:alvo, com o sufixo :via-pr quando a ficha usa 'via: pr') em ferramentas. Cada ação no GitHub tem a ferramenta do servidor MCP do GitHub e o Bash (gh) como reserva. Uma negação com lista vazia não tem ferramenta própria: vale só pela regra escrita na ficha. O merge sob condição do PR final não tem a ferramenta MCP de merge: só o Bash, cujo merge na principal o gancho de bloqueio confere.",
   "niveis": {
     "rapido": "haiku",
     "equilibrado": "sonnet",
@@ -11,6 +11,8 @@
     "ler:issues": ["mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__search_issues", "Bash"],
     "ler:sub-issue-da-tarefa": ["mcp__github__issue_read", "Bash"],
     "ler:pr-da-tarefa": ["mcp__github__pull_request_read", "Bash"],
+    "ler:pr-final": ["mcp__github__pull_request_read", "Bash"],
+    "ler:issue-mae": ["mcp__github__issue_read", "Bash"],
     "ler:vault": ["Read", "Grep", "Glob"],
     "ler:web": ["WebSearch", "WebFetch"],
     "ler:todos-os-repositorios": ["Read", "Grep", "Glob", "mcp__github__get_file_contents", "mcp__github__search_code", "mcp__github__issue_read", "mcp__github__list_issues", "mcp__github__search_issues", "mcp__github__pull_request_read", "Bash"],
@@ -28,9 +30,11 @@
     "comentar:issue-mae": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
     "comentar:sub-issue-da-tarefa": ["mcp__github__issue_read", "mcp__github__add_issue_comment", "Bash"],
     "comentar:pr-da-tarefa": ["mcp__github__pull_request_read", "mcp__github__add_issue_comment", "Bash"],
+    "comentar:pr-final": ["mcp__github__pull_request_read", "mcp__github__add_issue_comment", "Bash"],
     "etiquetar:issues": ["mcp__github__issue_read", "mcp__github__issue_write", "Bash"],
     "etiquetar:sub-issue-da-tarefa": ["mcp__github__issue_read", "mcp__github__issue_write", "Bash"],
     "fazer-merge:branch-da-feature": ["mcp__github__pull_request_read", "mcp__github__merge_pull_request", "Bash"],
+    "fazer-merge-sob-condicao:pr-final": ["mcp__github__pull_request_read", "Bash"],
     "acionar:agentes": ["Agent"]
   },
   "negado": {

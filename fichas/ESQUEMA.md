@@ -35,6 +35,7 @@ Cada item é um par `verbo: alvo`, com um modificador opcional `via: pr`.
 | `comentar` | Escrever comentário no alvo. |
 | `etiquetar` | Aplicar ou trocar etiqueta no alvo. |
 | `fazer-merge` | Fazer merge no alvo. |
+| `fazer-merge-sob-condicao` | Fazer o merge do alvo só nas condições do merge automático (`docs/CONTRATO.md`, seção "Merge automático"), conferidas em código no instante do merge. Não é `fazer-merge`: um `negado` de `fazer-merge` continua valendo para todo o resto. |
 | `acionar` | Disparar o alvo. |
 
 ### Alvos (lista fechada)
