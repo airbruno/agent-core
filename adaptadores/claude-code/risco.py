@@ -419,8 +419,8 @@ class _Avaliacao:
         motivo_juridico = None
         if any(_primeira_linha(c.get("corpo", "")).startswith("Jurídico") for c in self.d["comentarios_tarefas"]):
             motivo_juridico = "algum PR de tarefa teve veredito do jurídico"
-        elif any(not v.lower().startswith("não") for corpo in self.d["issue_mae"]["versoes"]
-                 for v in _linhas(corpo, "Jurídico")):
+        elif any(v.strip() != "não" for corpo in self.d["issue_mae"]["versoes"]
+                 for v in _linhas(corpo, "Jurídico")):  # só exatamente "não" dispensa; outro valor vale "sim"
             motivo_juridico = "o plano traz Jurídico: sim"
         elif any(v["tipo"] == "revisor" and v["juridico"] != "não" for v in self.atuais):
             motivo_juridico = "o revisor marcou Jurídico: sim (ou não trouxe a linha)"

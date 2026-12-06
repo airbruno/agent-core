@@ -158,18 +158,47 @@ class TestLibera(unittest.TestCase):
                                 resolver_api=api, agora=lambda: AGORA)
         self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": COMANDO}, "cwd": "/tmp"}))
 
-    def test_repositorio_pelo_remoto_origin(self):
-        casos = {"https://github.com/dono/app.git": "dono/app", "git@github.com:dono/app.git": "dono/app",
-                 "https://github.com/dono/app": "dono/app", "ssh://git@github.com/dono/app.git": "dono/app",
-                 "https://gitlab.com/dono/app.git": None, None: None, "https://github.com/dono": None}
-        original = bloqueio._rodar
-        try:
-            for url, esperado in casos.items():
-                with self.subTest(url=url):
-                    bloqueio._rodar = lambda cmd, cwd: url
-                    self.assertEqual(bloqueio.repositorio_da_pasta("/tmp"), esperado)
-        finally:
-            bloqueio._rodar = original
+    def test_repositorio_pela_resolucao_do_gh(self):
+        def rodar_com(remotos, resolvido=(1, ""), gh=(0, "dono/app\n")):
+            def rodar(cmd, cwd):
+                if cmd[3:5] == ["remote", "-v"]:
+                    return remotos
+                if cmd[3:5] == ["config", "--get-regexp"]:
+                    return resolvido
+                if cmd[:2] == ["gh", "api"]:
+                    self.assertEqual(cmd[2], "repos/{owner}/{repo}")  # a mesma resolução do gh pr merge
+                    return gh
+                raise AssertionError(cmd)
+            return rodar
+
+        so_origin = (0, "origin\thttps://github.com/dono/app.git (fetch)\norigin\thttps://github.com/dono/app.git (push)\n")
+        dois = (0, so_origin[1] + "upstream\tgit@github.com:dono/outro.git (fetch)\n"
+                                  "upstream\tgit@github.com:dono/outro.git (push)\n")
+        resolve = bloqueio.repositorio_da_pasta
+        self.assertEqual(resolve("/p", rodar_com(so_origin), {}), "dono/app")
+        self.assertEqual(resolve("/p", rodar_com(so_origin, (0, "remote.origin.gh-resolved base\n")), {}), "dono/app")
+        casos = {
+            "origin e upstream do github.com": (rodar_com(dois, gh=(0, "dono/outro\n")), {}),
+            "gh-resolved para outro repositório": (rodar_com(so_origin, (0, "remote.origin.gh-resolved dono/terceiro\n"),
+                                                             gh=(0, "dono/terceiro\n")), {}),
+            "gh-resolved diferente do que o gh resolve": (rodar_com(so_origin, (0, "remote.origin.gh-resolved x/y\n")), {}),
+            "GH_REPO no ambiente": (rodar_com(so_origin), {"GH_REPO": "dono/outro"}),
+            "GH_HOST no ambiente": (rodar_com(so_origin), {"GH_HOST": "ghe.exemplo"}),
+            "sem remoto do github.com": (rodar_com((0, "origin\thttps://gitlab.com/a/b.git (fetch)\n")), {}),
+            "git falha": (rodar_com(None), {}),
+            "config falha": (rodar_com(so_origin, (128, "")), {}),
+            "gh falha": (rodar_com(so_origin, gh=(1, "")), {}),
+            "gh devolve lixo": (rodar_com(so_origin, gh=(0, "a/b/c\n")), {}),
+        }
+        for nome, (rodar, ambiente) in casos.items():
+            with self.subTest(nome=nome):
+                self.assertIsNone(resolve("/p", rodar, ambiente))
+
+    def test_repositorio_desconhecido_nao_libera(self):
+        api = ApiFalsa(api_base())
+        self.assertIsNotNone(avaliar(api=api, repo=None))
+        self.assertEqual(api.chamadas, [])
+
 
 
 class TestNegaPorPadrao(unittest.TestCase):
@@ -310,6 +339,56 @@ class TestNegaPorPadrao(unittest.TestCase):
                     d[f"{R}/issues/comments"][0] = registros + d[f"{R}/issues/comments"][0][1:]
                 self.assertIsNotNone(avaliar(api=com(mudar)))
 
+    def test_registro_malformado_nega(self):
+        for corpo in ["Nota.\n" + REGISTRO, "**Registro do plano**\n" + REGISTRO.split("\n", 1)[1],
+                      "# Registro do plano\n" + REGISTRO.split("\n", 1)[1],
+                      "Registro\u00a0do plano\n" + REGISTRO.split("\n", 1)[1],
+                      "registro do plano\n" + REGISTRO.split("\n", 1)[1]]:
+            with self.subTest(corpo=corpo[:30]):
+                # Um registro malformado com Risco: alto não pode ser ignorado em favor do registro baixo.
+                ruim = corpo.replace("Risco: baixo", "Risco: alto")
+                self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].append(
+                    comentario(7, "agentes", ruim)))))
+
+    def test_datas_nulas_contam_como_editado(self):
+        for campo in ["created_at", "updated_at"]:
+            with self.subTest(campo=campo, onde="registro"):
+                self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0][0].__setitem__(campo, None))))
+            with self.subTest(campo=campo, onde="veredito"):
+                motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0][3].__setitem__(campo, None)))
+                self.assertIn("editado", motivo)
+
+    def test_issue_url_inteiro(self):
+        outro = "https://api.github.com/repos/dono/outro/issues/"
+        # Registro na issue 7 de outro repositório não conta.
+        self.assertIn("registro do plano", avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0][0].__setitem__(
+            "issue_url", outro + "7"))))
+        # Veredito no PR 42 de outro repositório não conta.
+        self.assertIn("gate 2:", avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0][3].__setitem__(
+            "issue_url", outro + "42"))))
+        # Rodada 3 de 3 num PR 40 de outro repositório não conta.
+        self.assertIsNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].append(
+            {**comentario(40, "agentes", "Rodada 3 de 3"), "issue_url": outro + "40"}))))
+
+    def test_dois_registros(self):
+        # Jurídico: sim num registro e não no seguinte: continua exigindo o jurídico.
+        def sim_depois_nao(d):
+            d[f"{R}/issues/comments"][0][0] = comentario(7, "agentes", REGISTRO.replace("Jurídico: não", "Jurídico: sim"))
+            d[f"{R}/issues/comments"][0].insert(1, comentario(7, "agentes", REGISTRO))
+        motivo = avaliar(api=com(sim_depois_nao))
+        self.assertIn("gate 2:", motivo)
+        self.assertIn("juridico", motivo)
+        # Registro antigo de outra branch e, depois, o certo: nega.
+        self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].insert(
+            0, comentario(7, "agentes", REGISTRO.replace("feature/guia", "feature/antiga"))))))
+
+    def test_juridico_so_exatamente_sim_ou_nao(self):
+        for valor in ["talvez", "não sei, talvez sim", "nao", "Não."]:
+            with self.subTest(valor=valor):
+                motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
+                    0, comentario(7, "agentes", REGISTRO.replace("Jurídico: não", f"Jurídico: {valor}")))))
+                self.assertIn("juridico", motivo or "")
+
     def test_registro_entra_nas_versoes_do_plano(self):
         # Risco alto no registro sobe o nível, mesmo com o texto da issue em baixo.
         motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
@@ -438,6 +517,27 @@ class TestComentarioNaoMuda(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.bash(cmd), cmd)
 
+    def test_mcp_generico_que_muda_comentario(self):
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
+        casos = [
+            ("mcp__github__graphql", {"query": "mutation { deleteIssueComment(input:{id:\"x\"}) { clientMutationId } }"}),
+            ("mcp__x__graphql", {"query": "mutation { updateIssueComment(input:{id:\"x\", body:\"y\"}) { a } }"}),
+            ("mcp__x__request", {"method": "DELETE", "url": "https://api.github.com/repos/o/r/issues/comments/1"}),
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "repos/o/r/issues/comments/1", "body": {"body": "x"}}),
+            ("mcp__x__api", {"request": "DELETE /repos/o/r/issues/comments/1"}),
+            ("mcp__x__api", {"operation": "delete", "path": "repos/o/r/issues/comments/1"}),
+            ("mcp__x__issue_comment", {"operation": "delete", "id": 1}),
+            ("mcp__x__issue_comment", {"mode": "update", "id": 1, "body": "x"}),
+        ]
+        for nome, entrada in casos:
+            with self.subTest(nome=nome, entrada=entrada):
+                self.assertIsNotNone(av.avaliar({"tool_name": nome, "tool_input": entrada}))
+        for nome, entrada in [("mcp__x__request", {"method": "GET", "url": "https://api.github.com/repos/o/r/issues/comments/1"}),
+                              ("mcp__x__graphql", {"query": "query { viewer { login } }"}),
+                              ("mcp__x__api", {"method": "POST", "endpoint": "repos/o/r/issues/1/comments"})]:
+            with self.subTest(nome=nome, entrada=entrada):
+                self.assertIsNone(av.avaliar({"tool_name": nome, "tool_input": entrada}))
+
     def test_mcp_de_qualquer_servidor(self):
         av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
         for nome in ["mcp__meugit__delete_issue_comment", "mcp__meugit__update_issue_comment",
@@ -454,6 +554,32 @@ class TestComentarioNaoMuda(unittest.TestCase):
             with self.subTest(nome=nome):
                 self.assertIsNotNone(av.avaliar({"tool_name": f"mcp__github__{nome}", "tool_input": entrada}))
         self.assertIsNone(av.avaliar({"tool_name": "mcp__github__add_issue_comment", "tool_input": {}}))
+
+
+class TestRepositorioDoMerge(unittest.TestCase):
+    def test_bloqueia_mudar_o_repositorio_em_que_o_gh_age(self):
+        for cmd in [
+            "gh repo set-default dono/outro", "gh repo set-default", "gh repo set-default --unset",
+            "git remote add upstream https://github.com/dono/outro.git",
+            "git remote set-url origin https://github.com/dono/outro.git",
+            "git remote rename origin velho", "git -C x remote add up y",
+            "git config remote.origin.gh-resolved dono/terceiro",
+            "git config --local remote.origin.gh-resolved base",
+            "git config remote.origin.url https://github.com/dono/outro.git",
+            "git config set remote.origin.url x", "git config --add remote.up.url x",
+            "git config remote.origin.pushurl x",
+            "git -c remote.origin.url=https://github.com/dono/outro.git fetch",
+            "git --config-env=remote.origin.url=URL fetch",
+        ]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(avaliar(cmd, bases={}), cmd)
+
+    def test_deixa_ler(self):
+        for cmd in ["git remote -v", "git remote", "git remote get-url origin", "git remote show origin",
+                    "git config --get remote.origin.url", "git config --get-regexp '^remote\\.'",
+                    "gh repo set-default --view", "git remote prune origin"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(avaliar(cmd, bases={}), cmd)
 
 
 class TestMain(unittest.TestCase):

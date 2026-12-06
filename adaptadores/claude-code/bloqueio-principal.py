@@ -39,6 +39,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote
 
@@ -126,7 +127,7 @@ VARIAVEIS_EXECUTAM = {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_EDITOR", "GIT_SEQUENCE_
                       "PAGER", "GH_EDITOR", "GH_PAGER", "GH_BROWSER", "BROWSER"}
 GIT_CHAVES_PERIGOSAS = re.compile(
     r"^(alias\.|push\.|remote\..*\.push$|remote\.pushdefault$|branch\..*\.push|include\.|includeif\.|"
-    r"core\.hookspath$)", re.I)
+    r"core\.hookspath$|remote\..*\.(url|pushurl|gh-resolved)$)", re.I)
 # Mutations do GraphQL que mesclam, mexem em refs, em etiquetas ou na proteção da branch.
 MUTACOES_SEMPRE = (
     r"mergePullRequest", r"enablePullRequestAutoMerge", r"enqueuePullRequest", r"mergeBranch",
@@ -223,12 +224,53 @@ def api_do_github(endpoint, paginar, cwd):
     return r.stdout
 
 
-def repositorio_da_pasta(cwd):
-    """dono/nome do remoto origin no github.com, pelo git (sem o GraphQL do gh). None se não for possível saber."""
-    url = _rodar(["git", "-C", cwd, "remote", "get-url", "origin"], cwd)
-    m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?",
-                     url or "")
-    return m.group(1) if m else None
+def _rodar_com_codigo(cmd, cwd):
+    """(código de saída, saída) de um comando, ou None se ele não rodou."""
+    try:
+        limite = TEMPO_PROCESSO
+        if _PRAZO[0] is not None:
+            limite = min(limite, max(0.1, _PRAZO[0] - time.monotonic()))
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limite)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return r.returncode, r.stdout
+
+
+def repositorio_da_pasta(cwd, rodar=None, ambiente=None):
+    """dono/nome do repositório em que o `gh pr merge` da pasta age, pela mesma resolução do gh
+    (`gh api repos/{owner}/{repo}`, REST). None (e o caminho que libera não roda) quando a resolução pode divergir:
+    GH_REPO ou GH_HOST no ambiente, mais de um remoto do github.com, ou gh-resolved que aponta para outro lugar."""
+    rodar = rodar or _rodar_com_codigo
+    ambiente = os.environ if ambiente is None else ambiente
+    if ambiente.get("GH_REPO") or ambiente.get("GH_HOST"):
+        return None
+    remotos = rodar(["git", "-C", cwd, "remote", "-v"], cwd)
+    if remotos is None or remotos[0] != 0:
+        return None
+    do_github = {}
+    for linha in remotos[1].splitlines():
+        partes = linha.split()
+        if len(partes) >= 2 and re.search(r"github\.com[:/]", partes[1]):
+            m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                             r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", partes[1])
+            do_github.setdefault(partes[0], set()).add(m.group(1).lower() if m else None)
+    if len(do_github) != 1:
+        return None
+    (enderecos,) = do_github.values()
+    if len(enderecos) != 1 or None in enderecos:
+        return None
+    resolvido = rodar(["git", "-C", cwd, "config", "--get-regexp", r"^remote\..*\.gh-resolved$"], cwd)
+    if resolvido is None or resolvido[0] not in (0, 1):  # 1: nenhuma chave
+        return None
+    valores = [l.split(None, 1)[1].strip() if len(l.split(None, 1)) == 2 else "" for l in resolvido[1].splitlines()]
+    saida = rodar(["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"], cwd)
+    if saida is None or saida[0] != 0:
+        return None
+    repo = saida[1].strip()
+    if (not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or repo.lower() not in enderecos
+            or any(v not in ("base", repo) for v in valores)):
+        return None
+    return repo
 
 
 def alias_do_git(pasta, nome):
@@ -711,6 +753,12 @@ def _documentos_json(texto):
         docs.append(doc)
 
 
+def _sem_marcas(texto):
+    """Texto sem marcação nem espaços especiais, em minúsculas: acha um 'Registro do plano' mal escrito."""
+    texto = "".join(" " if unicodedata.category(c) in ("Zs", "Cf") else c for c in texto)
+    return re.sub(r"[*_#>`~\[\]]+", " ", texto).casefold()
+
+
 def _data(texto):
     if not isinstance(texto, str):
         raise NegaMerge(f"data ilegível: {texto!r}")
@@ -855,13 +903,16 @@ class MergeAutomatico:
         comentarios = self._lista(f"{r}/issues/comments?since={desde}&per_page=100")
 
         def de(n):
-            return [c for c in comentarios if str(c.get("issue_url", "")).rsplit("/", 1)[-1] == str(n)]
+            return [c for c in comentarios if c.get("issue_url") == f"https://api.github.com/{r}/issues/{n}"]
+
+        def editado(c):
+            criado, atualizado = c.get("created_at"), c.get("updated_at")
+            return not (isinstance(criado, str) and criado and criado == atualizado)
 
         def forma(c):
-            return {"autor": (c.get("user") or {}).get("login"), "corpo": c.get("body"),
-                    "editado": c.get("created_at") != c.get("updated_at")}
+            return {"autor": (c.get("user") or {}).get("login"), "corpo": c.get("body"), "editado": editado(c)}
 
-        tarefas = {str(p.get("number")) for p in self._lista(
+        tarefas = {f"https://api.github.com/{r}/issues/{p.get('number')}" for p in self._lista(
             f"{r}/pulls?base={quote(head.get('ref') or '', safe='')}&state=all&per_page=100")}
         corpos_sub = [i.get("body") or "" for i in self._lista(f"{r}/issues/{mae}/sub_issues?per_page=100")]
         corpos_sub += [i.get("body") or "" for i in self._lista(f"{r}/issues?state=all&since={desde}&per_page=100")
@@ -878,9 +929,11 @@ class MergeAutomatico:
             corpo = c.get("body") or ""
             if not (isinstance(autor, str) and isinstance(agentes, str) and autor.lower() == agentes.lower()):
                 continue
-            if next((l.strip() for l in corpo.split("\n") if l.strip()), "") != "Registro do plano":
+            if not re.search(r"registro\s*do\s*plano", _sem_marcas(corpo)):
                 continue
-            if c.get("created_at") != c.get("updated_at"):
+            if next((l.strip() for l in corpo.split("\n") if l.strip()), "") != "Registro do plano":
+                raise NegaMerge("registro do plano malformado (a primeira linha deve ser exatamente 'Registro do plano')")
+            if editado(c):
                 raise NegaMerge("registro do plano editado")
             campos = {k: risco._linhas(corpo, k) for k in ("Branch da feature", "Risco", "Jurídico")}
             if any(len(v) != 1 for v in campos.values()):
@@ -918,8 +971,7 @@ class MergeAutomatico:
             "arquivos": lista,
             "issue_mae": {"versoes": versoes, "editada_apos_aprovacao": False},
             "comentarios_pr_final": [forma(c) for c in de(numero)],
-            "comentarios_tarefas": [forma(c) for c in comentarios
-                                    if str(c.get("issue_url", "")).rsplit("/", 1)[-1] in tarefas],
+            "comentarios_tarefas": [forma(c) for c in comentarios if c.get("issue_url") in tarefas],
             "sub_issues": corpos_sub,
             "checks": [{"nome": c.get("name"), "app": (c.get("app") or {}).get("slug"), "sha": c.get("head_sha"),
                         "conclusao": c.get("conclusion")} for c in checks],
@@ -1646,6 +1698,11 @@ class Avaliador:
             return "o token do GitHub não pode ser lido pelo git credential."
         if sub == "config":
             return self._git_config(resto, ctx)
+        if sub == "remote":
+            acao = next((a for a in resto if not a.startswith("-")), None)
+            if acao is not None and (ilegivel(acao) or acao in ("add", "set-url", "rename")):
+                return ("criar, renomear ou mudar o endereço de um remoto não é permitido: muda o repositório em que o "
+                        "gh age.")
         if sub not in GIT_COMUNS and not opaco and not sub.startswith("-") and pasta:
             expansao = self._consultar("alias", self.resolver_alias_git, pasta, sub)
             if expansao and (expansao.startswith("!") or re.search(r"\bpush\b|send-pack|subtree", expansao)):
@@ -1871,6 +1928,8 @@ class Avaliador:
             return "o token do GitHub não pode sair do gh; o gancho só confere o que passa pelo gh."
         if grupo == "alias" and sub in ("set", "import"):
             return "criar alias do gh não é permitido: o gancho não confere o que o alias executa."
+        if grupo == "repo" and sub == "set-default" and not any(a in ("-v", "--view") for a in resto):
+            return "mudar o repositório padrão do gh não é permitido: muda o repositório em que o gh pr merge age."
         if grupo == "repo" and sub == "sync":
             return self._repo_sync(resto)
         if grupo == "repo" and sub in ("edit", "rename") and any(
@@ -2115,9 +2174,8 @@ class Avaliador:
                         "ou sem branch não é permitida.")
             return None
         # Editar ou apagar comentário vale para qualquer servidor MCP, com qualquer nome (veredito e registro do plano
-        # não mudam depois de publicados).
-        if "comment" in nome_min and (re.search(r"update|edit|delete|remove|patch", nome_min) or str(
-                entrada.get("method") or entrada.get("action") or "").lower() in ("update", "edit", "delete", "remove")):
+        # não mudam depois de publicados): pelo nome da ferramenta e pelos textos da entrada (API genérica, GraphQL).
+        if self._mcp_muda_comentario(nome_min, entrada):
             return "editar ou apagar comentário não é permitido: um veredito publicado não muda."
         if not do_github:
             return None
@@ -2147,6 +2205,36 @@ class Avaliador:
             if not nomes or any(not isinstance(n, str) or de_risco(n) for n in nomes):
                 return "remover, apagar ou editar etiqueta de risco não é permitido: ela é só do dono."
         return None
+
+    @staticmethod
+    def _mcp_muda_comentario(nome_min, entrada):
+        textos = []
+
+        def juntar(v, prof=0):
+            if prof > 8:
+                textos.append(MARCA)
+            elif isinstance(v, str):
+                textos.append(v)
+            elif isinstance(v, dict):
+                for k, x in v.items():
+                    textos.append(str(k))
+                    juntar(x, prof + 1)
+            elif isinstance(v, list):
+                for x in v:
+                    juntar(x, prof + 1)
+
+        juntar(entrada)
+        modos = {str(entrada.get(k) or "").lower() for k in ("method", "action", "operation", "mode", "verb")}
+        muda = bool(modos & {"update", "edit", "delete", "remove", "patch", "put", "post"})
+        if "comment" in nome_min and (re.search(r"update|edit|delete|remove|patch", nome_min) or muda):
+            return True
+        texto = "\n".join(textos)
+        if re.search(r"\b(updateIssueComment|deleteIssueComment)\b", texto, re.I):
+            return True
+        if re.search(r"issues/comments/[^/\s\"'?#]+/?(?=$|[\s\"'?#])", texto, re.I | re.M) and (
+                muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto)):
+            return True
+        return False
 
     # Evento ------------------------------------------------------------------
 
