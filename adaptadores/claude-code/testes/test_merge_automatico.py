@@ -36,6 +36,7 @@ CONFIG = (
     "risco-alto-caminhos: package-lock.json, src/pagamentos/**\nrisco-baixo-caminhos: docs/\n\n# Particularidades\n"
 )
 PLANO = "## Plano\nRisco: baixo, só documentação\nBranch da feature: feature/guia\n"
+REGISTRO = "Registro do plano\nBranch da feature: feature/guia\nRisco: baixo\nJurídico: não\n"
 
 
 def comentario(n, autor, corpo, criado="2026-12-06T10:00:00Z", atualizado=None):
@@ -64,9 +65,10 @@ def api_base():
         f"{R}/compare/{BASE_SHA}...{SHA}": {"merge_base_commit": {"sha": MERGE_BASE}},
         f"{R}/git/trees/{SHA}": {"truncated": False, "tree": [{"path": "docs/guia.md", "mode": "100644"}]},
         f"{R}/git/trees/{MERGE_BASE}": {"truncated": False, "tree": [{"path": "docs/guia.md", "mode": "100644"}]},
-        f"{R}/issues/7": {"body": PLANO, "created_at": "2026-12-05T10:00:00Z", "labels": [{"name": "agente:revisao"}]},
+        f"{R}/issues/7": {"body": PLANO, "state": "open", "created_at": "2026-12-05T10:00:00Z",
+                          "labels": [{"name": "agente:revisao"}]},
         f"{R}/issues/comments": [[
-            comentario(7, "dono", "Plano aprovado\nRisco: baixo"),
+            comentario(7, "agentes", REGISTRO),
             comentario(40, "agentes", "Rodada 1 de 3\n\nVeredito: APROVADO"),
             comentario(42, "agentes", veredito("Revisão do PR final", "Jurídico: não")),
             comentario(42, "agentes", veredito("Segurança — Revisão do PR final")),
@@ -137,9 +139,37 @@ class TestLibera(unittest.TestCase):
         self.assertIsNone(avaliar(api=com(mudar)))
 
     def test_pr_de_tarefa_segue_a_conferencia_de_sempre(self):
-        api = ApiFalsa(api_base())
+        api = com(lambda d: d[f"{R}/pulls/42"]["base"].__setitem__("ref", "feature/guia"))
         self.assertIsNone(avaliar(api=api, bases={"42": "feature/guia"}))
-        self.assertEqual(api.chamadas, [])
+        self.assertEqual(len(api.chamadas), 1)
+        # Base da principal pela conferência de sempre: bloqueia.
+        api = com(lambda d: d[f"{R}/pulls/42"]["base"].__setitem__("ref", "feature/guia"))
+        self.assertIsNotNone(avaliar(api=api))
+        # PR que não dá para ler: a conferência de sempre decide (e bloqueia a principal).
+        self.assertIsNotNone(avaliar(api=com(lambda d: d.__setitem__(f"{R}/pulls/42", None))))
+        self.assertIsNone(avaliar(api=com(lambda d: d.__setitem__(f"{R}/pulls/42", None)), bases={"42": "feature/x"}))
+
+    def test_base_vem_da_api_rest_e_nao_do_gh_pr_view(self):
+        def sem_graphql(sel, r, cwd):
+            raise AssertionError("o caminho que libera não usa o gh pr view")
+        api = ApiFalsa(api_base())
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=sem_graphql,
+                                podem_mesclar_pr_final=["orquestrador"], resolver_repo=lambda c: "dono/app",
+                                resolver_api=api, agora=lambda: AGORA)
+        self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": COMANDO}, "cwd": "/tmp"}))
+
+    def test_repositorio_pelo_remoto_origin(self):
+        casos = {"https://github.com/dono/app.git": "dono/app", "git@github.com:dono/app.git": "dono/app",
+                 "https://github.com/dono/app": "dono/app", "ssh://git@github.com/dono/app.git": "dono/app",
+                 "https://gitlab.com/dono/app.git": None, None: None, "https://github.com/dono": None}
+        original = bloqueio._rodar
+        try:
+            for url, esperado in casos.items():
+                with self.subTest(url=url):
+                    bloqueio._rodar = lambda cmd, cwd: url
+                    self.assertEqual(bloqueio.repositorio_da_pasta("/tmp"), esperado)
+        finally:
+            bloqueio._rodar = original
 
 
 class TestNegaPorPadrao(unittest.TestCase):
@@ -181,15 +211,15 @@ class TestNegaPorPadrao(unittest.TestCase):
             d[f"{R}/contents/config.md"]["content"] = base64.b64encode(texto.encode()).decode()
         api = com(mudar)
         self.assertIsNotNone(avaliar(api=api))
-        self.assertEqual(len(api.chamadas), 1)
+        self.assertEqual(len(api.chamadas), 2)
 
     def test_config_da_principal_no_remoto(self):
         api = ApiFalsa(api_base())
         avaliar(api=api)
-        self.assertTrue(api.chamadas[0].startswith(f"{R}/contents/config.md?ref=main"), api.chamadas[0])
+        self.assertTrue(api.chamadas[1].startswith(f"{R}/contents/config.md?ref=main"), api.chamadas[1])
 
     def test_qualquer_leitura_que_falha_nega(self):
-        for chave in api_base():
+        for chave in api_base():  # sem o PR, a conferência de sempre bloqueia a principal
             with self.subTest(chave=chave):
                 self.assertIsNotNone(avaliar(api=com(lambda d: d.__setitem__(chave, None))), chave)
 
@@ -226,7 +256,8 @@ class TestNegaPorPadrao(unittest.TestCase):
                 self.assertIsNotNone(avaliar(repo=repo))
 
     def test_pr_fechado_ou_rascunho(self):
-        for campo, valor in [("state", "closed"), ("merged", True), ("draft", True)]:
+        for campo, valor in [("state", "closed"), ("merged", True), ("draft", True), ("draft", None),
+                             ("merged", None), ("draft", 0)]:
             with self.subTest(campo=campo):
                 self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/pulls/42"].__setitem__(campo, valor))))
 
@@ -257,20 +288,74 @@ class TestNegaPorPadrao(unittest.TestCase):
     def test_lista_de_arquivos_diferente_do_total(self):
         self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/pulls/42"].__setitem__("changed_files", 2))))
 
-    def test_aprovacao_do_dono(self):
+    def test_registro_do_plano(self):
+        def registro(corpo, autor="agentes", atualizado=None):
+            return comentario(7, autor, corpo, atualizado=atualizado)
+
         casos = {
-            "sem aprovação": [],
-            "aprovação de outra conta": [comentario(7, "agentes", "Plano aprovado\nRisco: baixo")],
-            "aprovação sem Risco:": [comentario(7, "dono", "Plano aprovado")],
-            "Risco: aprovado diferente do atual": [comentario(7, "dono", "Plano aprovado\nRisco: médio")],
-            "aprovação editada": [comentario(7, "dono", "Plano aprovado\nRisco: baixo",
-                                             atualizado="2026-12-06T11:00:00Z")],
+            "sem registro": [],
+            "registro de outra conta": [registro(REGISTRO, autor="dono")],
+            "registro editado": [registro(REGISTRO, atualizado="2026-12-06T11:00:00Z")],
+            "sem Jurídico": [registro(REGISTRO.replace("Jurídico: não\n", ""))],
+            "sem Risco": [registro(REGISTRO.replace("Risco: baixo\n", ""))],
+            "sem branch": [registro(REGISTRO.replace("Branch da feature: feature/guia\n", ""))],
+            "branch de outra feature": [registro(REGISTRO.replace("feature/guia", "feature/outra"))],
+            "dois Risco": [registro(REGISTRO + "Risco: baixo\n")],
+            "um bom e um de outra branch": [registro(REGISTRO), registro(REGISTRO.replace("feature/guia", "x"))],
+            "cabeçalho diferente": [registro(REGISTRO.replace("Registro do plano", "Plano aprovado"))],
         }
-        for nome, aprovacao in casos.items():
+        for nome, registros in casos.items():
             with self.subTest(nome=nome):
                 def mudar(d):
-                    d[f"{R}/issues/comments"][0] = aprovacao + d[f"{R}/issues/comments"][0][1:]
+                    d[f"{R}/issues/comments"][0] = registros + d[f"{R}/issues/comments"][0][1:]
                 self.assertIsNotNone(avaliar(api=com(mudar)))
+
+    def test_registro_entra_nas_versoes_do_plano(self):
+        # Risco alto no registro sobe o nível, mesmo com o texto da issue em baixo.
+        motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
+            0, comentario(7, "agentes", REGISTRO.replace("Risco: baixo", "Risco: alto")))))
+        self.assertIn("nível alto", motivo)
+        # Jurídico: sim no registro exige o jurídico, mesmo sem a linha no texto atual da issue mãe.
+        motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
+            0, comentario(7, "agentes", REGISTRO.replace("Jurídico: não", "Jurídico: sim")))))
+        self.assertIn("gate 2:", motivo)
+        self.assertIn("juridico", motivo)
+
+        def com_juridico(d):
+            d[f"{R}/issues/comments"][0][0] = comentario(7, "agentes", REGISTRO.replace("Jurídico: não", "Jurídico: sim"))
+            d[f"{R}/issues/comments"][0].append(comentario(42, "agentes", veredito("Jurídico — Revisão do PR final")))
+        self.assertIsNone(avaliar(api=com(com_juridico)))
+        # O texto atual da issue mãe só sobe o risco.
+        self.assertIn("nível alto", avaliar(api=com(lambda d: d[f"{R}/issues/7"].__setitem__(
+            "body", PLANO.replace("Risco: baixo", "Risco: alto")))))
+
+    def test_issue_mae_fechada(self):
+        for estado in ["closed", None]:
+            with self.subTest(estado=estado):
+                self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/7"].__setitem__("state", estado))))
+
+    def test_commit_antigo_todo_verde_com_head_em_outro_commit(self):
+        # Vereditos, checks e árvores no sha do comando; o head do PR já está em outro commit.
+        self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("sha", "e" * 40))))
+
+    def test_mapeamento_da_api_para_o_risco(self):
+        casos = {
+            "PR de fork": lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("repo", {"full_name": "outro/app"}),
+            "fork apagado": lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("repo", None),
+            "segurar na issue mãe": lambda d: d[f"{R}/issues/7"].__setitem__("labels", [{"name": "segurar"}]),
+            "Tentativa na sub-issue": lambda d: d[f"{R}/issues/7/sub_issues"][0].append(
+                {"body": "Contexto: a prova falhou.\nTentativa 2 de 2"}),
+            "Tentativa na issue que cita a mãe": lambda d: d[f"{R}/issues"][0].append(
+                {"number": 44, "body": "Parte de #7.\nTentativa 1 de 2"}),
+            "Rodada 3 de 3 num PR de tarefa": lambda d: d[f"{R}/issues/comments"][0].append(
+                comentario(40, "agentes", "Rodada 3 de 3\n\nVeredito: APROVADO")),
+        }
+        for nome, mudar in casos.items():
+            with self.subTest(nome=nome):
+                self.assertIsNotNone(avaliar(api=com(mudar)))
+        # Issue que não cita a mãe não conta.
+        self.assertIsNone(avaliar(api=com(lambda d: d[f"{R}/issues"][0].append(
+            {"number": 45, "body": "Outra feature.\nTentativa 1 de 2"}))))
 
     def test_veredito_editado_pela_data(self):
         def mudar(d):
@@ -319,10 +404,15 @@ class TestUmNegativoPorGate(unittest.TestCase):
 
     def test_gate_7_teto(self):
         self.nega(lambda d: d["search/issues"].__setitem__("total_count", 100), 7)
+        self.assertIsNotNone(avaliar(api=com(lambda d: d["search/issues"].__setitem__("total_count", True))))
         self.assertIsNotNone(avaliar(api=com(lambda d: d["search/issues"].__setitem__("incomplete_results", True))))
 
     def test_gate_8_conta_propria(self):
-        self.nega(lambda d: d.__setitem__("user", {"login": "Dono"}), 8)
+        def mudar(d):
+            d["user"] = {"login": "Dono"}
+            for c in d[f"{R}/issues/comments"][0]:
+                c["user"]["login"] = "Dono"
+        self.nega(mudar, 8)
 
 
 class TestComentarioNaoMuda(unittest.TestCase):
@@ -348,6 +438,15 @@ class TestComentarioNaoMuda(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.bash(cmd), cmd)
 
+    def test_mcp_de_qualquer_servidor(self):
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
+        for nome in ["mcp__meugit__delete_issue_comment", "mcp__meugit__update_issue_comment",
+                     "mcp__x__comment_edit"]:
+            with self.subTest(nome=nome):
+                self.assertIsNotNone(av.avaliar({"tool_name": nome, "tool_input": {}}))
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__meugit__issue_comment", "tool_input": {"method": "delete"}}))
+        self.assertIsNone(av.avaliar({"tool_name": "mcp__meugit__add_issue_comment", "tool_input": {}}))
+
     def test_mcp(self):
         av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
         for nome, entrada in [("update_issue_comment", {}), ("delete_issue_comment", {}),
@@ -355,6 +454,43 @@ class TestComentarioNaoMuda(unittest.TestCase):
             with self.subTest(nome=nome):
                 self.assertIsNotNone(av.avaliar({"tool_name": f"mcp__github__{nome}", "tool_input": entrada}))
         self.assertIsNone(av.avaliar({"tool_name": "mcp__github__add_issue_comment", "tool_input": {}}))
+
+
+class TestMain(unittest.TestCase):
+    def rodar(self, *argv):
+        guardado = {}
+
+        class Falso:
+            def __init__(self, principal, podem, **kw):
+                guardado.update(podem=podem, **kw)
+
+            def avaliar(self, evento):
+                return None
+
+        import io
+        import sys
+        original, entrada = bloqueio.Avaliador, sys.stdin
+        bloqueio.Avaliador = Falso
+        sys.stdin = io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
+        try:
+            bloqueio.main(["--branch-principal", "main", *argv])
+        finally:
+            bloqueio.Avaliador, sys.stdin = original, entrada
+        return guardado
+
+    def test_listas_do_gerador(self):
+        g = self.rodar("--podem-mesclar", "orquestrador", "--podem-mesclar-pr-final", "-")
+        self.assertEqual(g["podem"], ["orquestrador"])
+        self.assertEqual(g["podem_mesclar_pr_final"], [])
+        g = self.rodar("--podem-mesclar", "orquestrador", "--podem-mesclar-pr-final", "orquestrador")
+        self.assertEqual(g["podem_mesclar_pr_final"], ["orquestrador"])
+        g = self.rodar("--podem-mesclar", "orquestrador,revisor")
+        self.assertEqual(g["podem_mesclar_pr_final"], [])
+
+    def test_lista_vazia_nao_libera_a_sessao_principal(self):
+        api = ApiFalsa(api_base())
+        self.assertIsNotNone(avaliar(api=api, podem=[]))
+        self.assertEqual(api.chamadas, [])
 
 
 class TestGerador(unittest.TestCase):

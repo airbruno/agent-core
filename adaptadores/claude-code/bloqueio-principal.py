@@ -224,8 +224,11 @@ def api_do_github(endpoint, paginar, cwd):
 
 
 def repositorio_da_pasta(cwd):
-    """dono/nome do repositório da pasta, pelo gh. None se não for possível saber."""
-    return _rodar(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], cwd)
+    """dono/nome do remoto origin no github.com, pelo git (sem o GraphQL do gh). None se não for possível saber."""
+    url = _rodar(["git", "-C", cwd, "remote", "get-url", "origin"], cwd)
+    m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?",
+                     url or "")
+    return m.group(1) if m else None
 
 
 def alias_do_git(pasta, nome):
@@ -678,6 +681,10 @@ class NegaMerge(Exception):
     pass
 
 
+class NaoEPrFinal(Exception):
+    """O PR não dá para ler ou a base não é a principal: o comando segue a conferência de sempre."""
+
+
 def _carregar_modulo(nome, candidatos):
     """Carrega um módulo irmão do gancho (no projeto, .claude/hooks/agent-core-<nome>.py)."""
     pasta = os.path.dirname(os.path.abspath(__file__))
@@ -765,6 +772,8 @@ class MergeAutomatico:
         _PRAZO[0] = self.fim
         try:
             return self._decidir(repo, numero, sha)
+        except NaoEPrFinal:
+            return SEGUE
         except NegaMerge as erro:
             return f"merge automático negado: {erro}; o PR final espera o dono do projeto."
         except Exception as erro:  # fechado por padrão
@@ -776,10 +785,19 @@ class MergeAutomatico:
     def _decidir(self, repo, numero, sha):
         if not isinstance(repo, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
             raise NegaMerge("repositório da pasta ilegível")
-        risco = self.carregar_risco()
         r = f"repos/{repo}"
 
-        # 1. O config.md da principal, no remoto. Sem switch ligado, nada mais é lido.
+        # 1. O PR, pela API REST: a base decide se é o caminho que libera (só a principal) ou a conferência de sempre.
+        try:
+            pr = self._objeto(f"{r}/pulls/{numero}")
+        except NegaMerge:
+            raise NaoEPrFinal()
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        if base.get("ref") != self.principal:
+            raise NaoEPrFinal()
+        risco = self.carregar_risco()
+
+        # 2. O config.md da principal, no remoto. Sem switch ligado, nada mais é lido.
         conteudo = self._objeto(f"{r}/contents/config.md?ref={quote(self.principal, safe='')}")
         if conteudo.get("encoding") != "base64" or not isinstance(conteudo.get("content"), str):
             raise NegaMerge("config.md da principal ilegível")
@@ -791,11 +809,9 @@ class MergeAutomatico:
         if "sim" not in (cfg.get("auto-merge-baixo"), cfg.get("auto-merge-medio")):
             raise NegaMerge("nenhum switch de merge automático ligado no config.md da principal")
 
-        # 2. O PR, o sha do comando e a issue mãe (linha "Issue mãe: #N" no corpo do PR final).
-        pr = self._objeto(f"{r}/pulls/{numero}")
-        if pr.get("state") != "open" or pr.get("merged") or pr.get("draft"):
-            raise NegaMerge("o PR não está aberto")
-        head, base = pr.get("head") or {}, pr.get("base") or {}
+        # 3. O PR aberto, o sha do comando e a issue mãe (linha "Issue mãe: #N" no corpo do PR final).
+        if pr.get("state") != "open" or pr.get("merged") is not False or pr.get("draft") is not False:
+            raise NegaMerge("o PR não está aberto, ou é rascunho")
         if not isinstance(head.get("sha"), str) or head["sha"].lower() != sha:
             raise NegaMerge("o sha do comando não é o commit atual do PR")
         maes = re.findall(r"^[ \t]*Issue mãe:[ \t]*#([0-9]+)[ \t]*$", pr.get("body") or "", re.M)
@@ -804,11 +820,11 @@ class MergeAutomatico:
         mae = maes[0]
         dono_do_repo = ((base.get("repo") or {}).get("owner") or {})
         if dono_do_repo.get("type") != "User":
-            raise NegaMerge("o repositório não é de uma conta pessoal: o dono do projeto não é conhecido")
+            raise NegaMerge("o repositório não é de uma conta pessoal (organização nega): o dono não é conhecido")
         dono = dono_do_repo.get("login")
         agentes = self._objeto("user").get("login")
 
-        # 3. Arquivos, com o modo de cada lado (árvore do commit atual e da base de merge).
+        # 4. Arquivos, com o modo de cada lado (árvore do commit atual e da base de merge).
         arquivos = self._lista(f"{r}/pulls/{numero}/files?per_page=100")
         base_de_merge = self._objeto(f"{r}/compare/{base.get('sha')}...{sha}").get("merge_base_commit") or {}
         modos = {}
@@ -827,10 +843,12 @@ class MergeAutomatico:
                 "patch": a.get("patch"), "modo_novo": modos["novo"].get(novo), "modo_antigo": modos["antigo"].get(antigo),
             })
 
-        # 4. Issue mãe, comentários (com edição por created_at e updated_at), PRs de tarefa e sub-issues.
+        # 5. Issue mãe, comentários (com edição por created_at e updated_at), PRs de tarefa e sub-issues.
         issue = self._objeto(f"{r}/issues/{mae}")
         if issue.get("pull_request") is not None:
             raise NegaMerge("a issue mãe indicada é um PR")
+        if issue.get("state") != "open":
+            raise NegaMerge("a issue mãe não está aberta")
         desde = quote(issue.get("created_at") or "", safe="")
         if not desde:
             raise NegaMerge("issue mãe sem data de criação")
@@ -850,23 +868,31 @@ class MergeAutomatico:
                        if i.get("pull_request") is None and str(i.get("number")) != mae
                        and re.search(rf"#{mae}\b", i.get("body") or "")]
 
-        # Aprovação do dono (decisão em aberto no contrato): comentário da conta do dono na issue mãe com a linha
-        # "Plano aprovado" e a linha "Risco:" aprovada. Sem ela, ou com o Risco: atual diferente do aprovado, alto.
-        aprovacoes = [c.get("body") or "" for c in de(mae)
-                      if isinstance(dono, str) and str((c.get("user") or {}).get("login")).lower() == dono.lower()
-                      and c.get("created_at") == c.get("updated_at")
-                      and re.search(r"^[ \t]*Plano aprovado[ \t]*$", c.get("body") or "", re.M)]
-        versoes = aprovacoes + [issue.get("body") or ""]  # a atual por último (risco.py lê a branch nela)
-        editada = True
-        if aprovacoes:
-            try:
-                def niveis(texto):
-                    return {risco.nivel_do_texto(v) for v in risco._linhas(texto, "Risco")}
-                editada = not niveis(aprovacoes[-1]) or niveis(issue.get("body") or "") != niveis(aprovacoes[-1])
-            except Exception:
-                editada = True
+        # Registro do plano: o dono aprova o plano no chat; o orquestrador registra na issue mãe, pela conta dos
+        # agentes, um comentário "Registro do plano" com Branch da feature, Risco e Jurídico. É âncora imutável (o
+        # gancho bloqueia editar e apagar comentário): editado, malformado, de outra branch ou ausente nega. Os
+        # registros entram nas versões do plano junto do texto atual; vale o mais restritivo de todos.
+        registros = []
+        for c in de(mae):
+            autor = (c.get("user") or {}).get("login")
+            corpo = c.get("body") or ""
+            if not (isinstance(autor, str) and isinstance(agentes, str) and autor.lower() == agentes.lower()):
+                continue
+            if next((l.strip() for l in corpo.split("\n") if l.strip()), "") != "Registro do plano":
+                continue
+            if c.get("created_at") != c.get("updated_at"):
+                raise NegaMerge("registro do plano editado")
+            campos = {k: risco._linhas(corpo, k) for k in ("Branch da feature", "Risco", "Jurídico")}
+            if any(len(v) != 1 for v in campos.values()):
+                raise NegaMerge("registro do plano sem uma única linha Branch da feature, Risco e Jurídico")
+            if campos["Branch da feature"][0].strip("`").strip() != head.get("ref"):
+                raise NegaMerge("a branch do registro do plano não é a head do PR final")
+            registros.append(corpo)
+        if not registros:
+            raise NegaMerge("a issue mãe não tem o registro do plano")
+        versoes = [issue.get("body") or ""] + registros  # um registro por último: o risco.py lê a branch nele
 
-        # 5. Etiquetas e eventos, check runs do commit atual e merges na principal nas últimas 24 horas.
+        # 6. Etiquetas e eventos, check runs do commit atual e merges na principal nas últimas 24 horas.
         eventos = []
         for n in (numero, mae):
             eventos += [{"acao": e.get("event"), "etiqueta": (e.get("label") or {}).get("name"),
@@ -878,7 +904,7 @@ class MergeAutomatico:
         desde_24h = (agora - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
         busca = self._objeto("search/issues?per_page=100&q=" + quote(
             f"repo:{repo} is:pr is:merged base:{self.principal} merged:>={desde_24h}", safe=""))
-        if busca.get("incomplete_results") is not False or not isinstance(busca.get("total_count"), int):
+        if busca.get("incomplete_results") is not False or type(busca.get("total_count")) is not int:
             raise NegaMerge("busca dos merges do dia incompleta")
         merges = [_data((i.get("pull_request") or {}).get("merged_at")) for i in busca.get("items") or []]
         merges += [agora] * max(0, busca["total_count"] - len(merges))
@@ -890,7 +916,7 @@ class MergeAutomatico:
                    "repo_da_head": (head.get("repo") or {}).get("full_name"), "sha": sha,
                    "total_arquivos": pr.get("changed_files")},
             "arquivos": lista,
-            "issue_mae": {"versoes": versoes, "editada_apos_aprovacao": editada},
+            "issue_mae": {"versoes": versoes, "editada_apos_aprovacao": False},
             "comentarios_pr_final": [forma(c) for c in de(numero)],
             "comentarios_tarefas": [forma(c) for c in comentarios
                                     if str(c.get("issue_url", "")).rsplit("/", 1)[-1] in tarefas],
@@ -972,12 +998,12 @@ class Avaliador:
         if not m:
             return SEGUE
         numero, sha = m.groups()
-        base = self._consultar("base", self.resolver_base, numero, None, cwd)
-        if base != self.principal:
-            return SEGUE
         if not self.podem_mesclar_pr_final or (agente and agente not in self.podem_mesclar_pr_final):
             return SEGUE  # sem a permissão fazer-merge-sob-condicao: a conferência de sempre bloqueia
         repo = self._consultar("repo", self.resolver_repo, cwd)
+        if repo is None:
+            return SEGUE
+        # A base vem do PR lido pela API REST; base que não é a principal (PR de tarefa) segue a conferência de sempre.
         return self.merge_automatico.decidir(repo, numero, sha, cwd)
 
     def merge(self, agente, seletor, repo, cwd):
@@ -2088,11 +2114,13 @@ class Avaliador:
                 return (f"escrita de arquivo pela ferramenta {nome} na branch principal ({self.principal}) "
                         "ou sem branch não é permitida.")
             return None
-        if not do_github:
-            return None
+        # Editar ou apagar comentário vale para qualquer servidor MCP, com qualquer nome (veredito e registro do plano
+        # não mudam depois de publicados).
         if "comment" in nome_min and (re.search(r"update|edit|delete|remove|patch", nome_min) or str(
                 entrada.get("method") or entrada.get("action") or "").lower() in ("update", "edit", "delete", "remove")):
             return "editar ou apagar comentário não é permitido: um veredito publicado não muda."
+        if not do_github:
+            return None
         if nome in ("issue_write", "update_issue") and "labels" in entrada \
                 and str(entrada.get("method", "update")).lower() != "create":
             novas = entrada.get("labels")
