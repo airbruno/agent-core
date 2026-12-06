@@ -112,7 +112,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
 
   let prs = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association)).map((p) => ({
     numero: p.number, titulo: p.title, corpo: p.body ?? '', aberto: p.state === 'open',
-    criado: data(p.created_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha,
+    criado: data(p.created_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha, ramo: p.head.ref ?? null,
     link: p.html_url, tipo: p.base.ref === principal ? 'final' : 'tarefa',
     autor: p.user ? minusculo(p.user.login) : null, rascunho: p.draft === true,
     atribuidos: (p.assignees ?? []).map((a) => minusculo(a.login)),
@@ -123,7 +123,10 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   for (const c of brutosComentarios) {
     if (!confiavel(publico, dono, c.user?.login, c.author_association)) continue;
     const numero = Number(c.issue_url.replace(/\/+$/, '').split('/').pop());
-    (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at) });
+    // Editado: `updated_at` diferente de `created_at` (sem as datas, conta como editado). Os marcadores do
+    // merge automático só valem em comentário intacto.
+    const editado = !c.created_at || !c.updated_at || c.updated_at !== c.created_at;
+    (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at), editado });
   }
 
   const maes = issues.filter(eMae);

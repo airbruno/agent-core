@@ -74,7 +74,9 @@ export const RESUMO = [
 ];
 
 // Estados de feature em que o próximo passo é do dono do projeto.
-const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'bloqueada'];
+const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'alto-risco', 'bloqueada'];
+// Feature já entregue: aparece na lista, mas não conta como em andamento.
+const FEATURE_ENTREGUE = ['mesclado-automaticamente'];
 
 // Lista fechada do contrato.
 export const MOTIVOS = tabela({
@@ -109,13 +111,16 @@ const ESTADOS_FEATURE = tabela({
   'em-andamento': ['Em andamento', 'ok'],
   'aguardando-plano': ['Plano aguardando a sua aprovação', 'atencao'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
+  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
   'bloqueada': ['Bloqueada', 'erro'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
+  'mesclado-automaticamente': ['Mesclado automaticamente', 'ok'],
 });
 const ESTADOS_PR = tabela({
   'em-revisao': ['Em revisão', 'ok'],
   'aprovado': ['Aprovado', 'ok'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
+  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
   'prova-pendente': ['Prova da feature em andamento', 'atencao'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
 });
@@ -401,7 +406,7 @@ function montarDependencia(cartoes, e, suaVez) {
   const cartao = (id) => cartoes.find((c) => c.id === id);
   const fila = cartao('fila-sua-vez')?.numero ?? suaVez.length;
   const antigo = cartao('item-mais-antigo')?.numero ?? null;
-  const total = e.features.length;
+  const total = e.features.filter((f) => !FEATURE_ENTREGUE.includes(f.estado)).length;
   const esperando = e.features.filter((f) => FEATURE_ESPERA_DONO.includes(f.estado)).length;
   const estado = fila <= 0 ? 'fluindo' : total > 0 && esperando === total ? 'parado' : 'esperando';
   const itens = `${fila} ${fila === 1 ? 'item espera' : 'itens esperam'} por você`;
