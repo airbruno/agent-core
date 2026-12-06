@@ -450,10 +450,8 @@ class _Avaliacao:
             self.falha(4, f"sem o check {CHECK_CI_OK!r} ({APP_CI_OK}) com sucesso no commit atual")
         ci = self.cfg.get("ci-externo")
         if ci and not self.so_pastas_sem_build():
-            alvo = gerar._sem_caixa(ci.strip())
-            if not any(c.get("conclusao") == "success"
-                       and alvo in (gerar._sem_caixa(str(c.get("app") or "")), gerar._sem_caixa(str(c.get("nome") or "")))
-                       for c in validos):
+            # Só pelo slug do app que publicou o check, nunca pelo nome: o nome qualquer workflow escolhe.
+            if not any(c.get("conclusao") == "success" and c.get("app") == ci.strip() for c in validos):
                 self.falha(4, f"sem a prova da feature: nenhum check do ci-externo ({ci}) com sucesso no commit atual")
 
     def so_pastas_sem_build(self):

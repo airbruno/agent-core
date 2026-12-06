@@ -189,7 +189,7 @@ O merge automático só acontece com todos os gates verdes, conferidos em códig
 3. Nenhum DONO DECIDE na feature. Conta a expressão em qualquer lugar de um comentário do jurídico (o que começa com "Jurídico"), no PR final ou num PR de tarefa.
 4. A prova da feature e os checks do PR aprovados no commit atual:
    - o check agregador do CI do projeto, chamado exatamente `CI ok` e publicado pelo GitHub Actions (app `github-actions`), com sucesso. Todo projeto que liga o merge automático tem esse agregador no CI; sem ele, não há merge automático;
-   - com `ci-externo` no `config.md`, um check desse CI, com o app ou o nome do check igual ao valor do campo, com sucesso. Um PR final que só toca `pastas-sem-build`, no caminho novo e no antigo, não exige o check do `ci-externo`;
+   - com `ci-externo` no `config.md`, um check publicado pelo app desse CI (o slug do app igual ao valor do campo, como `xcode-cloud`; o nome do check não conta), com sucesso. Um PR final que só toca `pastas-sem-build`, no caminho novo e no antigo, não exige o check do `ci-externo`;
    - nenhum check do commit atual na fila, em andamento ou com outra conclusão que não seja sucesso, pulado (`skipped`) ou neutro (`neutral`). Pulado e neutro só valem para os outros checks: `CI ok` e o do `ci-externo` precisam de sucesso.
 5. Nenhuma etiqueta com `risco` ou `segurar` no nome (como `risco:alto`, `risco: alto` e `segurar-merge`, a mesma regra do gancho) no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
 6. Dentro de `auto-merge-horario`, quando o campo existe.
@@ -409,7 +409,6 @@ auto-merge-baixo: sim
 auto-merge-medio: nao
 risco-alto-caminhos: package-lock.json, functions/**, src/features/regulation/**
 risco-baixo-caminhos: docs/
-auto-merge-horario: 08:00-20:00 UTC-3
 ```
 
 ## Setup de um projeto

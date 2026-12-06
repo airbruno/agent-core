@@ -434,6 +434,13 @@ class TestGates(Base):
         d = base()
         d["comentarios_pr_final"][2] = veredito("Segurança — Revisão do PR final", autor="dono")
         self.falha(d, 2)
+        # Um veredito antigo do dono (outro commit) não restringe o commit atual.
+        d = base()
+        d["comentarios_pr_final"].append(veredito("Segurança — Revisão do PR final", resultado="MUDANÇAS NECESSÁRIAS",
+                                                  risco_="alto", commit=SHA_VELHO, autor="dono"))
+        r = risco.avaliar(d)
+        self.assertTrue(r["pode_mesclar"], r)
+        self.assertEqual(r["nivel"], risco.BAIXO)
 
     def test_gate_3_dono_decide(self):
         for onde in ["comentarios_tarefas", "comentarios_pr_final"]:
@@ -465,13 +472,18 @@ class TestGates(Base):
         self.falha(d, 4)
 
     def test_gate_4_checks_reais_do_logbook(self):
-        # Check runs do commit de um PR final do Logbook (PR #416): os pulados por filtro de caminho não seguram.
+        # Os 10 check runs do commit do PR #416 do Logbook (nome, app.slug e conclusion, como a API devolve):
+        # os pulados por filtro de caminho não seguram. A prova do Xcode Cloud fica por último.
         reais = [
             {"nome": "CI ok", "app": "github-actions", "conclusao": "success"},
-            {"nome": "Typecheck e testes", "app": "github-actions", "conclusao": "success"},
             {"nome": "Family app (build)", "app": "github-actions", "conclusao": "skipped"},
             {"nome": "Firestore security rules (emulator)", "app": "github-actions", "conclusao": "skipped"},
-            {"nome": "Android capture module", "app": "github-actions", "conclusao": "skipped"},
+            {"nome": "Android capture module (JVM tests)", "app": "github-actions", "conclusao": "skipped"},
+            {"nome": "Sync + Cloud Functions (typecheck + build)", "app": "github-actions", "conclusao": "success"},
+            {"nome": "Core (tests + typecheck)", "app": "github-actions", "conclusao": "success"},
+            {"nome": "Família nativa (tests + typecheck)", "app": "github-actions", "conclusao": "success"},
+            {"nome": "iOS app (tests + typecheck)", "app": "github-actions", "conclusao": "success"},
+            {"nome": "changes", "app": "github-actions", "conclusao": "success"},
             {"nome": "Logbook | Prova da feature (PR) | Build - iOS", "app": "xcode-cloud", "conclusao": "success"},
         ]
         d = com_arquivos(arquivo("src/app.py"))
@@ -512,8 +524,13 @@ class TestGates(Base):
         self.falha(com_ci(src, checks=[ci_ok, {**prova, "conclusao": "in_progress"}]), 4)
         self.falha(com_ci(src, checks=[ci_ok, {**prova, "sha": SHA_VELHO}]), 4)
         self.assertTrue(risco.avaliar(com_ci(src, checks=[ci_ok, prova]))["pode_mesclar"])
-        self.assertTrue(risco.avaliar(com_ci(src, checks=[ci_ok, {**prova, "app": None, "nome": "Xcode-Cloud"}]))
-                        ["pode_mesclar"])
+        # O check do ci-externo casa só pelo slug do app, nunca pelo nome.
+        self.falha(com_ci(src, checks=[ci_ok, {**prova, "app": "github-actions", "nome": "xcode-cloud"}]), 4)
+        self.falha(com_ci(src, checks=[ci_ok, {**prova, "app": None, "nome": "xcode-cloud"}]), 4)
+        self.falha(com_ci(src, checks=[ci_ok, {**prova, "app": "Xcode-Cloud"}]), 4)
+        # Caminho com caractere invisível não conta como pastas-sem-build.
+        self.falha(com_ci(arquivo("docs/a\u200b.md"), checks=[ci_ok]), 4)
+        self.assertTrue(risco.avaliar(com_ci(arquivo("docs/a.md"), checks=[ci_ok]))["pode_mesclar"])
         # Só pastas-sem-build: a prova externa não é exigida, os checks do commit atual sim.
         self.assertTrue(risco.avaliar(com_ci(checks=[ci_ok]))["pode_mesclar"])
         self.falha(com_ci(checks=[]), 4)
