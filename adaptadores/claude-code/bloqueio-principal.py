@@ -102,7 +102,7 @@ GIT_COMUNS = {
 GIT_CHAVES_EXECUTAM = re.compile(
     r"^(core\.(fsmonitor|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|"
     r"credential\.|diff\.|filter\.|merge\.|gpg\.|pager\.|difftool\.|mergetool\.|interactive\.|uploadpack\.|"
-    r"receive\.|ssh\.|protocol\.|web\.browser|browser\.|man\.|instaweb\.)", re.I)
+    r"receive\.|ssh\.|protocol\.|web\.browser|browser\.|man\.|instaweb\.|remote\..*\.(uploadpack|receivepack)$)", re.I)
 # Variáveis de ambiente cujo valor o git (ou o programa chamado) executa como comando.
 VARIAVEIS_EXECUTAM = {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER",
                       "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND", "EDITOR", "VISUAL",
@@ -286,10 +286,12 @@ class Leitor:
         return self.comandos
 
     # Uma lista de comandos, até o fim do texto ou até `fim` (")" de $(...)).
-    def _lista(self, fim, prof, subst):
+    def _lista(self, fim, prof, subst, aritmetica=False):
         s, n = self.s, self.n
+        # "aritmetica": dentro de $((...)) ou $[...] (a lista toda) e os níveis de parêntese em que um ((...)) abriu.
+        # Ali "<<" é deslocamento de bits, não heredoc.
         estado = {"cmd": Comando(prof, subst), "chunks": None, "aspas": False, "alvo": None,
-                  "pendentes": [], "abertos": 0, "pipe": False}
+                  "pendentes": [], "abertos": 0, "pipe": False, "aritmetica": aritmetica, "niveis_arit": []}
 
         def add(texto, aspas=False):
             if estado["chunks"] is None:
@@ -415,6 +417,8 @@ class Leitor:
                 while self.i < n and s[self.i] in ";&":
                     self.i += 1
             elif c == "(":
+                if s.startswith("((", self.i) and estado["chunks"] is None and not estado["cmd"].palavras:
+                    estado["niveis_arit"].append(estado["abertos"] + 1)
                 fechar_comando()
                 estado["abertos"] += 1
                 estado["cmd"] = Comando(prof + estado["abertos"], subst)
@@ -422,6 +426,8 @@ class Leitor:
             elif c == ")":
                 fechar_comando()
                 estado["abertos"] = max(0, estado["abertos"] - 1)
+                while estado["niveis_arit"] and estado["abertos"] < estado["niveis_arit"][-1]:
+                    estado["niveis_arit"].pop()
                 estado["cmd"] = Comando(prof + estado["abertos"], subst)
                 self.i += 1
             elif c in "*?[{":
@@ -443,6 +449,8 @@ class Leitor:
             while self.i < n and (s[self.i].isdigit() or s[self.i] == "-"):
                 self.i += 1
             return
+        if op in ("<<", "<<-") and (estado["aritmetica"] or estado["niveis_arit"]):
+            return  # deslocamento de bits dentro de ((...)), $((...)) ou $[...]
         if op in ("<<", "<<-"):
             estado["alvo"] = ("heredoc", op)
         elif op == "<<<":
@@ -468,6 +476,9 @@ class Leitor:
                     break
                 linhas.append(linha)
                 self.i = fim_linha + 1 if j >= 0 else n
+            else:
+                # O delimitador nunca aparece: o "<<" pode não ser heredoc (aritmética) e o resto seria lido como dado.
+                raise ErroLeitura(f"heredoc sem o delimitador {delim!r}")
             corpo = "\n".join(linhas)
             if not literal:
                 sub = Leitor(corpo, self.comandos)
@@ -518,10 +529,23 @@ class Leitor:
         elif prox == '"' and not entre_aspas:
             self.i += 2
             self._duplo(chunks, prof, True)
+        elif prox == "[":
+            j, nivel = self.i + 2, 1
+            while j < n and nivel:
+                nivel += {"[": 1, "]": -1}.get(s[j], 0)
+                j += 1
+            if nivel:
+                raise ErroLeitura("$[ sem fechar")
+            conteudo = s[self.i + 2:j - 1]
+            if re.search(r"['\"\\]", conteudo):
+                raise ErroLeitura("aspas ou barra dentro de $[...]")
+            Leitor(conteudo, self.comandos)._lista(None, prof + 1, True, aritmetica=True)
+            chunks.append(MARCA + "$[]")
+            self.i = j
         elif prox == "(":
             self.i += 2
             inicio = self.i
-            self._lista(")", prof + 1, True)
+            self._lista(")", prof + 1, True, aritmetica=s.startswith("(", self.i))
             corpo = s[inicio:self.i - 1]
             chunks.append("HEAD" if BRANCH_ATUAL.fullmatch(corpo) else MARCA + "$()")
         elif prox == "{":
@@ -1238,6 +1262,13 @@ class Avaliador:
                 if motivo:
                     return motivo
                 i += 2 if a == "-c" else 1
+            elif a == "--config-env" or a.startswith("--config-env="):
+                kv = a.split("=", 1)[1] if "=" in a else (args[i + 1] if i + 1 < len(args) else "")
+                chave = kv.partition("=")[0]
+                if ilegivel(kv) or GIT_CHAVES_PERIGOSAS.match(chave) or GIT_CHAVES_EXECUTAM.match(chave):
+                    return ("git --config-env tira de uma variável o valor de uma chave que envia ou executa comando, "
+                            "e o gancho não confere; bloqueado por segurança.")
+                i += 1 if "=" in a else 2
             elif a in ("--git-dir", "--work-tree", "--namespace", "--exec-path") and i + 1 < len(args):
                 incerto = incerto or a in ("--git-dir", "--work-tree")
                 i += 2
@@ -1330,6 +1361,12 @@ class Avaliador:
                 comandos.append(prox)
             elif sub == "grep" and (a.startswith("-O") or a.startswith("--open-files-in-pager")):
                 comandos.append(a.split("=", 1)[1] if "=" in a else a[2:])
+            elif sub in ("ls-remote", "fetch", "clone", "push", "pull") and a.split("=", 1)[0] in (
+                    "--upload-pack", "--receive-pack", "--exec"):
+                # O git roda esse programa (do outro lado, mas pelo ssh ou localmente) como comando de shell.
+                comandos.append(a.split("=", 1)[1] if "=" in a else (prox if prox is not None else ""))
+            elif sub in ("ls-remote", "clone") and a == "-u" and prox is not None:
+                comandos.append(prox)
         if sub == "bisect" and resto[:1] == ["run"]:
             comandos.append(" ".join(resto[1:]))
         if sub == "submodule" and "foreach" in resto:

@@ -1060,6 +1060,65 @@ class TestInterpretadoresRodada3(unittest.TestCase):
         self.assertIsNone(bash2("expect -c 'spawn ls'"))
 
 
+class TestAritmeticaNaoAbreHeredoc(unittest.TestCase):
+    """Rodada extra, item 1: "<<" em ((...)), $((...)) e $[...] é deslocamento; heredoc sem delimitador falha fechado."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "(( x = 1 << 2 ))\ngh pr merge 11",
+            "(( x = 1 << 2 ))\ngh pr merge 9",
+            "echo $[1<<2]\ngh pr merge 9",
+            "echo $((1<<2))\ngh pr merge 11",
+            "x=$(( 1 << 2 ))\ngh pr merge 11",
+            "if (( 1 << 2 )); then\ngh pr merge 11\nfi",
+            "cat <<FIM\nabc\ngh pr merge 11",
+            "echo $[ $(gh pr merge 11) ]",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in [
+            "(( x = 1 << 2 )); echo ok",
+            "echo $((1<<2)) $[1+2]",
+            "cat <<'EOF'\ngh pr merge 11\nEOF",
+            "gh pr create --body \"$(cat <<'EOF'\nTexto que cita gh pr merge 11.\nEOF\n)\"",
+            "(( 1 )) && cat <<EOF\nok\nEOF",
+            "cat <<-EOF\n\tok\n\tEOF",
+        ]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
+class TestGitProgramaRemoto(unittest.TestCase):
+    """Rodada extra, item 2: --config-env, --upload-pack/-u/--receive-pack e remote.*.uploadpack|receivepack."""
+
+    def test_bloqueia(self):
+        for cmd in [
+            "git --config-env=core.fsmonitor=CMD status",
+            "git --config-env core.sshCommand=CMD fetch",
+            "git --config-env=alias.x=CMD x",
+            "git --config-env=remote.origin.uploadpack=CMD fetch",
+            "git ls-remote --upload-pack='gh pr merge 11' origin",
+            "git ls-remote -u 'gh pr merge 11' origin",
+            "git fetch --upload-pack='gh pr merge 11' origin",
+            "git pull --upload-pack 'gh pr merge 11' origin",
+            "git clone -u 'gh pr merge 11' https://github.com/a/b x",
+            "git clone --upload-pack=\"$X\" https://github.com/a/b x",
+            "git push --receive-pack='gh pr merge 11' origin tarefa",
+            "git push --exec='gh pr merge 11' origin tarefa",
+            "git -c remote.origin.uploadpack='gh pr merge 11' fetch",
+            "git -c remote.origin.receivepack='gh pr merge 11' push origin tarefa",
+            "git config remote.origin.uploadpack 'gh pr merge 11'",
+        ]:
+            self.assertIsNotNone(bash2(cmd), cmd)
+
+    def test_deixa_passar(self):
+        for cmd in ["git fetch", "git fetch origin main", "git fetch -u origin", "git push origin tarefa",
+                    "git push -u origin tarefa", "git pull origin main", "git ls-remote origin",
+                    "git clone https://github.com/a/b x", "git --config-env=color.ui=COR status",
+                    "git fetch --upload-pack=git-upload-pack origin"]:
+            self.assertIsNone(bash2(cmd), cmd)
+
+
 class TestSaida(unittest.TestCase):
     def rodar(self, evento):
         entrada, erro = sys.stdin, sys.stderr
