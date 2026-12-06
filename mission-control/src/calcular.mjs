@@ -108,6 +108,7 @@ const valoresDe = (t, campo) => Array.from(nfc(t).matchAll(new RegExp(`^[ \\t]*$
 const umValor = (t, campo) => { const v = valoresDe(t, campo); return v.length === 1 ? v[0] : null; };
 const maisAlto = (a, b) => (ORDEM_NIVEL[a] >= ORDEM_NIVEL[b] ? a : b);
 const intacto = (c) => c.editado === false;
+const RE_REGISTRO = /registro\s*do\s*plano/i; // também mal escrito ("**Registro do plano**")
 const RE_NIVEL = /(?<![\p{L}\p{N}_])(baixo|médio|alto)(?![\p{L}\p{N}_])/gu;
 
 // Nível de um valor de "Risco:" ou "Classificação de risco:": começa com o nível; outro nível citado
@@ -144,7 +145,7 @@ export function nivelDoFinal(p, pr, mae) {
   const doCorpo = valoresDe(mae.corpo, 'Risco');
   if (!doCorpo.length) subir('alto');
   for (const v of doCorpo) subir(nivelDoValor(v));
-  const registros = (p.comentarios[mae.numero] ?? []).filter((c) => /registro\s*do\s*plano/i.test(nfc(c.corpo).replace(/[*_`#>~]/g, '')));
+  const registros = (p.comentarios[mae.numero] ?? []).filter((c) => RE_REGISTRO.test(nfc(c.corpo).replace(/[*_`#>~]/g, '')));
   if (!registros.length) subir('alto');
   for (const r of registros) {
     const risco = umValor(r.corpo, 'Risco');
@@ -168,6 +169,19 @@ export function nivelDoFinal(p, pr, mae) {
     if (veredito !== 'APROVADO') subir('alto');
   }
   return nivel;
+}
+
+// A feature usa o merge automático quando o PR final ou a issue mãe têm ao menos um marcador dele: uma
+// classificação de risco, um registro do plano ou uma linha "Merge automático:", legível ou não, editado
+// ou não. Sem nenhum, o PR final mostra o estado de sempre, sem o selo de alto risco; com um só, vale
+// a regra conservadora inteira.
+export function usaMergeAutomatico(p, pr, mae) {
+  const numeros = [pr.numero, ...(mae ? [mae.numero] : [])];
+  return numeros.some((n) => (p.comentarios[n] ?? []).some((c) => {
+    const corpo = nfc(c.corpo);
+    return primeiraLinha(corpo).startsWith('Classificação de risco:') || RE_REGISTRO.test(corpo.replace(/[*_`#>~]/g, ''))
+      || /^[ \t]*Merge automático:/m.test(corpo);
+  }));
 }
 
 // PR final mesclado pelo merge automático: a linha "Merge automático: #<PR> <sha>" (o sha inteiro do
@@ -496,11 +510,13 @@ function ultimaMarca(p, numeros, dono) {
 }
 
 // Estado de um PR final pela prova (checks do CI externo); PR em rascunho ainda não é de merge.
-// Pronto para o merge, é "alto-risco" quando o nível pelos marcadores é alto (ou não se lê).
+// Pronto para o merge, é "alto-risco" quando a feature usa o merge automático e o nível pelos
+// marcadores é alto (ou não se lê).
 function estadoDoFinal(p, pr, mae) {
   const chk = p.checks[pr.numero] ?? [];
   if (chk.some((c) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(c.conclusao))) return 'prova-falhou';
   if (pr.rascunho || chk.some((c) => c.estado !== 'completed')) return 'prova-pendente';
+  if (!usaMergeAutomatico(p, pr, mae)) return 'aguardando-merge';
   return nivelDoFinal(p, pr, mae) === 'alto' ? 'alto-risco' : 'aguardando-merge';
 }
 

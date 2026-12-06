@@ -3,7 +3,7 @@
 // issue mãe, nunca pela conta que fez o merge. Marcador ausente ou ilegível = alto risco.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { montar, nivelDoFinal, mescladoAutomaticamente } from '../src/calcular.mjs';
+import { montar, nivelDoFinal, mescladoAutomaticamente, usaMergeAutomatico } from '../src/calcular.mjs';
 import { validar, montarEscopo } from '../src/dados.mjs';
 
 const dt = (dia, hora = 12) => new Date(Date.UTC(2026, 11, dia, hora));
@@ -147,6 +147,42 @@ test('vereditos do PR final: Risco: alto, Veredito diferente de APROVADO, ilegí
   assert.equal(nivel(p), 'baixo', 'veredito de um commit antigo, não editado, não conta');
 });
 
+test('feature sem nenhum marcador do merge automático: o estado de sempre, sem o selo de alto risco', () => {
+  const p = projeto();
+  p.comentarios = {};
+  assert.equal(usaMergeAutomatico(p, p.prs[0], p.issues[0]), false);
+  let e = escopo(p);
+  assert.equal(e.prs[0].estado, 'aguardando-merge');
+  assert.equal(e.features[0].estado, 'aguardando-merge');
+  const merge = e.suaVez.filter((v) => v.acao === 'fazer-merge');
+  assert.equal(merge.length, 1);
+  assert.doesNotMatch(merge[0].titulo, /alto risco/);
+  // vereditos do PR final não são marcador do merge automático; o corpo da mãe também não
+  p.comentarios[7] = [c(veredito('Revisão do PR final', { risco: 'alto' }), 8)];
+  p.issues[0] = issue(2, `${MAE}\nMerge automático: #7 ${SHA}\nRegistro do plano\nClassificação de risco: baixo`);
+  e = escopo(p);
+  assert.equal(e.prs[0].estado, 'aguardando-merge');
+  assert.equal(e.features[0].estado, 'aguardando-merge');
+});
+
+test('basta um marcador do merge automático, mesmo ilegível ou editado, para valer a regra conservadora', () => {
+  const casos = {
+    'só a classificação, baixa': { 7: [c(CLASSIFICACAO(), 10)] },
+    'só a classificação, editada': { 7: [c(CLASSIFICACAO(), 10, { editado: true })] },
+    'só o registro do plano, baixo': { 2: [c(REGISTRO, 1)] },
+    'só um registro mal escrito': { 2: [c('**Registro do plano**\nRisco: baixo', 1)] },
+    'só "Merge automático:" ilegível na mãe': { 2: [c('Merge automático: ?', 13)] },
+    'só "Merge automático:" no PR final, sem data de edição': { 7: [{ corpo: MARCA(), criado: dt(4, 13) }] },
+  };
+  for (const [caso, comentarios] of Object.entries(casos)) {
+    const p = projeto();
+    p.comentarios = comentarios;
+    assert.equal(usaMergeAutomatico(p, p.prs[0], p.issues[0]), true, caso);
+    assert.equal(estadoDoPr(p), 'alto-risco', caso);
+    assert.equal(escopo(p).features[0].estado, 'alto-risco', caso);
+  }
+});
+
 test('PR final sem issue mãe: alto risco', () => {
   const p = projeto();
   assert.equal(nivelDoFinal(p, p.prs[0], null), 'alto');
@@ -185,6 +221,7 @@ test('mesclado automaticamente: a linha "Merge automático:" no PR final e na is
 test('nunca "mesclado automaticamente" sem as duas marcas certas', () => {
   const casos = {
     'sem marca nenhuma': mesclado([], []),
+    'sem nenhum marcador do merge automático': (() => { const p = mesclado([], []); p.comentarios = {}; return p; })(),
     'só no PR final': mesclado(undefined, []),
     'só na issue mãe': mesclado([], undefined),
     'outro PR': mesclado([c(MARCA(8), 13)], [c(MARCA(8), 13)]),
@@ -235,6 +272,7 @@ test('tela: rótulos, e a feature mesclada não conta como em andamento na depen
   p.issues.push(issue(20, MAE.replace('#3', '#21')));
   p.prs.push({ ...p.prs[0], numero: 30, titulo: 'Feature #20', corpo: 'Issue mãe: #20', link: 'https://github.com/airbruno/x/pull/30' });
   p.checks[30] = p.checks[7];
+  p.comentarios[30] = [c(CLASSIFICACAO('alto'), 10)];
   const doc2 = montar([p], [], FIM, FIM, 'airbruno').doc;
   assert.deepEqual(validar(doc), []);
   assert.deepEqual(validar(doc2), []);
