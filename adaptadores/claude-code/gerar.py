@@ -59,7 +59,7 @@ CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "risco-alto-caminhos",
 # Merge automático (docs/CONTRATO.md, seção "Merge automático"). O gerador só valida; quem decide é o gate.
 CONFIG_SIM_NAO = ["auto-merge-baixo", "auto-merge-medio"]
 _HORA = r"(?:[01]\d|2[0-3]):[0-5]\d"
-_HORARIO = re.compile(rf"^({_HORA})-({_HORA}) UTC(?:[+-](?:[1-9]|1[0-4]))?$")
+_HORARIO = re.compile(rf"^({_HORA})-({_HORA}) UTC([+-](?:[1-9]|1[0-4]))?$")
 # Lista fixa de alto risco do contrato, comparada sem diferenciar maiúsculas (depois de NFC). O gerador a usa
 # só para recusar caminhos de baixo risco que caiam nela; a classificação é do gate.
 FIXA_PASTAS = [".claude", ".agent-core", ".github", ".githooks", ".husky", ".vscode", ".devcontainer", "ci_scripts"]
@@ -247,6 +247,11 @@ def ler_config(caminho):
     if not caminho.is_file():
         raise ErroGerador(f"config.md não encontrado em {caminho.parent}.")
     texto = caminho.read_text(encoding="utf-8")
+    return ler_config_texto(texto), texto
+
+
+def ler_config_texto(texto):
+    """Lê e valida o cabeçalho do config.md, do topo até a primeira linha em branco."""
     cabecalho = texto.split("\n\n", 1)[0].rstrip("\n")
     cfg = {}
     for n, linha in enumerate(cabecalho.split("\n"), 1):
@@ -267,7 +272,7 @@ def ler_config(caminho):
     if cfg["plataforma"] != "claude-code":
         raise ErroGerador(f"config.md: plataforma '{cfg['plataforma']}' não é a deste adaptador (claude-code).")
     validar_merge_automatico(cfg)
-    return cfg, texto
+    return cfg
 
 
 def _segmentos_do_caminho(campo, caminho):
@@ -291,15 +296,25 @@ def _conferir_caminho_baixo(caminho, segmentos):
         raise ErroGerador(
             f"config.md: risco-baixo-caminhos: caminho amplo demais: {caminho!r}. "
             "A primeira pasta não pode ter curinga.")
+    if na_lista_fixa(segmentos):
+        raise ErroGerador(
+            f"config.md: risco-baixo-caminhos: {caminho!r} cai na lista fixa de alto risco do contrato.")
+    if e_manifesto_txt(segmentos[-1]):
+        raise ErroGerador(f"config.md: risco-baixo-caminhos: {caminho!r} é um manifesto, que nunca é baixo risco.")
+
+
+def na_lista_fixa(segmentos):
+    """Diz se o caminho (em pastas) cai na lista fixa de alto risco, sem diferenciar maiúsculas, depois de NFC."""
     segs = [_sem_caixa(s) for s in segmentos]
     pastas = {_sem_caixa(p) for p in FIXA_PASTAS}
     arquivos = {_sem_caixa(a) for a in FIXA_ARQUIVOS_EM_QUALQUER_PASTA}
-    if (any(s in pastas for s in segs) or segs[-1] in arquivos
-            or (len(segs) == 1 and segs[0] in {_sem_caixa(a) for a in FIXA_ARQUIVOS_NA_RAIZ})):
-        raise ErroGerador(
-            f"config.md: risco-baixo-caminhos: {caminho!r} cai na lista fixa de alto risco do contrato.")
-    if any(fnmatch.fnmatchcase(segs[-1], _sem_caixa(m)) for m in MANIFESTOS_TXT):
-        raise ErroGerador(f"config.md: risco-baixo-caminhos: {caminho!r} é um manifesto, que nunca é baixo risco.")
+    return (any(s in pastas for s in segs) or segs[-1] in arquivos
+            or (len(segs) == 1 and segs[0] in {_sem_caixa(a) for a in FIXA_ARQUIVOS_NA_RAIZ}))
+
+
+def e_manifesto_txt(nome):
+    """Diz se o nome do arquivo é um manifesto .txt (requirements*.txt e afins), que nunca é baixo risco."""
+    return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS_TXT)
 
 
 def validar_merge_automatico(cfg):

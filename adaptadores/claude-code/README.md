@@ -9,9 +9,10 @@ Traduz as fichas neutras para o formato do Claude Code. O que o adaptador faz es
 | `gerar.py` | O script gerador. Só usa a biblioteca padrão do Python 3. |
 | `traducao.json` | A tabela padrão de modelos por nível e a tradução de cada permissão das fichas em ferramentas. |
 | `bloqueio-principal.py` | O gancho de bloqueio, copiado para o projeto. |
+| `risco.py` | A classificação de risco e os gates do merge automático do PR final: função pura, sem rede, que recebe os dados lidos do GitHub e o `config.md` da principal e devolve o nível e os gates que falham. Usa a leitura do `config.md`, a lista fixa e a normalização do `gerar.py`. O gancho ainda não a usa. |
 | `vault.py` | O gancho de início que clona o vault em `.vault/`, copiado para o projeto quando o `config.md` declara `repositorio-de-conhecimento`. |
 | `comando-feature.md` | O modelo do comando `/feature`. |
-| `testes/` | Testes do gerador e do gancho, e um `config.md` de exemplo. |
+| `testes/` | Testes do gerador, do gancho e da classificação de risco, e um `config.md` de exemplo. |
 
 ## Uso
 

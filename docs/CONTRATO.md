@@ -107,7 +107,7 @@ O PR final de uma feature pode entrar na branch principal sem o dono do projeto,
 
 - `auto-merge-baixo` e `auto-merge-medio`, no cabeçalho do `config.md`, com os valores `sim` ou `nao`. Sem o campo, vale `nao`.
 - `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua todos os `arquivos-de-risco`. A lista fixa de alto risco vale sempre, sem precisar ser repetida ali.
-- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, nenhum merge automático acontece, mesmo com o switch ligado.
+- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, não há restrição de horário.
 - Os switches, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local. O gate lê o cabeçalho com o mesmo leitor do gerador, do topo até a primeira linha em branco: um campo no corpo nunca vale.
 - Ligar um switch, em qualquer projeto, é um PR que muda o `config.md`: alto risco, que só o dono mescla. O agent-core nunca liga o switch.
 
@@ -188,8 +188,8 @@ O merge automático só acontece com todos os gates verdes, conferidos em códig
 3. Nenhum DONO DECIDE na feature.
 4. A prova da feature e os checks do PR aprovados no commit atual.
 5. Nenhuma etiqueta `risco:alto` ou `segurar` no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
-6. Dentro de `auto-merge-horario`.
-7. Dentro do teto diário de merges automáticos por projeto. As features abertas a partir do mesmo pedido contam juntas. O contrato ainda não fixa o número; sem ele, não há merge automático.
+6. Dentro de `auto-merge-horario`, quando o campo existe.
+7. Dentro do teto diário de 100 merges automáticos por projeto. As features abertas a partir do mesmo pedido contam juntas.
 8. Os agentes publicam com uma conta própria, separada da conta do dono, e a aprovação do dono só vale como evento da conta dele.
 
 O merge é direto, com squash e travado no commit conferido: um commit novo muda o sha, e o merge falha. O auto-merge nativo do GitHub não é usado. Um gate que falha deixa o PR final para o dono, que é marcado como responsável. Feito o merge automático, o orquestrador registra a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe.
@@ -388,7 +388,7 @@ O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é 
 | `pastas-sem-build` | não | Lista separada por vírgula. |
 | `auto-merge-baixo`, `auto-merge-medio` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o merge automático do PR final de risco baixo e de risco médio (seção "Merge automático"). `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua os `arquivos-de-risco`. |
 | `risco-alto-caminhos`, `risco-baixo-caminhos` | não | Lista de caminhos separada por vírgula, com a sintaxe da seção "Merge automático". |
-| `auto-merge-horario` | não | Janela do merge automático, `HH:MM-HH:MM UTC±H`. Sem o campo, nenhum merge automático. |
+| `auto-merge-horario` | não | Janela do merge automático, `HH:MM-HH:MM UTC±H`. Sem o campo, sem restrição de horário. |
 
 Exemplo ilustrativo de cabeçalho:
 
