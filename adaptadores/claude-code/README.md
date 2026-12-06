@@ -21,7 +21,7 @@ Com esta cópia do agent-core na versão que o `config.md` do projeto declara:
 python3 adaptadores/claude-code/gerar.py /caminho/do/projeto
 ```
 
-O gerador recusa rodar se a versão não bater. Também recusa um `config.md` com os campos do merge automático (`auto-merge-baixo`, `auto-merge-medio`, `risco-alto-caminhos`, `risco-baixo-caminhos`, `auto-merge-horario`) fora das regras do contrato, seção "Merge automático": switch que não seja `sim` ou `nao`, médio sem baixo, médio sem `risco-alto-caminhos` com os `arquivos-de-risco`, caminho fora da sintaxe, caminho baixo amplo demais e horário fora de `HH:MM-HH:MM UTC±H`. Sem esses campos, gera como antes. `--sem-checar-versao` desliga essa conferência; `--substituir` permite sobrescrever um arquivo de agente que não foi gerado pelo agent-core.
+O gerador recusa rodar se a versão não bater. Também recusa um `config.md` com os campos do merge automático (`auto-merge-baixo`, `auto-merge-medio`, `risco-alto-caminhos`, `risco-baixo-caminhos`, `auto-merge-horario`) fora das regras do contrato, seção "Merge automático": switch que não seja `sim` ou `nao`, médio sem baixo, médio sem `risco-alto-caminhos` com os `arquivos-de-risco`, caminho fora da sintaxe, caminho baixo amplo demais, na lista fixa de alto risco ou manifesto, e horário fora de `HH:MM-HH:MM UTC±H`. Sem esses campos, gera como antes. `--sem-checar-versao` desliga essa conferência; `--substituir` permite sobrescrever um arquivo de agente que não foi gerado pelo agent-core.
 
 ## O que é gravado no projeto
 
@@ -38,7 +38,7 @@ O gerador recusa rodar se a versão não bater. Também recusa um `config.md` co
 
 - Cada ação no GitHub recebe a ferramenta do servidor MCP do GitHub (`mcp__github__*`, com o servidor registrado como `github`) e o Bash, para usar o `gh` quando o servidor não existir.
 - Consequência: todos os agentes que tocam o GitHub têm o Bash, e o Bash não distingue comentar de etiquetar. A lista de ferramentas é a primeira barreira, não a única.
-- `fazer-merge-sob-condicao: pr-final` (o merge automático do PR final, só do orquestrador) vira só o Bash, sem a ferramenta MCP de merge. O gancho ainda não libera esse merge: até ter o caminho que confere os gates, todo PR final espera o dono.
+- `fazer-merge-sob-condicao: pr-final` (o merge automático do PR final, só do orquestrador) vira só o Bash, sem a ferramenta MCP de merge. O gancho ainda não libera esse merge: até ter o caminho que confere os gates, todo PR final espera o dono. Mesmo com ele, enquanto os agentes publicarem com a conta do dono (caso atual do Logbook), os gates de etiqueta e de identidade não se cumprem e não há merge automático. Com uma conta só para todos os agentes, a autoria de um veredito entre eles não é verificável; separar pede uma conta ou um GitHub App por revisor.
 - Uma negação sem ferramenta própria (por exemplo, `escrever: outras-issues`) vale só pela regra escrita na ficha e aparece em `negacoes-so-por-regra` no `agent-core.json`.
 
 ## Gancho de bloqueio

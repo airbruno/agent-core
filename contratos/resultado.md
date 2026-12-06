@@ -37,10 +37,11 @@ O revisor devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista d
 
 ## Veredito do PR final
 
-Com algum switch do merge automático ligado, o orquestrador aciona no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios dos PRs de tarefa, aplicados ao diff inteiro.
+Com algum switch do merge automático ligado, o PR final precisa de vereditos próprios, por regra fixa: o revisor e o de segurança sempre; o jurídico quando algum PR de tarefa da feature teve veredito do jurídico, quando o plano traz `Jurídico: sim`, ou quando o veredito do revisor no PR final traz `Jurídico: sim` ou não traz a linha `Jurídico:`.
 
-- O veredito começa com a linha `Revisão do PR final` (`Jurídico — Revisão do PR final`, `Segurança — Revisão do PR final`), seguida das linhas `Commit: <sha revisado>` e `Risco: baixo|médio|alto`. Não conta rodada.
-- Sem a linha `Risco:`, o PR final é alto risco. Qualquer veredito que não seja APROVADO deixa o PR final para o dono. Um commit novo no PR final pede vereditos novos.
+- O veredito começa com a linha `Revisão do PR final` (`Jurídico — Revisão do PR final`, `Segurança — Revisão do PR final`), seguida das linhas `Commit: <sha revisado>`, `Risco: baixo|médio|alto` e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS` (o jurídico também `DONO DECIDE`). O revisor acrescenta `Jurídico: sim|não`, pelos critérios do jurídico aplicados ao diff inteiro; na dúvida, sim. Não conta rodada.
+- O gate lê só a linha `Veredito:`, considera todos os vereditos do commit atual e o mais restritivo vence. Sem a linha `Risco:`, o PR final é alto risco. Qualquer veredito que não seja APROVADO deixa o PR final para o dono. Um commit novo no PR final pede vereditos novos.
+- Só valem comentários da conta dos agentes. Um veredito já publicado não é editado: um veredito editado conta como alto.
 - `Risco: alto` quando o diff toca qualquer item da lista de alto risco; na dúvida, alto:
   - **Financeiro:** pagamento, compra, assinatura, preço, cálculo de remuneração ou de valor pago ao usuário.
   - **Dados:** apagar, migrar ou perder dados, escrita em lote em banco de produção, mudança de esquema sem compatibilidade, remoção de coleção, de campo ou de função exportada.
@@ -48,5 +49,5 @@ Com algum switch do merge automático ligado, o orquestrador aciona no PR final 
   - **Entrega e produção:** o que o merge dispara em produção (deploy, build de distribuição, deploys manuais), configuração de deploy, workflows e scripts que o CI executa, tarefas agendadas, pastas nativas e de build, `arquivos-de-risco` do projeto.
   - **Efeito externo sem volta:** chamadas a serviços de terceiros com efeito colateral, notificações, rede nova para fora, dado pessoal em logs.
   - **Domínio regulado e legal do projeto,** declarado no corpo do `config.md`; DONO DECIDE do jurídico; dado pessoal novo; termos e política.
-  - **Lista fixa:** `config.md`, `.claude/**`, `.agent-core/**`, `CLAUDE.md` e `AGENTS.md` em qualquer pasta, `.github/**`, a pasta de skills do projeto, e o agent-core inteiro.
-- `Risco: baixo` só quando o diff toca apenas texto (`.md` ou `.txt`) sem nada de alto; o resto é `Risco: médio`.
+  - **Lista fixa,** sem diferenciar maiúsculas e minúsculas: as pastas `**/.claude/**`, `**/.agent-core/**`, `**/.github/**`, `**/.githooks/**`, `**/.husky/**`, `**/.vscode/**`, `**/.devcontainer/**`, `**/ci_scripts/**` e a pasta de skills do projeto; os arquivos `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.gitattributes`, `.gitmodules` e `.npmrc`, em qualquer pasta; `config.md` na raiz; e o agent-core inteiro.
+- `Risco: baixo` só quando o diff toca apenas texto (`.md` ou `.txt`, sem manifestos como `requirements*.txt`, `constraints*.txt` e `CMakeLists.txt`) sem nada de alto; o resto é `Risco: médio`.

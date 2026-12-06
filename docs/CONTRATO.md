@@ -106,16 +106,20 @@ O PR final de uma feature pode entrar na branch principal sem o dono do projeto,
 ### Switches e horário
 
 - `auto-merge-baixo` e `auto-merge-medio`, no cabeçalho do `config.md`, com os valores `sim` ou `nao`. Sem o campo, vale `nao`.
-- `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua todos os `arquivos-de-risco`.
-- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. Sem o campo, nenhum merge automático acontece, mesmo com o switch ligado.
-- Os switches, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local.
+- `auto-merge-medio: sim` exige `auto-merge-baixo: sim` e uma `risco-alto-caminhos` não vazia que inclua todos os `arquivos-de-risco`. A lista fixa de alto risco vale sempre, sem precisar ser repetida ali.
+- `auto-merge-horario` (opcional): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, nenhum merge automático acontece, mesmo com o switch ligado.
+- Os switches, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local. O gate lê o cabeçalho com o mesmo leitor do gerador, do topo até a primeira linha em branco: um campo no corpo nunca vale.
 - Ligar um switch, em qualquer projeto, é um PR que muda o `config.md`: alto risco, que só o dono mescla. O agent-core nunca liga o switch.
+
+### PR final
+
+O gate só trata como PR final o PR cuja base é a branch principal e cuja head é a branch da feature registrada na issue mãe (linha `Branch da feature: <nome>`), no mesmo repositório, nunca de um fork. Qualquer outro PR para a principal é alto risco.
 
 ### Nível de risco
 
 O nível do PR final é o mais alto entre:
 
-- o nível declarado no plano, na linha `Risco: baixo|médio|alto` da issue mãe;
+- o nível declarado no plano, na linha `Risco: baixo|médio|alto` da issue mãe. Vale o nível mais alto entre todas as versões da linha no histórico de edições da issue mãe; editar a linha depois da aprovação do dono conta como alto;
 - o nível de cada veredito do PR final, na linha `Risco:`;
 - o nível de cada arquivo do PR;
 - os sinais de processo.
@@ -125,14 +129,16 @@ Alto vence médio, que vence baixo. Sem a linha `Risco:` (no plano ou num veredi
 Nível de cada arquivo, conferido no caminho novo e, quando o arquivo é renomeado, também no antigo (uma remoção conta no caminho antigo):
 
 - **Alto:** casa com a lista fixa abaixo, com `risco-alto-caminhos` ou com `arquivos-de-risco`; ou é link simbólico, submódulo, mudança de modo ou arquivo binário.
-- **Baixo:** casa com `risco-baixo-caminhos`, tem a extensão `.md` ou `.txt` e não é alto. Código nunca é baixo, e nenhum caminho é baixo por padrão.
+- **Baixo:** casa com `risco-baixo-caminhos`, tem a extensão `.md` ou `.txt`, não é manifesto (`requirements*.txt`, `constraints*.txt`, `CMakeLists.txt`) e não é alto. Código nunca é baixo, e nenhum caminho é baixo por padrão.
 - **Médio:** o resto.
 
-Caminhos em `risco-alto-caminhos` e `risco-baixo-caminhos`: relativos à raiz do repositório, com `/`, diferenciando maiúsculas e minúsculas. `*` casa dentro de uma pasta e `**`, sozinho entre barras, casa qualquer número de pastas. Um caminho sem curinga vale o arquivo ou a pasta inteira com esse nome (`docs` e `docs/` casam com tudo dentro de `docs/`). O gerador recusa caminho absoluto, `.`, `..`, `\`, pasta vazia, outros curingas (`?`, `[]`, `{}`, `!`) e `**` colado a outro texto; em `risco-baixo-caminhos`, também curinga na primeira pasta (`*`, `**`, `*.md`), por ser amplo demais.
+Caminhos em `risco-alto-caminhos` e `risco-baixo-caminhos`: relativos à raiz do repositório, com `/`. `*` casa dentro de uma pasta e `**`, sozinho entre barras, casa qualquer número de pastas. Um caminho sem curinga vale o arquivo ou a pasta inteira com esse nome (`docs` e `docs/` casam com tudo dentro de `docs/`). A lista fixa, `risco-alto-caminhos` e `arquivos-de-risco` casam sem diferenciar maiúsculas e minúsculas, depois da normalização Unicode (NFC), porque o disco do macOS não diferencia; `risco-baixo-caminhos` diferencia. O gerador recusa caminho absoluto, `.`, `..`, `\`, pasta vazia, outros curingas (`?`, `[]`, `{}`, `!`) e `**` colado a outro texto; em `risco-baixo-caminhos`, também curinga na primeira pasta (`*`, `**`, `*.md`), por ser amplo demais, caminho que cai na lista fixa e manifesto.
 
 Lista fixa de alto risco, que nenhum `config.md` desliga:
 
-- `config.md`; `.claude/**` (agentes, ganchos, `settings*.json`, `agent-core.json` e skills); `.agent-core/**`; `CLAUDE.md` e `AGENTS.md`, em qualquer pasta; `.github/**`; a pasta de skills do projeto.
+- Pastas, em qualquer nível: `**/.claude/**` (agentes, ganchos, `settings*.json`, `agent-core.json` e skills), `**/.agent-core/**`, `**/.github/**`, `**/.githooks/**`, `**/.husky/**`, `**/.vscode/**`, `**/.devcontainer/**`, `**/ci_scripts/**` e a pasta de skills do projeto.
+- Arquivos, em qualquer pasta: `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.gitattributes`, `.gitmodules` e `.npmrc`.
+- Na raiz: `config.md`.
 - O agent-core inteiro (contrato, contratos, fichas, esquema, gancho e gerador) e o repositório de teste: todo PR neles é de alto risco.
 
 Alto risco pelo que a mudança faz. O projeto traduz o que conseguir em `risco-alto-caminhos`, e o revisor marca o resto na linha `Risco:` do veredito:
@@ -155,23 +161,35 @@ Dividir um pedido em várias features para ficar abaixo de um limite é proibido
 
 ### Vereditos do PR final
 
-Com algum switch ligado no `config.md` da branch principal, o orquestrador aciona no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios dos PRs de tarefa, aplicados ao diff inteiro do PR final. Na dúvida, aciona.
+Com algum switch ligado no `config.md` da branch principal, o PR final precisa de vereditos próprios. Quais são exigidos é regra fixa, que o gate confere em código, não escolha do orquestrador:
 
-- O veredito começa com a linha "Revisão do PR final" ("Jurídico — Revisão do PR final", "Segurança — Revisão do PR final"), seguida das linhas `Commit: <sha revisado>` e `Risco: baixo|médio|alto`. Não conta rodada.
-- Qualquer veredito que não seja APROVADO deixa o PR final para o dono. Um commit novo no PR final pede vereditos novos, no sha novo.
-- O orquestrador escreve no PR final um comentário que começa com a linha `Classificação de risco: baixo|médio|alto`, seguida de `Commit: <sha>` e dos motivos (caminhos, sinais e vereditos). O comentário é informativo: quem decide é o gate, em código.
+- **Revisor e segurança:** sempre.
+- **Jurídico:** quando algum PR de tarefa da feature teve veredito do jurídico, quando o plano traz a linha `Jurídico: sim`, ou quando o veredito do revisor no PR final traz `Jurídico: sim` ou não traz a linha `Jurídico:`. O revisor marca `Jurídico: sim` pelos critérios do jurídico nos PRs de tarefa, aplicados ao diff inteiro.
+- Revisores próprios do projeto, fora deste contrato (como um revisor regulatório), não entram no gate: o domínio deles é alto risco pela lista ampliada e por `risco-alto-caminhos`, e o PR final vai ao dono.
+
+Formato do veredito:
+
+- Começa com a linha "Revisão do PR final" ("Jurídico — Revisão do PR final", "Segurança — Revisão do PR final"), seguida das linhas `Commit: <sha revisado>`, `Risco: baixo|médio|alto` e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS` (o jurídico também `DONO DECIDE`). O gate lê só a linha `Veredito:`, nunca a palavra solta no texto. O revisor acrescenta a linha `Jurídico: sim|não`. Não conta rodada.
+
+O que o gate considera:
+
+- Todos os vereditos do PR final com `Commit:` igual ao commit atual. O mais restritivo vence: qualquer `Veredito:` que não seja APROVADO, ou um `Risco: alto`, deixa o PR final para o dono. Um commit novo pede vereditos novos, no sha novo.
+- Só valem comentários publicados pela conta dos agentes. Um comentário de veredito editado conta como alto.
+- Com uma conta só para todos os agentes, a autoria entre eles não é verificável: o orquestrador poderia publicar o veredito de um revisor que não rodou. O contrato aceita esse limite com a conta própria dos agentes (gate 8); separar a autoria pede uma conta ou um GitHub App por revisor. Enquanto os agentes publicarem com a conta do dono, os gates 5 e 8 não se cumprem e não há merge automático.
+
+O orquestrador escreve no PR final um comentário que começa com a linha `Classificação de risco: baixo|médio|alto`, seguida de `Commit: <sha>` e dos motivos (caminhos, sinais e vereditos). O comentário é informativo: quem decide é o gate, em código.
 
 ### Gates
 
 O merge automático só acontece com todos os gates verdes, conferidos em código no instante do merge, com os dados lidos do GitHub e o `config.md` da branch principal:
 
 1. Nível baixo com `auto-merge-baixo: sim`, ou nível médio com `auto-merge-medio: sim`.
-2. Os vereditos exigidos do PR final, todos APROVADO, com `Commit:` igual ao commit atual do PR.
+2. Os vereditos exigidos do PR final (seção "Vereditos do PR final"), todos com `Veredito: APROVADO` e `Commit:` igual ao commit atual do PR, e nenhum veredito do commit atual mais restritivo.
 3. Nenhum DONO DECIDE na feature.
 4. A prova da feature e os checks do PR aprovados no commit atual.
 5. Nenhuma etiqueta `risco:alto` ou `segurar` no PR final ou na issue mãe. A remoção de uma dessas etiquetas por outra conta que não a do dono não vale: o PR segue como se a etiqueta estivesse lá.
 6. Dentro de `auto-merge-horario`.
-7. Dentro do teto diário de merges automáticos por projeto. O contrato ainda não fixa o número; sem ele, não há merge automático.
+7. Dentro do teto diário de merges automáticos por projeto. As features abertas a partir do mesmo pedido contam juntas. O contrato ainda não fixa o número; sem ele, não há merge automático.
 8. Os agentes publicam com uma conta própria, separada da conta do dono, e a aprovação do dono só vale como evento da conta dele.
 
 O merge é direto, com squash e travado no commit conferido: um commit novo muda o sha, e o merge falha. O auto-merge nativo do GitHub não é usado. Um gate que falha deixa o PR final para o dono, que é marcado como responsável. Feito o merge automático, o orquestrador registra a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe.
@@ -198,21 +216,21 @@ Cada agente é definido por uma ficha com cinco campos:
    - Consultar o bibliotecário antes de planejar.
    - Dividir as tarefas seguindo as regras de divisão.
    - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
-   - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo. Sem a linha, a feature é alto risco. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
+   - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco; editar a linha depois da aprovação do dono também. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
    - Esperar a aprovação do dono do projeto antes de criar as sub-issues e iniciar a implementação.
    - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
    - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
    - Em cada PR de tarefa, além do revisor, acionar o jurídico quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o de segurança quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar.
    - Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados. MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador e conta no mesmo limite de três rodadas do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR.
-   - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o revisor, sempre, e o jurídico e o de segurança pelos mesmos critérios, aplicados ao diff inteiro; cada veredito traz as linhas `Commit:` e `Risco:` (seção "Merge automático"). Escrever no PR final o comentário de classificação de risco.
+   - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o revisor e o de segurança, sempre, e o jurídico pela regra fixa da seção "Merge automático" (não por escolha própria); cada veredito traz as linhas `Commit:`, `Risco:` e `Veredito:`. Escrever no PR final o comentário de classificação de risco.
    - Fazer o merge automático do PR final só pelo caminho que o adaptador libera depois de conferir os gates. Alto risco, gate que falha, sem esse caminho ou na dúvida: o PR final espera o dono, que é marcado como responsável.
    - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
 
 Como o orquestrador conduz a feature, na versão 1:
 
 - Fica vivo durante a feature inteira e aciona os outros agentes como subagentes dentro da sessão.
-- Cria a branch da feature junto com as sub-issues.
+- Cria a branch da feature junto com as sub-issues e a registra na issue mãe, na linha `Branch da feature: <nome>`.
 - Ao acionar o implementador, aplica `agente:em-andamento`. A cada agente acionado, registra uma linha "Execução: <agente>" na issue mãe.
 - Conflito de merge na branch da feature: devolve a tarefa ao implementador, que atualiza a branch e resolve. O revisor confere só a resolução, sem contar rodada. Se a resolução exigir mudar a lógica de outra tarefa, a tarefa vira bloqueada. O conflito é registrado no bloco "Atenção".
 - Prova da feature falhou no PR final: abre uma tarefa de correção como sub-issue nova na mesma feature, com o erro no contexto e a linha "Tentativa N de 2". Na terceira falha, a feature vira bloqueada.
@@ -226,6 +244,7 @@ Como o orquestrador conduz a feature, na versão 1:
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
    - Procurar: tarefas paralelas que tocam os mesmos arquivos, dependências esquecidas, tarefas grandes demais para um PR só, critérios de pronto que não dá para verificar e lacunas em relação ao objetivo.
+   - Conferir a linha `Risco:` do plano: se existe e se o nível bate com o que o plano toca, pela lista de alto risco da seção "Merge automático". Apontar quando um pedido foi dividido em várias features para ficar abaixo de um limite.
    - Uma rodada só: o orquestrador ajusta uma vez, e o que sobrar de discordância chega anotado para o dono do projeto decidir.
 
 ### Implementador
@@ -253,12 +272,12 @@ Como o orquestrador conduz a feature, na versão 1:
    - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
    - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
    - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os vereditos anteriores no PR antes de começar. A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a issue como `agente:bloqueada` e chamar o dono do projeto.
-   - No PR final (seção "Merge automático"): o veredito começa com a linha "Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto. Não conta rodada, não troca etiqueta e não exige as quatro partes.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto), `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS` e `Jurídico: sim|não` (sim quando o diff inteiro toca o critério do jurídico; na dúvida, sim). Não conta rodada, não troca etiqueta, não exige as quatro partes e não edita um veredito já publicado: um veredito editado conta como alto.
 
 ### Jurídico
 
 1. **Papel e objetivo:** revisa um PR de tarefa, ou o PR final, quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige.
-2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico. Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico (no PR final, pela regra fixa da seção "Merge automático"). Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
 3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a web para conferir a norma na fonte oficial; comenta no PR. Não escreve código, não troca etiqueta e não faz merge.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
@@ -267,12 +286,12 @@ Como o orquestrador conduz a feature, na versão 1:
    - Para cada ponto: o trecho, a norma, o risco e a correção sugerida. Sem certeza da norma, conferir na fonte oficial ou escrever "confirmar com advogado".
    - O veredito começa com a linha "Jurídico — Rodada N de 3", com a mesma rodada do revisor no PR.
    - DONO DECIDE quando o risco é relevante e depende de decisão de negócio ou de advogado.
-   - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado conta como alto.
 
 ### Segurança
 
 1. **Papel e objetivo:** revisa a segurança de um PR de tarefa, ou do PR final, que toca autenticação, regras de acesso, backend, pagamentos, segredos, build ou dependências. Só aponta, nunca corrige.
-2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério de segurança. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
+2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério de segurança (no PR final, sempre, com o merge automático ligado). Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
 3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
@@ -280,7 +299,7 @@ Como o orquestrador conduz a feature, na versão 1:
    - Conferir regras de acesso, backend, pagamentos, segredos, logs e erros, dependência nova, dado externo tratado como dado e o que não tem volta.
    - Para cada ponto: o trecho, o cenário de abuso e a correção sugerida; sugestões que não bloqueiam ficam à parte.
    - O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
-   - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado conta como alto.
 
 ### Bibliotecário de consulta
 
@@ -381,6 +400,12 @@ repositorio-de-conhecimento: airbruno/knowledge-vault
 repositorio-de-skills: airbruno/claude-skills
 ci-externo: xcode-cloud
 branch-principal: main
+arquivos-de-risco: package-lock.json
+auto-merge-baixo: sim
+auto-merge-medio: nao
+risco-alto-caminhos: package-lock.json, functions/**, src/features/regulation/**
+risco-baixo-caminhos: docs/
+auto-merge-horario: 08:00-20:00 UTC-3
 ```
 
 ## Setup de um projeto
@@ -460,7 +485,8 @@ Para o script conseguir ler, os agentes escrevem marcadores fixos:
 - Comentário de bloqueio: uma linha "Motivo:" com um valor da lista fechada.
 - Agente acionado: uma linha "Execução: <agente>" na issue mãe.
 - Risco declarado no plano e nos vereditos do PR final: uma linha "Risco: baixo|médio|alto".
-- Veredito do PR final: "Revisão do PR final" (com "Jurídico — " ou "Segurança — " na frente), com as linhas "Commit:" e "Risco:".
+- Veredito do PR final: "Revisão do PR final" (com "Jurídico — " ou "Segurança — " na frente), com as linhas "Commit:", "Risco:" e "Veredito:" (e "Jurídico:", no do revisor).
+- Branch da feature: uma linha "Branch da feature: <nome>" na issue mãe.
 - Classificação do PR final: uma linha "Classificação de risco: baixo|médio|alto" no PR final.
 - Merge automático feito: uma linha "Merge automático: #<PR> <sha>" no PR final e na issue mãe.
 

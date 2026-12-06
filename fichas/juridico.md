@@ -2,7 +2,7 @@
 agente: juridico
 papel: "Revisa um PR de tarefa, ou o PR final, quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige."
 recebe:
-  descricao: "O PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico."
+  descricao: "O PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico (no PR final, pela regra fixa da seção \"Merge automático\")."
   contratos:
     - contratos/resultado.md
     - contratos/sub-issue.md
@@ -46,4 +46,4 @@ Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a
   - APROVADO;
   - MUDANÇAS NECESSÁRIAS, quando o implementador resolve com mudança de texto ou de código;
   - DONO DECIDE, quando o risco é relevante e depende de decisão de negócio ou de advogado.
-- No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>` e `Risco: baixo|médio|alto`, pela lista de alto risco do contrato; na dúvida, alto.
+- No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado conta como alto.

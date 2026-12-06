@@ -19,7 +19,8 @@ Qualquer orquestrador, em qualquer plataforma, deve conseguir retomar o trabalho
 ## O que mais é registrado na issue mãe
 
 - **Plano:** o orquestrador escreve o plano na issue mãe e o envia ao revisor de plano antes de mostrá-lo ao dono do projeto.
-- **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo. Sem a linha, a feature é alto risco. Dividir um pedido em várias features para ficar abaixo de um limite é proibido.
+- **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco. Vale o nível mais alto entre todas as versões da linha no histórico de edições; editar a linha depois da aprovação do dono conta como alto. Dividir um pedido em várias features para ficar abaixo de um limite é proibido; o revisor de plano aponta.
+- **Branch da feature:** o orquestrador registra a branch da feature na linha `Branch da feature: <nome>`. O gate só trata como PR final o PR com essa head, no mesmo repositório (não de um fork), e a base na principal.
 - **Veredito do revisor de plano:** PLANO APROVADO ou AJUSTES NECESSÁRIOS, com a lista de pontos, como comentário na issue mãe.
 - **Execuções:** a cada agente acionado, o orquestrador registra uma linha `Execução: <agente>` na issue mãe.
 - **Vigia de features paradas:** o mantenedor diário, ao encontrar uma issue mãe em andamento sem atualização há muitas horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".

@@ -77,6 +77,18 @@ class TestFichas(unittest.TestCase):
             self.assertIn("Revisão do PR final", fichas[nome]["corpo"], nome)
         self.assertIn("Risco: baixo|médio|alto", fichas["orquestrador"]["corpo"])
 
+    def test_vereditos_do_pr_final_com_linha_fixa(self):
+        fichas = {f["agente"]: f for f in gerar.ler_fichas()}
+        for nome in ["revisor", "seguranca"]:
+            self.assertIn("`Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`", fichas[nome]["corpo"], nome)
+        self.assertIn("`Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`", fichas["juridico"]["corpo"])
+        self.assertIn("`Jurídico: sim|não`", fichas["revisor"]["corpo"])
+
+    def test_revisor_de_plano_confere_risco_e_divisao(self):
+        corpo = {f["agente"]: f for f in gerar.ler_fichas()}["revisor-de-plano"]["corpo"]
+        self.assertIn("linha `Risco:`", corpo)
+        self.assertIn("ficar abaixo de um limite", corpo)
+
 
 class TestConfig(unittest.TestCase):
     def setUp(self):
@@ -158,6 +170,31 @@ class TestConfig(unittest.TestCase):
         for extra, motivo in casos:
             with self.assertRaisesRegex(gerar.ErroGerador, motivo, msg=extra):
                 gerar.ler_config(self.escrever(self.BASE + extra))
+
+    def test_recusa_caminho_baixo_na_lista_fixa(self):
+        for caminho in [".claude/", ".Claude/skills/x.md", "docs/.claude/", ".github/**/*.md", "CLAUDE.md",
+                        "docs/Agents.md", ".mcp.json", "config.md", "ci_scripts/", "app/ci_scripts/notas.md",
+                        ".husky/", ".githooks/", ".vscode/", ".devcontainer/", ".gitattributes", ".gitmodules",
+                        ".npmrc", ".agent-core/", "docs/requirements-dev.txt", "docs/constraints.txt",
+                        "docs/CMakeLists.txt"]:
+            with self.assertRaisesRegex(gerar.ErroGerador, "lista fixa de alto risco|manifesto", msg=caminho):
+                gerar.ler_config(self.escrever(self.BASE + f"risco-baixo-caminhos: {caminho}\n"))
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "risco-baixo-caminhos: docs/, docs/config.md, notas/\n"))
+        self.assertEqual(cfg["risco-baixo-caminhos"], ["docs/", "docs/config.md", "notas/"])
+
+    def test_contrato_traz_a_lista_fixa_e_o_exemplo_novo(self):
+        raiz = ADAPTADOR.parent.parent
+        contrato = (raiz / "docs" / "CONTRATO.md").read_text(encoding="utf-8")
+        secao = contrato.split("Lista fixa de alto risco", 1)[1].split("\n\n", 2)[1]
+        for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
+            self.assertIn(nome, secao, nome)
+        resultado = (raiz / "contratos" / "resultado.md").read_text(encoding="utf-8")
+        for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
+            self.assertIn(nome, resultado, nome)
+        exemplo = contrato.split("Exemplo ilustrativo de cabeçalho", 1)[1].split("```", 2)[1]
+        for campo in ["auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos",
+                      "auto-merge-horario"]:
+            self.assertIn(f"\n{campo}: ", exemplo, campo)
 
     def test_contrato_e_setup_descrevem_os_campos(self):
         raiz = ADAPTADOR.parent.parent
