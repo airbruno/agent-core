@@ -22,7 +22,7 @@ Lendo o repositório:
 - Nome da branch principal.
 - Arquivos com risco de conflito.
 - Pastas que não devem disparar build.
-- Com o merge automático ligado na pergunta 6: os caminhos de alto risco (o que o merge dispara em produção, financeiro, dados, acesso, regulado) e os de baixo risco. O agente também pergunta o horário em que o merge automático pode acontecer.
+- Com o merge automático ligado na pergunta 6: os caminhos de alto risco (o que o merge dispara em produção, financeiro, dados, acesso, regulado) e os de baixo risco. O agente não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 
 ## No fim
 

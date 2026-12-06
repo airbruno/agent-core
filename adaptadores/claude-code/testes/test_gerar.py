@@ -192,9 +192,10 @@ class TestConfig(unittest.TestCase):
         for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
             self.assertIn(nome, resultado, nome)
         exemplo = contrato.split("Exemplo ilustrativo de cabeçalho", 1)[1].split("```", 2)[1]
-        for campo in ["auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos",
-                      "auto-merge-horario"]:
+        for campo in ["auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos"]:
             self.assertIn(f"\n{campo}: ", exemplo, campo)
+        # auto-merge-horario fica sem uso (decisão do dono, #9): o exemplo não o sugere.
+        self.assertNotIn("\nauto-merge-horario: ", exemplo)
 
     def test_contrato_e_setup_descrevem_os_campos(self):
         raiz = ADAPTADOR.parent.parent

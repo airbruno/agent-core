@@ -36,7 +36,7 @@ Lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; c
 - Consultar o bibliotecário antes de planejar.
 - Dividir as tarefas seguindo as regras de divisão.
 - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
-- Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco; editar a linha depois da aprovação do dono também. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
+- Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, em qualquer versão da issue mãe, a feature é alto risco (a issue mãe nasce com ela); editar a linha depois da aprovação do dono também. Nunca dividir um pedido em várias features para ficar abaixo de um limite.
 - Esperar a aprovação do dono do projeto antes de criar as sub-issues e iniciar a implementação.
 - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
 - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
@@ -66,10 +66,10 @@ Lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; c
 
 Texto completo em `docs/CONTRATO.md`, seção "Merge automático".
 
-- Switches `auto-merge-baixo` e `auto-merge-medio` e o horário `auto-merge-horario`, lidos do cabeçalho do `config.md` da branch principal no remoto, nunca do corpo, do PR nem da cópia local. Sem o campo, vale `nao`; sem horário, nenhum merge automático.
+- Switches `auto-merge-baixo` e `auto-merge-medio` e o horário `auto-merge-horario`, lidos do cabeçalho do `config.md` da branch principal no remoto, nunca do corpo, do PR nem da cópia local. Sem o campo, vale `nao`; `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 - O nível do PR final é o mais alto entre o `Risco:` do plano (o mais alto do histórico de edições), o `Risco:` de cada veredito do PR final, o de cada arquivo (lista fixa, `risco-alto-caminhos`, `arquivos-de-risco`, `risco-baixo-caminhos`) e os sinais de processo. Sem a linha `Risco:`, ilegível ou com erro: alto.
 - Vereditos exigidos no PR final, por regra fixa: `revisor` e `seguranca` sempre; `juridico` quando algum PR de tarefa da feature teve veredito do jurídico, quando o plano traz `Jurídico: sim`, ou quando o veredito do revisor no PR final traz `Jurídico: sim` ou não traz a linha `Jurídico:`.
 - Os vereditos do PR final começam com "Revisão do PR final" ("Jurídico — Revisão do PR final", "Segurança — Revisão do PR final") e trazem `Commit: <sha revisado>`, `Risco: baixo|médio|alto` e `Veredito:`. O gate considera todos os vereditos do commit atual e o mais restritivo vence; só valem comentários da conta dos agentes, e um veredito editado conta como alto. Nunca publicar nem editar o veredito de outro agente. Commit novo pede vereditos novos.
 - Enquanto os agentes publicarem com a conta do dono, não há merge automático.
 - O comentário de classificação no PR final começa com `Classificação de risco: baixo|médio|alto`, seguido de `Commit: <sha>` e dos motivos. Feito o merge automático, registrar `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe.
-- Etiquetas `risco:alto` e `segurar` no PR final ou na issue mãe seguram o merge automático; a remoção delas só vale feita pela conta do dono.
+- Etiquetas com `risco` ou `segurar` no nome (`risco:alto`, `segurar`) no PR final ou na issue mãe seguram o merge automático; a remoção delas só vale feita pela conta do dono.
