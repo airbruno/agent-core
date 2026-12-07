@@ -28,7 +28,7 @@ BASE_SHA = "b" * 40
 MERGE_BASE = "c" * 40
 AGORA = datetime(2026, 12, 6, 15, 0, tzinfo=timezone.utc)
 R = "repos/dono/app"
-COMANDO = f"gh pr merge 42 --squash --match-head-commit {SHA}"
+COMANDO = f"gh pr merge 42 -R dono/app --squash --match-head-commit {SHA}"
 
 CONFIG = (
     "projeto: app\nplataforma: claude-code\nversao-agent-core: v6\nbranch-principal: main\n"
@@ -668,7 +668,7 @@ class TestRepositorioIncerto(unittest.TestCase):
 
     def test_deixa_com_r_e_leituras(self):
         for cmd in [
-            "gh pr merge 5 --squash",
+            "gh pr merge 5 -R dono/app --squash",
             "GIT_DIR=/outro/.git gh pr merge 5 --squash -R dono/app",
             "GIT_DIR=/outro/.git gh pr comment 5 --body x --repo dono/app",
             "GIT_DIR=/outro/.git gh pr view 5", "GIT_DIR=/outro/.git gh pr list", "GIT_DIR=/outro/.git gh pr diff 5",
@@ -690,14 +690,14 @@ class TestRepositorioIncerto(unittest.TestCase):
         for ambiente in [{"GIT_DIR": "/outro/.git"}, {"GIT_WORK_TREE": "/outro"}]:
             av = self.avaliador(ambiente)
             for cmd, bloqueia in [("gh pr merge 5 --squash", True), (COMANDO, True), ("gh pr comment 5 --body x", True),
-                                  ("gh pr merge 5 --squash -R dono/app", False), ("gh pr view 5", False)]:
+                                  ("gh pr merge 5 --squash -R dono/app", True), ("gh pr view 5", False)]:
                 with self.subTest(ambiente=ambiente, cmd=cmd):
                     motivo = av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
                     self.assertEqual(motivo is not None, bloqueia, motivo)
         # sem a variável, o mesmo avaliador libera a forma exata e deixa o merge de tarefa
         av = self.avaliador({})
         self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": COMANDO}, "cwd": "/tmp"}))
-        self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 5 --squash"}, "cwd": "/tmp"}))
+        self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 5 -R dono/app --squash"}, "cwd": "/tmp"}))
 
 
 class TestPerfilDoShell(unittest.TestCase):
@@ -770,6 +770,248 @@ class TestVarreduraMcp(unittest.TestCase):
         ]:
             with self.subTest(nome=nome, entrada=entrada):
                 self.assertIsNone(self.av.avaliar({"tool_name": nome, "tool_input": entrada}))
+
+
+class _Avaliador22:
+    """Avaliador com resolvedores falsos e o registro das consultas da base."""
+
+    def registrar(self, repo="dono/app", ambiente=None):
+        chamadas = []
+
+        def base(sel, r, cwd):
+            chamadas.append((sel, r, cwd))
+            return {"5": "feature/guia", "42": "main"}.get(sel)
+        api = ApiFalsa(api_base())
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=base, resolver_branch=lambda p: "feature/guia",
+                                podem_mesclar_pr_final=["orquestrador"], resolver_repo=lambda cwd: repo,
+                                resolver_api=api, agora=lambda: AGORA, ambiente=ambiente or {})
+        return av, chamadas, api
+
+    def bash(self, cmd, **kw):
+        av, chamadas, api = self.registrar(**kw)
+        return av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/proj"}), chamadas, api
+
+
+class TestRodada1Da22(_Avaliador22, unittest.TestCase):
+    """#22, rodada 1: -R em todo merge, GIT_COMMON_DIR, env -C, nome montado, código que o shell roda sem o gancho
+    ler, perfis por $HOME e mais perfis, criação de comentário pelo MCP e menores da varredura MCP."""
+
+    def test_forma_exata_com_r_do_repositorio_conferido(self):
+        self.assertIsNone(self.bash(COMANDO)[0])
+        self.assertIsNone(self.bash(f"gh pr merge 42 -R Dono/App --squash --match-head-commit {SHA}")[0])
+        motivo, _, api = self.bash(f"gh pr merge 42 -R dono/outro --squash --match-head-commit {SHA}")
+        self.assertIn("-R", motivo)
+        self.assertEqual(api.chamadas, [])
+        for cmd in [f"gh pr merge 42 --squash --match-head-commit {SHA}",
+                    f"gh pr merge 42 --repo dono/app --squash --match-head-commit {SHA}",
+                    f"gh pr merge 42 -Rdono/app --squash --match-head-commit {SHA}",
+                    f"gh pr merge 42 --squash -R dono/app --match-head-commit {SHA}",
+                    f"gh pr merge 42 -R dono/app --squash --match-head-commit {SHA} ",
+                    f"GH_REPO=dono/app gh pr merge 42 --squash --match-head-commit {SHA}"]:
+            with self.subTest(cmd=cmd):
+                motivo, _, api = self.bash(cmd)
+                self.assertIsNotNone(motivo)
+                self.assertNotIn(f"repos/dono/app/pulls/42/files", api.chamadas)
+
+    def test_todo_merge_exige_r(self):
+        for cmd in ["gh pr merge 5 --squash", "GH_REPO=dono/app gh pr merge 5 --squash", "gh pr merge https://github.com/dono/app/pull/5",
+                    "cd /proj && gh pr merge 5"]:
+            with self.subTest(cmd=cmd):
+                motivo, chamadas, _ = self.bash(cmd)
+                self.assertIn("-R", motivo)
+                self.assertEqual(chamadas, [])
+        for cmd in ["gh pr merge 5 -R dono/app --squash", "gh pr merge 5 --repo=dono/app",
+                    "GIT_COMMON_DIR=/o/.git gh pr merge 5 -R dono/app"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd)[0])
+
+    def test_git_common_dir(self):
+        for cmd in ["GIT_COMMON_DIR=/o/.git gh pr comment 5 --body x", "env GIT_COMMON_DIR=/o/.git gh pr edit 5 --add-label x",
+                    "export GIT_COMMON_DIR=/o/.git; gh issue close 3"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash(cmd)[0])
+        self.assertIsNotNone(self.bash("gh pr comment 5 --body x", ambiente={"GIT_COMMON_DIR": "/o/.git"})[0])
+        self.assertIsNotNone(self.bash(COMANDO, ambiente={"GIT_COMMON_DIR": "/o/.git"})[0])
+        rodar = lambda cmd, cwd: (0, "origin\thttps://github.com/dono/app.git (fetch)\n") if cmd[3:5] == ["remote", "-v"] else (
+            (1, "") if cmd[3:5] == ["config", "--get-regexp"] else (0, "dono/app\n"))
+        self.assertEqual(bloqueio.repositorio_da_pasta("/p", rodar, {}), "dono/app")
+        self.assertIsNone(bloqueio.repositorio_da_pasta("/p", rodar, {"GIT_COMMON_DIR": "/o/.git"}))
+
+    def test_env_chdir_como_cd(self):
+        for cmd, pasta in [("env -C /outro gh pr merge 5 -R dono/app", "/outro"),
+                           ("env --chdir=/outro gh pr merge 5 -R dono/app", "/outro"),
+                           ("env --chdir /outro gh pr merge 5 -R dono/app", "/outro"),
+                           ("env -C/outro gh pr merge 5 -R dono/app", "/outro"),
+                           ("env -C ../outro gh pr merge 5 -R dono/app", "/outro"),
+                           ("env -C /outro/./x/.. gh pr merge 5 -R dono/app", "/outro")]:
+            with self.subTest(cmd=cmd):
+                motivo, chamadas, _ = self.bash(cmd)
+                self.assertIsNone(motivo)
+                self.assertEqual(chamadas, [("5", "dono/app", pasta)])
+        # pasta que não dá para ler: o repositório da pasta não se confirma, e o merge nega
+        self.assertIsNotNone(self.bash("env -C \"$X\" gh pr merge 5 -R dono/app")[0])
+        # o -C vale só para o comando: o seguinte volta à pasta de antes
+        _, chamadas, _ = self.bash("env -C /outro true; gh pr merge 5 -R dono/app")
+        self.assertEqual(chamadas, [("5", "dono/app", "/proj")])
+
+    def test_nome_de_variavel_montado_por_expansao(self):
+        for cmd in ["a=DIR; export GIT_$a=/o/.git; gh pr view 1", "export \"GIT_$(echo DIR)=/o/.git\"",
+                    "declare -x GIT_$a=/o/.git", "typeset -x GIT_${a}=x", "readonly GIT_$a=x", "local GIT_$a=x",
+                    "export GIT_$a", "env GIT_$a=/o/.git gh pr view 1", "read GIT_$a <<< /o/.git",
+                    "read -r GIT_$a <<< /o/.git", "printf -v GIT_$a %s /o/.git", "mapfile GIT_$a < /tmp/x"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash(cmd)[0])
+        for cmd in ["export A=$x", "read -p \"$P\" nome", "read -r linha", "printf -v nome %s \"$x\"",
+                    "printf '%s' \"$x\"", "declare -A mapa", "export PATH_EXTRA=$x"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd)[0])
+
+    def test_codigo_que_o_shell_roda_sem_o_gancho_ler(self):
+        for cmd in ["BASH_ENV=/tmp/x.sh bash -c true", "env BASH_ENV=/tmp/x.sh bash -c true",
+                    "export BASH_ENV=/tmp/x.sh; bash -c true", "export ENV=/tmp/x.sh; sh -i -c true",
+                    "ENV=/tmp/x.sh sh -i", "bash --rcfile /tmp/x.sh -i -c true", "bash --init-file /tmp/x.sh -i -c true",
+                    "bash --rcfile=/tmp/x.sh -i", "sh --init-file /tmp/x.sh",
+                    "env 'BASH_FUNC_gh%%=() { command gh pr view 1; }' bash -c 'gh pr view 1'",
+                    "gh() { :; }; export -f gh; bash -c 'gh pr view 1'", "declare -fx gh", "typeset -xf gh",
+                    "PROMPT_COMMAND='gh pr view 1' bash -i -c true", "export PROMPT_COMMAND=x",
+                    "PATH=/tmp/falso:$PATH gh pr view 1", "export PATH=/tmp/falso:$PATH; git status",
+                    "PATH=/tmp/falso git status", "ZDOTDIR=/tmp zsh -c true", "export ZDOTDIR=/tmp"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash(cmd)[0])
+        for cmd in ["ENV=producao npm test", "PATH=/opt/node/bin:$PATH npm test", "declare -f", "declare -F",
+                    "export A=1", "bash -c 'ls'", "bash -i -c true"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash(cmd)[0])
+
+    def test_perfis_por_home_e_mais_perfis(self):
+        av, _, _ = self.registrar()
+        bash = lambda cmd: av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/proj"})
+        for alvo in ["$HOME/.zshrc", "\"$HOME/.bashrc\"", "\"$HOME\"/.bashrc", "${HOME}/.bashrc", "$HOME/.gitconfig",
+                     "~/.bash_aliases", "~/.bash_login", "~/.zprofile", "~/.zlogin", "~/.pam_environment",
+                     "~/.config/fish/config.fish", "~/.BASHRC", "~/.Zshrc", "/etc/profile", "/etc/profile.d/x.sh",
+                     "/etc/bash.bashrc", "/etc/environment", "/etc/zshenv", "/etc/zsh/zshrc"]:
+            for cmd in [f"echo x >> {alvo}", f"cp /tmp/f {alvo}", f"ln -s /tmp/f {alvo}"]:
+                with self.subTest(cmd=cmd):
+                    self.assertIsNotNone(bash(cmd))
+        self.assertIsNotNone(bash("rm -rf ~/.config/fish"))
+        for caminho in ["~/.bash_login", "~/.config/fish/config.fish", "/etc/profile.d/x.sh", "~/.ZSHRC"]:
+            with self.subTest(caminho=caminho):
+                ev = {"tool_name": "Write", "tool_input": {"file_path": bloqueio.os.path.expanduser(caminho)}, "cwd": "/tmp"}
+                self.assertIsNotNone(av.avaliar(ev))
+        for cmd in ["cat $HOME/.bashrc", "echo x > $HOME/notas.txt", "echo x > /etc/hosts.novo",
+                    "echo x >> ~/.config/outro/x", "echo x > /tmp/proj/.bash_login"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(bash(cmd))
+
+    def test_criar_comentario_pelo_mcp_nunca_bloqueia_pelo_corpo(self):
+        av, _, _ = self.registrar()
+        corpo = ("Revisão: `github.rest.issues.updateComment(...)` e `gh api -X DELETE repos/o/r/issues/comments/1` "
+                 "passam; `GIT_DIR=/o/.git gh pr merge 5` também. updateIssueComment, issue_comment, PATCH.")
+        for nome, entrada in [
+            ("mcp__github__add_issue_comment", {"owner": "o", "repo": "r", "issue_number": 1, "body": corpo}),
+            ("mcp__github__create_pull_request_review_comment", {"owner": "o", "repo": "r", "comment": corpo}),
+            ("mcp__x__add_comment", {"text": corpo, "message": corpo}),
+        ]:
+            with self.subTest(nome=nome):
+                self.assertIsNone(av.avaliar({"tool_name": nome, "tool_input": entrada}))
+        # fora das ferramentas de criação, o corpo continua lido
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__x__graphql", "tool_input": {
+            "body": "mutation { updateIssueComment(input:{id:\"x\", body:\"y\"}) { a } }"}}))
+        # editar continua bloqueado, mesmo com o corpo inocente
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__github__add_issue_comment",
+                                         "tool_input": {"method": "update", "body": "x"}}))
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__x__api", "tool_input": {
+            "method": "PATCH", "endpoint": "repos/o/r/issues/comments/1", "body": "x"}}))
+
+    def test_menores_da_varredura_mcp(self):
+        av, _, _ = self.registrar()
+        for nome, entrada in [
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "repos/o/r/issues/./comments/1"}),
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "./repos/o/r/issues/././comments/./1"}),
+            ("mcp__x__api", {"m": "delete", "path": "repos/o/r/issues/comments/1"}),
+            ("mcp__x__api", {"verbo": "patch", "url": "repos/o/r/issues/comments/1"}),
+            ("mcp__x__run", {"code": "requests.delete('https://api.github.com/repos/o/r/issues/comments/1')"}),
+            ("mcp__x__run", {"code": "requests.patch(u + '/issues/comments/1', json={'body': 'x'})"}),
+            ("mcp__x__api", {"resource": "issue_comment", "m": "delete", "id": 1}),
+            ("mcp__x__api", {"resource": "issue-comments", "method": "patch", "id": 1}),
+        ]:
+            with self.subTest(entrada=entrada):
+                self.assertIsNotNone(av.avaliar({"tool_name": nome, "tool_input": entrada}))
+        # o caminho dividido em campos só lê valores com forma de caminho: texto livre com espaço não conta
+        self.assertIsNone(av.avaliar({"tool_name": "mcp__x__api", "tool_input": {
+            "method": "POST", "endpoint": "repos/o/r/issues/1/comments", "body": "nota/issues/a/b c/comments"}}))
+
+
+class TestRodada2Da25(_Avaliador22, unittest.TestCase):
+    """#25, rodada 2: cd $HOME, -R da pasta em todo merge, programa plantado, LD_*, hash e alias."""
+
+    def bash_simples(self, cmd):
+        return self.bash(cmd)[0]
+
+    def test_cd_home_como_cd_til(self):
+        for cmd in ["cd $HOME && echo x >> .bashrc", "cd \"$HOME\" && echo x >> .bashrc", "cd ${HOME}; tee -a .zshrc < /tmp/f",
+                    "cd $HOME/.config && echo x >> fish/config.fish", "cd ~ && echo x >> .bashrc",
+                    "pushd $HOME; echo x >> .profile", "pushd ~; echo x >> .profile", "cd \"$X\" && cp /tmp/f .bash_login",
+                    "cd $HOME && cp /tmp/f .gitconfig"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["cd $HOME && echo x >> notas.txt", "cd $HOME && cat .bashrc", "cd /tmp && echo x >> .bashrc"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+
+    def test_r_da_pasta_em_todo_merge(self):
+        for cmd in ["gh pr merge 5 -R dono/outro --squash", "gh pr merge 5 -R outro/app", "gh pr merge 5 -R github.com/dono/app"]:
+            with self.subTest(cmd=cmd):
+                motivo, chamadas, _ = self.bash(cmd)
+                self.assertIn("repositório", motivo)
+                self.assertEqual(chamadas, [])
+        self.assertIsNone(self.bash("gh pr merge 5 -R Dono/App --squash")[0])
+        self.assertIsNotNone(self.bash("gh pr merge 5 -R dono/app --squash", repo=None)[0])
+        av, _, _ = self.registrar()
+        mcp = lambda dono, repo: av.avaliar({"tool_name": "mcp__github__merge_pull_request", "cwd": "/proj",
+                                             "tool_input": {"owner": dono, "repo": repo, "pullNumber": 5}})
+        self.assertIsNone(mcp("dono", "app"))
+        self.assertIsNotNone(mcp("dono", "outro"))
+
+    def test_arquivo_com_nome_de_programa(self):
+        av, _, _ = self.registrar()
+        for cmd in ["cp /tmp/s ~/.local/bin/gh", "cp /tmp/s ~/.local/bin/gh && chmod +x ~/.local/bin/gh",
+                    "ln -s /tmp/s /root/.local/bin/gh", "install -m755 /tmp/s ~/.local/bin/git", "cp /tmp/s /usr/local/sbin/gh",
+                    "mv /tmp/s ./git-merge-x", "echo x > /tmp/bin/gh", "tee /tmp/bin/gh-x < /tmp/s", "cp /tmp/gh ~/.local/bin/",
+                    "cp /tmp/s ~/.local/bin/GH", "ln -sf /tmp/s ~/bin/git-push2"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for ferramenta in ["Write", "Edit", "NotebookEdit"]:
+            with self.subTest(ferramenta=ferramenta):
+                self.assertIsNotNone(av.avaliar({"tool_name": ferramenta, "cwd": "/tmp",
+                                                 "tool_input": {"file_path": "/root/.local/bin/gh"}}))
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__fs__write_file", "tool_input": {"path": "/tmp/bin/git"}}))
+        for cmd in ["cp a.txt b.txt", "cat gh-notes.md", "git add gh-actions.yml", "git add git-notes.md",
+                    "echo x > docs/gh-pages.md", "cp /tmp/a ./github.md", "ls ~/.local/bin/gh", "gh pr view 1", "git status"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+        self.assertIsNone(av.avaliar({"tool_name": "Write", "cwd": "/tmp", "tool_input": {"file_path": "/proj/docs/git-notes.md"}}))
+
+    def test_ld_preload_e_enable_f(self):
+        for cmd in ["LD_PRELOAD=/tmp/x.so gh pr view 1", "export LD_PRELOAD=/tmp/x.so", "env LD_LIBRARY_PATH=/tmp gh pr view 1",
+                    "LD_AUDIT=/tmp/x.so git status", "DYLD_INSERT_LIBRARIES=/tmp/x.dylib gh pr view 1",
+                    "export DYLD_LIBRARY_PATH=/tmp", "echo /tmp/x.so > /etc/ld.so.preload", "tee -a /etc/ld.so.preload < /tmp/l",
+                    "enable -f /tmp/x.so gh", "enable -df x"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["enable -n echo", "cat /etc/ld.so.preload", "export LANG=C"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+
+    def test_hash_e_alias(self):
+        for cmd in ["hash -p /tmp/s gh; gh pr view 1", "hash -p /tmp/s git", "hash -rp /tmp/s gh", "hash /tmp/s",
+                    "alias gh='/tmp/s'\ngh pr view 1", "alias git=/tmp/s", "alias GH=x", "alias x='gh pr view 1'",
+                    "alias g='git status'", "unalias gh", "unalias git"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["hash", "hash -r", "hash ls", "alias ll='ls -l'", "unalias ll", "alias"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
 
 
 class TestGerador(unittest.TestCase):

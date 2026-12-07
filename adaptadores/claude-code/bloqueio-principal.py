@@ -10,10 +10,11 @@ Bloqueia, em qualquer sessão ou subagente do projeto:
 - a troca da base de um PR para a principal;
 - a remoção ou a edição das etiquetas de risco (nome com "risco" ou "segurar");
 - o token do GitHub nas mãos de outro programa (gh auth token e afins);
-- a gravação do próprio gancho, do .claude/settings*.json e do .git do projeto.
+- a gravação do próprio gancho, do .claude/settings*.json, do .git do projeto e dos perfis do shell;
+- todo gh pr merge sem -R <dono>/<repo>.
 
 Libera uma coisa só: o merge automático do PR final, na forma exata
-`gh pr merge <n> --squash --match-head-commit <sha>`, quando o risco.py dá
+`gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, quando o risco.py dá
 todos os gates verdes com os dados lidos da API do GitHub e o config.md da
 principal no remoto (seção "Merge automático" do contrato). Qualquer falha ao
 ler nega. Fora isso, só restringe. Na dúvida (comando que não dá para
@@ -63,7 +64,9 @@ PRAZO_LIBERACAO = 60.0
 TEMPO_PROCESSO_LIBERACAO = 20.0
 TETO_SAIDA_API = 32 * 1024 * 1024
 # A única forma que o gancho libera: o PR pelo número e o merge travado no sha avaliado.
-FORMA_MERGE_AUTOMATICO = re.compile(r"gh pr merge ([1-9][0-9]{0,9}) --squash --match-head-commit ([0-9a-f]{40})")
+# A única forma liberada, com o repositório explícito: com -R o gh não lê remotos, GIT_* nem GH_REPO.
+FORMA_MERGE_AUTOMATICO = re.compile(
+    r"gh pr merge ([1-9][0-9]{0,9}) -R ([A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*) --squash --match-head-commit ([0-9a-f]{40})")
 SEGUE = object()  # o comando não é o merge do PR final na principal: segue a conferência de sempre
 _PRAZO = [None]  # instante (time.monotonic) em que vence o prazo da decisão em curso
 LIMITE_ANINHAMENTO = 8
@@ -102,17 +105,24 @@ GRUPOS_GH = {
     "project", "release", "repo", "ruleset", "run", "search", "secret", "ssh-key", "status", "variable",
     "version", "workflow", "accessibility",
 }
-# Subcomandos do gh que, com argumentos vindos de fora (xargs, find -exec), não dão para conferir.
-# Arquivos de perfil do shell, na pasta pessoal: protegidos como o .gitconfig.
-PERFIS_DO_SHELL = (".bashrc", ".bash_profile", ".profile", ".zshenv", ".zshrc")
+# Arquivos de perfil do shell, na pasta pessoal: protegidos como o .gitconfig (sem diferenciar maiúsculas, como
+# no macOS). A pasta do fish (~/.config/fish) e os perfis do sistema em /etc também.
+PERFIS_DO_SHELL = (".bashrc", ".bash_profile", ".bash_login", ".bash_aliases", ".profile", ".zshenv", ".zshrc",
+                   ".zprofile", ".zlogin", ".pam_environment")
+PERFIS_DO_SISTEMA = ("profile", "bash.bashrc", "environment", "zsh*")  # em /etc; pastas: /etc/profile.d, /etc/zsh
+PASTAS_DE_PERFIL_DO_SISTEMA = ("/etc/profile.d", "/etc/zsh")
 # Variáveis que mudam o repositório em que o git (e o gh, que o lê) age.
-VARIAVEIS_DO_REPOSITORIO = ("GIT_DIR", "GIT_WORK_TREE")
-# Subcomandos do gh que só leem: com GIT_DIR ou GIT_WORK_TREE e sem -R, só eles passam (None: o grupo inteiro).
+VARIAVEIS_DO_REPOSITORIO = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+# Variáveis que fazem o shell rodar código que o gancho não lê.
+VARIAVEIS_QUE_RODAM_CODIGO = ("BASH_ENV", "PROMPT_COMMAND", "ZDOTDIR", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT")
+# Subcomandos do gh que só leem: com GIT_DIR, GIT_WORK_TREE ou GIT_COMMON_DIR e sem -R, só eles passam (None: o
+# grupo inteiro).
 LEITURAS_GH = {
     "pr": {"view", "list", "status", "diff", "checks"}, "issue": {"view", "list", "status"}, "repo": {"view", "list"},
     "run": {"view", "list", "watch"}, "workflow": {"view", "list"}, "release": {"view", "list"}, "label": {"list"},
     "auth": {"status"}, "search": None, "status": None, "help": None, "version": None,
 }
+# Subcomandos do gh que, com argumentos vindos de fora (xargs, find -exec), não dão para conferir.
 GH_SENSIVEIS = {
     "pr": {"merge", "edit"}, "issue": {"edit"}, "label": {"delete", "edit"}, "repo": {"sync", "edit"},
     "auth": {"token", "status", "git-credential"}, "alias": {"set", "import"}, "api": None,
@@ -314,6 +324,55 @@ def _ansi_c(texto):
         return {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
                 "f": "\f", "v": "\v"}.get(s[1], s[1])
     return re.sub(r"\\(?:[xX][0-9a-fA-F]{1,2}|[uU][0-9a-fA-F]{1,8}|[0-7]{1,3}|.)", troca, texto, flags=re.S)
+
+
+def _home_como_til(caminho):
+    """$HOME/... e ${HOME}/... como ~/..."""
+    return re.sub(r"^(\$HOME|\$\{HOME\})(?=/|$)", "~", caminho)
+
+
+def _nome_de_programa(caminho):
+    """Arquivo chamado gh, git, gh-<x> ou git-<x> (sem extensão), em qualquer pasta: numa pasta do PATH, ele
+    rodaria no lugar do programa conferido (ou como subcomando ou extensão). Sem diferenciar maiúsculas."""
+    nome = os.path.basename(os.path.normpath(caminho)).lower()
+    return nome in ("gh", "git") or re.fullmatch(r"(gh|git)-[^.]+", nome) is not None
+
+
+def _perfil_do_shell(q, casa):
+    """Perfis do shell: rodam em todo shell novo (export GIT_DIR, alias gh). Sem diferenciar maiúsculas; curinga
+    que casa com um deles conta."""
+    pasta, nome = os.path.dirname(q).lower(), os.path.basename(q).lower()
+    casa = casa.lower()
+    if pasta == casa and any(fnmatch.fnmatchcase(perfil, nome) for perfil in PERFIS_DO_SHELL):
+        return True
+    fish = os.path.join(casa, ".config", "fish")
+    if q.lower() == fish or q.lower().startswith(fish + os.sep) or (
+            pasta == os.path.join(casa, ".config") and fnmatch.fnmatchcase("fish", nome)):
+        return True
+    if pasta == "/etc" and any(fnmatch.fnmatchcase(perfil, nome) or fnmatch.fnmatchcase(nome, perfil)
+                               for perfil in PERFIS_DO_SISTEMA):
+        return True
+    return any(q.lower() == d or q.lower().startswith(d + os.sep) for d in PASTAS_DE_PERFIL_DO_SISTEMA)
+
+
+def _pasta_do_env(prefixo):
+    """A pasta de um `env -C <pasta>`/`--chdir` nas palavras antes do programa, ou None."""
+    pasta = None
+    no_env = False
+    for k, w in enumerate(prefixo):
+        nome = os.path.basename(w)
+        if nome in PREFIXOS:
+            no_env = nome == "env"
+            continue
+        if not no_env:
+            continue
+        if w in ("-C", "--chdir") and k + 1 < len(prefixo):
+            pasta = prefixo[k + 1]
+        elif w.startswith("--chdir="):
+            pasta = w.split("=", 1)[1]
+        elif w.startswith("-C") and len(w) > 2:
+            pasta = w[2:]
+    return pasta
 
 
 def limpar(palavra):
@@ -714,7 +773,7 @@ class Contexto:
         # em outro repositório; sem -R, o merge e as escritas do gh são bloqueados.
         # Qualquer menção às variáveis no comando conta (export sem valor, read, printf -v, texto de eval).
         self.repo_git_incerto = bool(externo and externo.repo_git_incerto) or re.search(
-            r"\bGIT_(DIR|WORK_TREE)\b", self.dados) is not None
+            r"\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b", self.dados) is not None
         self.escritos = {os.path.normpath(limpar(alvo)) for c in comandos for op, alvo in c.redirecoes
                          if op in ESCRITA_REDIRECAO and limpar(alvo)}
         # Varreduras do texto inteiro, feitas uma vez só (senão o custo fica quadrático).
@@ -1067,14 +1126,17 @@ class Avaliador:
         m = FORMA_MERGE_AUTOMATICO.fullmatch(comando)
         if not m:
             return SEGUE
-        numero, sha = m.groups()
+        numero, repo_do_comando, sha = m.groups()
         if not self.podem_mesclar_pr_final or (agente and agente not in self.podem_mesclar_pr_final):
             return SEGUE  # sem a permissão fazer-merge-sob-condicao: a conferência de sempre bloqueia
         if self._repositorio_do_ambiente_incerto():
-            return SEGUE  # GIT_DIR ou GIT_WORK_TREE no ambiente: o gh pode agir em outro repositório
+            return SEGUE  # GIT_DIR e afins no ambiente: o repositório da pasta não dá para conferir
         repo = self._consultar("repo", self.resolver_repo, cwd)
         if repo is None:
             return SEGUE
+        if repo_do_comando.lower() != repo.lower():
+            return (f"o -R do merge ({repo_do_comando}) não é o repositório desta pasta ({repo}); "
+                    "merge bloqueado por segurança.")
         # A base vem do PR lido pela API REST; base que não é a principal (PR de tarefa) segue a conferência de sempre.
         return self.merge_automatico.decidir(repo, numero, sha, cwd)
 
@@ -1089,8 +1151,15 @@ class Avaliador:
         if repo is not None and (ilegivel(repo) or not re.fullmatch(r"[\w.-]+/[\w.-]+|[\w.-]+/[\w.-]+/[\w.-]+",
                                                                          repo) or repo.startswith("-")):
             return "o repositório do merge não dá para conferir; merge bloqueado por segurança."
-        if repo is None and cwd is None:
-            return "a pasta muda no mesmo comando (cd); informe o repositório com -R para o merge ser conferido."
+        if repo is None:
+            return ("informe o repositório no merge com -R <dono>/<repo>: sem ele, o gh escolhe o repositório pelos "
+                    "remotos, pela pasta e por variáveis (GIT_DIR, GH_REPO), e o gancho não confere o destino.")
+        # O -R precisa ser o repositório da pasta: a principal conferida é a deste projeto.
+        da_pasta = self._consultar("repo", self.resolver_repo, cwd) if cwd else None
+        if da_pasta is None or self._repositorio_do_ambiente_incerto():
+            return "não foi possível confirmar o repositório desta pasta; merge bloqueado por segurança."
+        if repo.lower() != da_pasta.lower():
+            return f"o -R do merge ({repo}) não é o repositório desta pasta ({da_pasta}); merge bloqueado por segurança."
         base = self._consultar("base", self.resolver_base, seletor, repo, cwd)
         if base is None:
             return "não foi possível confirmar a branch de destino do PR; merge bloqueado por segurança."
@@ -1168,24 +1237,29 @@ class Avaliador:
         """O gancho, o settings*.json do .claude e o .git do projeto."""
         if caminho is None:
             return False
-        p = os.path.expanduser(limpar(caminho))
+        p = os.path.expanduser(_home_como_til(limpar(caminho)))
         if not p:
             return False
+        if _nome_de_programa(p):
+            return True
+        casa = os.path.expanduser("~")
+        relativo_sem_pasta = not os.path.isabs(p) and not cwd
         if not os.path.isabs(p) and cwd:
             p = os.path.join(cwd, p)
         candidatos = {os.path.normpath(p)}
+        if relativo_sem_pasta:  # pasta incerta (pushd, cd para variável): pode ser a pasta pessoal
+            candidatos.add(os.path.normpath(os.path.join(casa, p)))
         try:
             candidatos.add(os.path.realpath(p))  # um link para .claude/ ou .git/ conta como o destino
         except (OSError, ValueError):
             pass
-        casa = os.path.expanduser("~")
         for q in candidatos:
+            if q == "/etc/ld.so.preload":
+                return True
             if q == os.path.join(casa, ".gitconfig") or q == os.path.join(casa, ".config", "git") or \
                     q.startswith(os.path.join(casa, ".config", "git") + os.sep):
                 return True
-            # Perfis do shell: rodam em todo shell novo (export GIT_DIR, alias gh). Curinga que casa com um deles conta.
-            if os.path.dirname(q) == casa and any(fnmatch.fnmatchcase(perfil, os.path.basename(q))
-                                                 for perfil in PERFIS_DO_SHELL):
+            if _perfil_do_shell(q, casa):
                 return True
             partes = q.split(os.sep)
             for k, parte in enumerate(partes):
@@ -1221,8 +1295,9 @@ class Avaliador:
             return f"o comando de {origem} vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
         return self.bash(limpar(valor).lstrip("!"), ctx.agente, ctx.cwd, ctx.nivel + 1, True, ctx)
 
-    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json, o .git do projeto, a configuração global do git "
-                     "e os perfis do shell não podem ser alterados por agente; peça ao dono do projeto.")
+    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json, o .git do projeto, a configuração global do git, "
+                     "os perfis do shell, o /etc/ld.so.preload e arquivos chamados gh, git, gh-<x> ou git-<x> não "
+                     "podem ser alterados por agente; peça ao dono do projeto.")
 
     # Bash --------------------------------------------------------------------
 
@@ -1236,6 +1311,8 @@ class Avaliador:
             return self._nao_lido(comando)
         ctx = Contexto(cwd, comandos, externo)
         ctx.nivel, ctx.agente = nivel, agente
+        if "BASH_FUNC_" in ctx.dados:
+            return "BASH_FUNC_* exporta uma função que outro shell roda sem o gancho ler; bloqueado por segurança."
         ctx.repo_git_incerto = ctx.repo_git_incerto or self._repositorio_do_ambiente_incerto()
         for c in comandos:
             for corpo, literal in c.heredocs:
@@ -1283,6 +1360,12 @@ class Avaliador:
             return "configuração do git por variável de ambiente (GIT_CONFIG_*) não é conferida pelo gancho."
         if nome in VARIAVEIS_DO_REPOSITORIO:
             ctx.git_mudou = True  # o repositório incerto para o gh vem da varredura do texto (Contexto)
+        if nome in VARIAVEIS_QUE_RODAM_CODIGO or nome.startswith("DYLD_"):  # BASH_FUNC_* é bloqueado em qualquer lugar do comando (bash())
+            return f"{nome} faz o shell rodar código que o gancho não lê; bloqueado por segurança."
+        if nome == "ENV" and re.search(r"(?<![\w.-])(ba|da|k|z|fi)?sh(?![\w.-])", ctx.limpo):
+            return "ENV faz o sh rodar um arquivo que o gancho não lê; bloqueado por segurança."
+        if nome == "PATH" and re.search(r"(?<![\w.-])(gh|git)(?![\w.])|git-", ctx.dados):
+            return "mudar o PATH num comando com gh ou git troca o programa que roda; bloqueado por segurança."
         if nome == "GIT_EXEC_PATH":
             return "GIT_EXEC_PATH troca os programas que o git executa; não é conferido pelo gancho."
         if nome in ("HOME", "XDG_CONFIG_HOME"):
@@ -1329,13 +1412,25 @@ class Avaliador:
         if cabeca >= len(t):
             return None
         cab = t[cabeca]
+        if MARCA in cab and "=" in cab and MARCA in cab.split("=", 1)[0]:
+            return "o nome da variável vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
         if MARCA in cab:
             if ctx.escrita or ESCRITA.search(limpar(cab)):
                 return ("o programa vem de uma expansão do shell (variável, chaves ou curinga) e o comando "
                         "parece escrever no GitHub ou no git; bloqueado por segurança.")
             return None
         nome = os.path.basename(cab)
-        motivo = self._programa(nome, cab, t[cabeca + 1:], c, ctx, agente, nivel, forcar_opaco, False, local)
+        pasta = _pasta_do_env(t[:cabeca])
+        if pasta is not None:  # env -C/--chdir: como um cd só para este comando
+            anterior = ctx.cwd
+            ctx.cwd = None if ilegivel(pasta) or anterior is None else os.path.normpath(
+                os.path.join(anterior, os.path.expanduser(pasta)))
+            try:
+                motivo = self._programa(nome, cab, t[cabeca + 1:], c, ctx, agente, nivel, forcar_opaco, False, local)
+            finally:
+                ctx.cwd = anterior
+        else:
+            motivo = self._programa(nome, cab, t[cabeca + 1:], c, ctx, agente, nivel, forcar_opaco, False, local)
         if motivo:
             return motivo
         if nome in EXECUTORES:
@@ -1367,13 +1462,38 @@ class Avaliador:
             self._cd(nome, args, c, ctx)
             return None
         if nome in ("export", "declare", "typeset", "local", "readonly") and not opaco:
+            opcoes = "".join(a[1:] for a in args if a.startswith("-"))
+            if "f" in opcoes and (nome == "export" or "x" in opcoes):
+                return "exportar função do shell (export -f) faz outro shell rodar código que o gancho não lê."
+            for a in args:
+                if not a.startswith(("-", "+")) and MARCA in a.split("=", 1)[0]:
+                    return "o nome da variável vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
             for a in args:
                 if ATRIBUICAO.match(a):
                     motivo = self._atribuir(a, ctx, None, persistente=nome == "export" or "-x" in args)
                     if motivo:
                         return motivo
             return None
+        if nome in ("read", "printf", "mapfile", "readarray") and not opaco:
+            com_valor = {"read": set("adinNptu"), "printf": set(), "mapfile": set("dnOsuC"), "readarray": set("dnOsuC")}
+            k = 0
+            while k < len(args):
+                a = args[k]
+                if nome == "printf" and a == "-v":
+                    if k + 1 < len(args) and MARCA in args[k + 1]:
+                        return "o nome da variável vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
+                    break
+                if nome == "printf":
+                    break
+                if a.startswith("-") and len(a) > 1:
+                    k += 2 if a[-1] in com_valor[nome] else 1
+                    continue
+                if MARCA in a:
+                    return "o nome da variável vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
+                k += 1
         if nome in CASCAS:
+            if any(a in ("--rcfile", "--init-file") or a.startswith(("--rcfile=", "--init-file=")) for a in args):
+                return "o shell com --rcfile ou --init-file roda um arquivo que o gancho não lê; bloqueado por segurança."
             return self._casca(args, c, ctx, agente, nivel, opaco, anexa)
         if nome == "eval":
             corpo = " ".join(args)
@@ -1382,6 +1502,15 @@ class Avaliador:
             return self.bash(corpo, agente, ctx.cwd, nivel + 1, opaco, ctx)
         if nome in ("source", ".") and not opaco and args:
             return self._script(args[0], ctx, agente, nivel)
+        if nome == "enable" and any(a.startswith("-") and "f" in a for a in args):
+            return "enable -f carrega um builtin de uma biblioteca que o gancho não lê; bloqueado por segurança."
+        if nome == "hash" and any((a.startswith("-") and "p" in a) or "/" in a for a in args):
+            return "hash -p troca o programa que roda com um nome; bloqueado por segurança."
+        if nome in ("alias", "unalias"):
+            for a in args:
+                nome_alias, _, corpo = limpar(a).partition("=")
+                if nome_alias.lower() in ("gh", "git") or re.search(r"(?<![\w.-])(gh|git)(?![\w.])|git-", corpo):
+                    return f"{nome} com gh ou git troca o programa que o gancho confere; bloqueado por segurança."
         if nome == "alias":
             for a in args:
                 if "=" in a:
@@ -1432,6 +1561,8 @@ class Avaliador:
 
     def _cd(self, nome, args, c, ctx):
         destino = next((a for a in args if not a.startswith("-")), None)
+        if destino is not None and re.fullmatch(r"(\$HOME|\$\{HOME\})(/.*)?", limpar(destino)):
+            destino = _home_como_til(limpar(destino))  # cd $HOME, cd "${HOME}/x": como cd ~
         if ctx.cwd is None:
             return
         if c.profundidade or c.pipeline or c.subst or nome != "cd":
@@ -1465,6 +1596,8 @@ class Avaliador:
                     alvos.append(a.split("=", 1)[1])
         if any(self._protegido(a, ctx.cwd) for a in alvos):
             return self.MSG_PROTEGIDO
+        if nome in GRAVAM_DESTINO and any(_nome_de_programa(limpar(a)) for a in posicionais):
+            return self.MSG_PROTEGIDO  # cp gh ~/.local/bin/: o arquivo novo leva o nome da origem
         return None
 
     def _script(self, caminho, ctx, agente, nivel):
@@ -1942,11 +2075,7 @@ class Avaliador:
         if grupo == "pr" and sub == "merge":
             if ctx.outro_host or "GH_HOST" in local:
                 return "o merge vai para outro servidor do GitHub (GH_HOST) e não dá para conferir."
-            if repo is None:
-                repo = local.get("GH_REPO", ctx.repo)
-                if repo is None and ctx.repo_incerto:
-                    return "o GH_REPO muda no mesmo comando; informe o repositório com -R para o merge ser conferido."
-            return self._pr_merge(args, agente, ctx, repo)
+            return self._pr_merge(args, agente, ctx, repo)  # sem -R, o merge() nega
         if grupo in ("pr", "issue") and sub == "edit":
             return self._edit(resto, grupo)
         if grupo in ("pr", "issue") and sub == "comment" and any(
@@ -2247,8 +2376,10 @@ class Avaliador:
 
     @staticmethod
     def _mcp_muda_comentario(nome_min, entrada):
-        textos = []  # chaves e valores, já sem codificação de URL (%2F, %252F) e com as barras repetidas juntas
+        textos = []  # chaves e valores, já sem codificação de URL (%2F, %252F), "./" e barras repetidas
         valores = []  # só os valores, na ordem da entrada
+        # Criar comentário nunca é bloqueado pelo texto do corpo (que pode citar updateComment ou issues/comments).
+        criacao = "comment" in nome_min and re.search(r"add|create|new|post", nome_min) is not None
 
         def juntar(v, prof=0):
             if prof > PROFUNDIDADE_MCP:
@@ -2258,6 +2389,8 @@ class Avaliador:
                 valores.append(textos[-1])
             elif isinstance(v, dict):
                 for k, x in v.items():
+                    if criacao and str(k).lower() in CAMPOS_DE_TEXTO_LIVRE:
+                        continue
                     textos.append(_sem_codificacao(str(k)))
                     juntar(x, prof + 1)
             elif isinstance(v, list):
@@ -2273,10 +2406,11 @@ class Avaliador:
         # GraphQL e Octokit (github-script e afins, em qualquer campo, como "script" ou "code").
         if re.search(r"\b(updateIssueComment|deleteIssueComment|updateComment|deleteComment)\b", texto, re.I):
             return True
-        muda = muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto) is not None
+        # Sem diferenciar maiúsculas: pega também requests.delete(...) e requests.patch(...) em código.
+        muda = muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto, re.I) is not None
         if not muda:
             return False
-        if re.search(r"issues/comments(/|$|[\s\"'?#])", texto, re.I | re.M):
+        if re.search(r"issues/comments(/|$|[\s\"'?#])|\bissues?[_-]comments?\b", texto, re.I | re.M):
             return True
         # Caminho dividido em campos ("issues" num, "comments" noutro, em qualquer ordem): os textos com forma de
         # caminho, juntos na ordem da entrada. Criar comentário (issues/<n>/comments) continua permitido; texto livre
@@ -2324,6 +2458,8 @@ class Avaliador:
         return None
 
 
+# Campos de texto livre de uma ferramenta MCP de criar comentário: a varredura de editar ou apagar não os lê.
+CAMPOS_DE_TEXTO_LIVRE = {"body", "comment", "text", "message"}
 PROFUNDIDADE_MCP = 8  # níveis de aninhamento da entrada de uma ferramenta MCP que o gancho lê
 
 
@@ -2342,7 +2478,13 @@ def _sem_codificacao(texto):
         if novo == texto:
             break
         texto = novo
-    return re.sub(r"/{2,}", "/", texto)
+    texto = re.sub(r"/{2,}", "/", texto)
+    for _ in range(5):
+        novo = re.sub(r"(^|/)\./", r"\1", texto)
+        if novo == texto:
+            break
+        texto = novo
+    return texto
 
 
 CONFERIDOS = ({"git", "gh", "eval", "source", ".", "alias", "curl", "wget", "security", "dd", "awk", "gawk",
