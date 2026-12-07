@@ -48,4 +48,4 @@ O PR final de risco baixo ou médio pode entrar na branch principal sem o dono, 
 - **Etiquetas:** etiquetas com `risco` ou `segurar` no nome (`risco:alto`, `segurar`) na issue mãe ou no PR final seguram o merge automático; a remoção delas só vale feita pela conta do dono.
 - **Registro do plano:** o dono aprova o plano no chat; o orquestrador registra na issue mãe, pela conta dos agentes, o comentário `Registro do plano`, com `Branch da feature:`, `Risco:` e `Jurídico:`. Imutável: editado, incompleto, de outra branch ou ausente, nada mescla sozinho. A issue mãe fica aberta até o merge.
 - **PR final:** traz no corpo a linha `Issue mãe: #<N>`.
-- **Merge automático feito:** pelo comando exato `gh pr merge <n> --squash --match-head-commit <sha>`, com o sha revisado; a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.
+- **Merge automático feito:** pelo comando exato `gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, com o repositório do projeto no `-R` e o sha revisado; a linha `Merge automático: #<PR> <sha>`, com os links dos vereditos, na issue mãe e no PR final.

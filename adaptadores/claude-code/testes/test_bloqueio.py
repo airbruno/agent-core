@@ -65,7 +65,9 @@ class TestPush(unittest.TestCase):
 
 class TestMerge(unittest.TestCase):
     def test_orquestrador_mescla_na_feature(self):
-        self.assertIsNone(bash("gh pr merge 10 --squash", agente="orquestrador"))
+        self.assertIsNone(bash("gh pr merge 10 -R dono/app --squash", agente="orquestrador"))
+        # #22: todo gh pr merge exige -R <dono>/<repo>
+        self.assertIsNotNone(bash("gh pr merge 10 --squash", agente="orquestrador"))
 
     def test_ninguem_mescla_na_principal(self):
         self.assertIsNotNone(bash("gh pr merge 11 --merge", agente="orquestrador"))
@@ -351,7 +353,7 @@ class TestBrechaIndirecao(unittest.TestCase):
 
     def test_deixa_passar(self):
         for cmd in [
-            "gh pr merge 10 --squash",
+            "gh pr merge 10 -R dono/app --squash",
             "echo 10 | xargs -I{} gh pr view {}",
             "eval \"gh pr view 11\"",
             "X=$(gh pr view 11 --json state -q .state)",
@@ -738,6 +740,9 @@ class TestPrConferidoEMesclado(unittest.TestCase):
 
     def test_repositorio_e_pasta_vao_ao_resolvedor(self):
         motivo, chamadas = self.avaliar("cd ../x && GH_REPO=dono/y gh pr merge 10")
+        self.assertIsNotNone(motivo)  # #22: sem -R, o merge é negado antes de consultar
+        self.assertEqual(chamadas, [])
+        motivo, chamadas = self.avaliar("cd ../x && gh pr merge 10 -R dono/y")
         self.assertIsNone(motivo)
         self.assertEqual(chamadas, [("10", "dono/y", "/proj/x")])
         motivo, chamadas = self.avaliar("gh pr merge 10 -R dono/z")
