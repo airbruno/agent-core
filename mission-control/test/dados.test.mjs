@@ -248,7 +248,7 @@ test('montarEscopo: dependência — parado quando toda feature em andamento esp
   const d = montarEscopo(doc, 'geral').dependencia;
   assert.equal(d.estado, 'parado');
   assert.equal(d.tom, 'erro');
-  assert.deepEqual(d.features, { total: 5, esperando: 5 });
+  assert.deepEqual(d.features, { total: 6, esperando: 6 });
   assert.match(d.texto, /Toda feature em andamento depende de um passo seu\.$/);
 });
 

@@ -485,6 +485,16 @@
           "estado": "em-andamento"
         },
         {
+          "projeto": "logbook",
+          "nome": "Exemplo: exportar o diário em PDF",
+          "issue": 49,
+          "link": "https://github.com/airbruno/logbook/issues/49",
+          "feitas": 3,
+          "total": 3,
+          "estado": "mesclado-automaticamente",
+          "detalhe": "PR final #55"
+        },
+        {
           "projeto": "pronto-pra-linha",
           "nome": "Exemplo: importar escala do mês",
           "issue": 20,
@@ -1065,6 +1075,16 @@
           "feitas": 1,
           "total": 3,
           "estado": "em-andamento"
+        },
+        {
+          "projeto": "logbook",
+          "nome": "Exemplo: exportar o diário em PDF",
+          "issue": 49,
+          "link": "https://github.com/airbruno/logbook/issues/49",
+          "feitas": 3,
+          "total": 3,
+          "estado": "mesclado-automaticamente",
+          "detalhe": "PR final #55"
         }
       ],
       "suaVez": [
