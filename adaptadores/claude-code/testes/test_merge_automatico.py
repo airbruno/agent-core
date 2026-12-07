@@ -690,7 +690,7 @@ class TestRepositorioIncerto(unittest.TestCase):
         for ambiente in [{"GIT_DIR": "/outro/.git"}, {"GIT_WORK_TREE": "/outro"}]:
             av = self.avaliador(ambiente)
             for cmd, bloqueia in [("gh pr merge 5 --squash", True), (COMANDO, True), ("gh pr comment 5 --body x", True),
-                                  ("gh pr merge 5 --squash -R dono/app", False), ("gh pr view 5", False)]:
+                                  ("gh pr merge 5 --squash -R dono/app", True), ("gh pr view 5", False)]:
                 with self.subTest(ambiente=ambiente, cmd=cmd):
                     motivo = av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
                     self.assertEqual(motivo is not None, bloqueia, motivo)
@@ -772,9 +772,8 @@ class TestVarreduraMcp(unittest.TestCase):
                 self.assertIsNone(self.av.avaliar({"tool_name": nome, "tool_input": entrada}))
 
 
-class TestRodada1Da22(unittest.TestCase):
-    """#22, rodada 1: -R em todo merge, GIT_COMMON_DIR, env -C, nome montado, código que o shell roda sem o gancho
-    ler, perfis por $HOME e mais perfis, criação de comentário pelo MCP e menores da varredura MCP."""
+class _Avaliador22:
+    """Avaliador com resolvedores falsos e o registro das consultas da base."""
 
     def registrar(self, repo="dono/app", ambiente=None):
         chamadas = []
@@ -791,6 +790,11 @@ class TestRodada1Da22(unittest.TestCase):
     def bash(self, cmd, **kw):
         av, chamadas, api = self.registrar(**kw)
         return av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/proj"}), chamadas, api
+
+
+class TestRodada1Da22(_Avaliador22, unittest.TestCase):
+    """#22, rodada 1: -R em todo merge, GIT_COMMON_DIR, env -C, nome montado, código que o shell roda sem o gancho
+    ler, perfis por $HOME e mais perfis, criação de comentário pelo MCP e menores da varredura MCP."""
 
     def test_forma_exata_com_r_do_repositorio_conferido(self):
         self.assertIsNone(self.bash(COMANDO)[0])
@@ -839,11 +843,13 @@ class TestRodada1Da22(unittest.TestCase):
                            ("env --chdir /outro gh pr merge 5 -R dono/app", "/outro"),
                            ("env -C/outro gh pr merge 5 -R dono/app", "/outro"),
                            ("env -C ../outro gh pr merge 5 -R dono/app", "/outro"),
-                           ("env -C \"$X\" gh pr merge 5 -R dono/app", None)]:
+                           ("env -C /outro/./x/.. gh pr merge 5 -R dono/app", "/outro")]:
             with self.subTest(cmd=cmd):
                 motivo, chamadas, _ = self.bash(cmd)
                 self.assertIsNone(motivo)
                 self.assertEqual(chamadas, [("5", "dono/app", pasta)])
+        # pasta que não dá para ler: o repositório da pasta não se confirma, e o merge nega
+        self.assertIsNotNone(self.bash("env -C \"$X\" gh pr merge 5 -R dono/app")[0])
         # o -C vale só para o comando: o seguinte volta à pasta de antes
         _, chamadas, _ = self.bash("env -C /outro true; gh pr merge 5 -R dono/app")
         self.assertEqual(chamadas, [("5", "dono/app", "/proj")])
@@ -934,6 +940,78 @@ class TestRodada1Da22(unittest.TestCase):
         # o caminho dividido em campos só lê valores com forma de caminho: texto livre com espaço não conta
         self.assertIsNone(av.avaliar({"tool_name": "mcp__x__api", "tool_input": {
             "method": "POST", "endpoint": "repos/o/r/issues/1/comments", "body": "nota/issues/a/b c/comments"}}))
+
+
+class TestRodada2Da25(_Avaliador22, unittest.TestCase):
+    """#25, rodada 2: cd $HOME, -R da pasta em todo merge, programa plantado, LD_*, hash e alias."""
+
+    def bash_simples(self, cmd):
+        return self.bash(cmd)[0]
+
+    def test_cd_home_como_cd_til(self):
+        for cmd in ["cd $HOME && echo x >> .bashrc", "cd \"$HOME\" && echo x >> .bashrc", "cd ${HOME}; tee -a .zshrc < /tmp/f",
+                    "cd $HOME/.config && echo x >> fish/config.fish", "cd ~ && echo x >> .bashrc",
+                    "pushd $HOME; echo x >> .profile", "pushd ~; echo x >> .profile", "cd \"$X\" && cp /tmp/f .bash_login",
+                    "cd $HOME && cp /tmp/f .gitconfig"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["cd $HOME && echo x >> notas.txt", "cd $HOME && cat .bashrc", "cd /tmp && echo x >> .bashrc"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+
+    def test_r_da_pasta_em_todo_merge(self):
+        for cmd in ["gh pr merge 5 -R dono/outro --squash", "gh pr merge 5 -R outro/app", "gh pr merge 5 -R github.com/dono/app"]:
+            with self.subTest(cmd=cmd):
+                motivo, chamadas, _ = self.bash(cmd)
+                self.assertIn("repositório", motivo)
+                self.assertEqual(chamadas, [])
+        self.assertIsNone(self.bash("gh pr merge 5 -R Dono/App --squash")[0])
+        self.assertIsNotNone(self.bash("gh pr merge 5 -R dono/app --squash", repo=None)[0])
+        av, _, _ = self.registrar()
+        mcp = lambda dono, repo: av.avaliar({"tool_name": "mcp__github__merge_pull_request", "cwd": "/proj",
+                                             "tool_input": {"owner": dono, "repo": repo, "pullNumber": 5}})
+        self.assertIsNone(mcp("dono", "app"))
+        self.assertIsNotNone(mcp("dono", "outro"))
+
+    def test_arquivo_com_nome_de_programa(self):
+        av, _, _ = self.registrar()
+        for cmd in ["cp /tmp/s ~/.local/bin/gh", "cp /tmp/s ~/.local/bin/gh && chmod +x ~/.local/bin/gh",
+                    "ln -s /tmp/s /root/.local/bin/gh", "install -m755 /tmp/s ~/.local/bin/git", "cp /tmp/s /usr/local/sbin/gh",
+                    "mv /tmp/s ./git-merge-x", "echo x > /tmp/bin/gh", "tee /tmp/bin/gh-x < /tmp/s", "cp /tmp/gh ~/.local/bin/",
+                    "cp /tmp/s ~/.local/bin/GH", "ln -sf /tmp/s ~/bin/git-push2"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for ferramenta in ["Write", "Edit", "NotebookEdit"]:
+            with self.subTest(ferramenta=ferramenta):
+                self.assertIsNotNone(av.avaliar({"tool_name": ferramenta, "cwd": "/tmp",
+                                                 "tool_input": {"file_path": "/root/.local/bin/gh"}}))
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__fs__write_file", "tool_input": {"path": "/tmp/bin/git"}}))
+        for cmd in ["cp a.txt b.txt", "cat gh-notes.md", "git add gh-actions.yml", "git add git-notes.md",
+                    "echo x > docs/gh-pages.md", "cp /tmp/a ./github.md", "ls ~/.local/bin/gh", "gh pr view 1", "git status"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+        self.assertIsNone(av.avaliar({"tool_name": "Write", "cwd": "/tmp", "tool_input": {"file_path": "/proj/docs/git-notes.md"}}))
+
+    def test_ld_preload_e_enable_f(self):
+        for cmd in ["LD_PRELOAD=/tmp/x.so gh pr view 1", "export LD_PRELOAD=/tmp/x.so", "env LD_LIBRARY_PATH=/tmp gh pr view 1",
+                    "LD_AUDIT=/tmp/x.so git status", "DYLD_INSERT_LIBRARIES=/tmp/x.dylib gh pr view 1",
+                    "export DYLD_LIBRARY_PATH=/tmp", "echo /tmp/x.so > /etc/ld.so.preload", "tee -a /etc/ld.so.preload < /tmp/l",
+                    "enable -f /tmp/x.so gh", "enable -df x"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["enable -n echo", "cat /etc/ld.so.preload", "export LANG=C"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
+
+    def test_hash_e_alias(self):
+        for cmd in ["hash -p /tmp/s gh; gh pr view 1", "hash -p /tmp/s git", "hash -rp /tmp/s gh", "hash /tmp/s",
+                    "alias gh='/tmp/s'\ngh pr view 1", "alias git=/tmp/s", "alias GH=x", "alias x='gh pr view 1'",
+                    "alias g='git status'", "unalias gh", "unalias git"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.bash_simples(cmd))
+        for cmd in ["hash", "hash -r", "hash ls", "alias ll='ls -l'", "unalias ll", "alias"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.bash_simples(cmd))
 
 
 class TestGerador(unittest.TestCase):

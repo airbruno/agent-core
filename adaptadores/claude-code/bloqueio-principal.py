@@ -114,7 +114,7 @@ PASTAS_DE_PERFIL_DO_SISTEMA = ("/etc/profile.d", "/etc/zsh")
 # Variáveis que mudam o repositório em que o git (e o gh, que o lê) age.
 VARIAVEIS_DO_REPOSITORIO = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
 # Variáveis que fazem o shell rodar código que o gancho não lê.
-VARIAVEIS_QUE_RODAM_CODIGO = ("BASH_ENV", "PROMPT_COMMAND", "ZDOTDIR")
+VARIAVEIS_QUE_RODAM_CODIGO = ("BASH_ENV", "PROMPT_COMMAND", "ZDOTDIR", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT")
 # Subcomandos do gh que só leem: com GIT_DIR, GIT_WORK_TREE ou GIT_COMMON_DIR e sem -R, só eles passam (None: o
 # grupo inteiro).
 LEITURAS_GH = {
@@ -324,6 +324,18 @@ def _ansi_c(texto):
         return {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
                 "f": "\f", "v": "\v"}.get(s[1], s[1])
     return re.sub(r"\\(?:[xX][0-9a-fA-F]{1,2}|[uU][0-9a-fA-F]{1,8}|[0-7]{1,3}|.)", troca, texto, flags=re.S)
+
+
+def _home_como_til(caminho):
+    """$HOME/... e ${HOME}/... como ~/..."""
+    return re.sub(r"^(\$HOME|\$\{HOME\})(?=/|$)", "~", caminho)
+
+
+def _nome_de_programa(caminho):
+    """Arquivo chamado gh, git, gh-<x> ou git-<x> (sem extensão), em qualquer pasta: numa pasta do PATH, ele
+    rodaria no lugar do programa conferido (ou como subcomando ou extensão). Sem diferenciar maiúsculas."""
+    nome = os.path.basename(os.path.normpath(caminho)).lower()
+    return nome in ("gh", "git") or re.fullmatch(r"(gh|git)-[^.]+", nome) is not None
 
 
 def _perfil_do_shell(q, casa):
@@ -1142,6 +1154,12 @@ class Avaliador:
         if repo is None:
             return ("informe o repositório no merge com -R <dono>/<repo>: sem ele, o gh escolhe o repositório pelos "
                     "remotos, pela pasta e por variáveis (GIT_DIR, GH_REPO), e o gancho não confere o destino.")
+        # O -R precisa ser o repositório da pasta: a principal conferida é a deste projeto.
+        da_pasta = self._consultar("repo", self.resolver_repo, cwd) if cwd else None
+        if da_pasta is None or self._repositorio_do_ambiente_incerto():
+            return "não foi possível confirmar o repositório desta pasta; merge bloqueado por segurança."
+        if repo.lower() != da_pasta.lower():
+            return f"o -R do merge ({repo}) não é o repositório desta pasta ({da_pasta}); merge bloqueado por segurança."
         base = self._consultar("base", self.resolver_base, seletor, repo, cwd)
         if base is None:
             return "não foi possível confirmar a branch de destino do PR; merge bloqueado por segurança."
@@ -1219,19 +1237,25 @@ class Avaliador:
         """O gancho, o settings*.json do .claude e o .git do projeto."""
         if caminho is None:
             return False
-        p = re.sub(r"^(\$HOME|\$\{HOME\})(?=/|$)", "~", limpar(caminho))  # $HOME/... e ${HOME}/... como ~/...
-        p = os.path.expanduser(p)
+        p = os.path.expanduser(_home_como_til(limpar(caminho)))
         if not p:
             return False
+        if _nome_de_programa(p):
+            return True
+        casa = os.path.expanduser("~")
+        relativo_sem_pasta = not os.path.isabs(p) and not cwd
         if not os.path.isabs(p) and cwd:
             p = os.path.join(cwd, p)
         candidatos = {os.path.normpath(p)}
+        if relativo_sem_pasta:  # pasta incerta (pushd, cd para variável): pode ser a pasta pessoal
+            candidatos.add(os.path.normpath(os.path.join(casa, p)))
         try:
             candidatos.add(os.path.realpath(p))  # um link para .claude/ ou .git/ conta como o destino
         except (OSError, ValueError):
             pass
-        casa = os.path.expanduser("~")
         for q in candidatos:
+            if q == "/etc/ld.so.preload":
+                return True
             if q == os.path.join(casa, ".gitconfig") or q == os.path.join(casa, ".config", "git") or \
                     q.startswith(os.path.join(casa, ".config", "git") + os.sep):
                 return True
@@ -1271,8 +1295,9 @@ class Avaliador:
             return f"o comando de {origem} vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
         return self.bash(limpar(valor).lstrip("!"), ctx.agente, ctx.cwd, ctx.nivel + 1, True, ctx)
 
-    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json, o .git do projeto, a configuração global do git "
-                     "e os perfis do shell não podem ser alterados por agente; peça ao dono do projeto.")
+    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json, o .git do projeto, a configuração global do git, "
+                     "os perfis do shell, o /etc/ld.so.preload e arquivos chamados gh, git, gh-<x> ou git-<x> não "
+                     "podem ser alterados por agente; peça ao dono do projeto.")
 
     # Bash --------------------------------------------------------------------
 
@@ -1335,7 +1360,7 @@ class Avaliador:
             return "configuração do git por variável de ambiente (GIT_CONFIG_*) não é conferida pelo gancho."
         if nome in VARIAVEIS_DO_REPOSITORIO:
             ctx.git_mudou = True  # o repositório incerto para o gh vem da varredura do texto (Contexto)
-        if nome in VARIAVEIS_QUE_RODAM_CODIGO:  # BASH_FUNC_* é bloqueado em qualquer lugar do comando (bash())
+        if nome in VARIAVEIS_QUE_RODAM_CODIGO or nome.startswith("DYLD_"):  # BASH_FUNC_* é bloqueado em qualquer lugar do comando (bash())
             return f"{nome} faz o shell rodar código que o gancho não lê; bloqueado por segurança."
         if nome == "ENV" and re.search(r"(?<![\w.-])(ba|da|k|z|fi)?sh(?![\w.-])", ctx.limpo):
             return "ENV faz o sh rodar um arquivo que o gancho não lê; bloqueado por segurança."
@@ -1477,6 +1502,15 @@ class Avaliador:
             return self.bash(corpo, agente, ctx.cwd, nivel + 1, opaco, ctx)
         if nome in ("source", ".") and not opaco and args:
             return self._script(args[0], ctx, agente, nivel)
+        if nome == "enable" and any(a.startswith("-") and "f" in a for a in args):
+            return "enable -f carrega um builtin de uma biblioteca que o gancho não lê; bloqueado por segurança."
+        if nome == "hash" and any((a.startswith("-") and "p" in a) or "/" in a for a in args):
+            return "hash -p troca o programa que roda com um nome; bloqueado por segurança."
+        if nome in ("alias", "unalias"):
+            for a in args:
+                nome_alias, _, corpo = limpar(a).partition("=")
+                if nome_alias.lower() in ("gh", "git") or re.search(r"(?<![\w.-])(gh|git)(?![\w.])|git-", corpo):
+                    return f"{nome} com gh ou git troca o programa que o gancho confere; bloqueado por segurança."
         if nome == "alias":
             for a in args:
                 if "=" in a:
@@ -1527,6 +1561,8 @@ class Avaliador:
 
     def _cd(self, nome, args, c, ctx):
         destino = next((a for a in args if not a.startswith("-")), None)
+        if destino is not None and re.fullmatch(r"(\$HOME|\$\{HOME\})(/.*)?", limpar(destino)):
+            destino = _home_como_til(limpar(destino))  # cd $HOME, cd "${HOME}/x": como cd ~
         if ctx.cwd is None:
             return
         if c.profundidade or c.pipeline or c.subst or nome != "cd":
@@ -1560,6 +1596,8 @@ class Avaliador:
                     alvos.append(a.split("=", 1)[1])
         if any(self._protegido(a, ctx.cwd) for a in alvos):
             return self.MSG_PROTEGIDO
+        if nome in GRAVAM_DESTINO and any(_nome_de_programa(limpar(a)) for a in posicionais):
+            return self.MSG_PROTEGIDO  # cp gh ~/.local/bin/: o arquivo novo leva o nome da origem
         return None
 
     def _script(self, caminho, ctx, agente, nivel):

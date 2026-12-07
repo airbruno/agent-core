@@ -20,6 +20,7 @@ def avaliador(branch="feature/x", bases=BASES):
         "main", ["orquestrador"],
         resolver_base=lambda sel, repo, cwd: bases.get(sel),
         resolver_branch=lambda pasta: branch,
+        resolver_repo=lambda cwd: "dono/app", ambiente={},
     )
 
 
@@ -86,7 +87,7 @@ class TestMerge(unittest.TestCase):
     def test_mcp(self):
         a = avaliador()
         ev = {"tool_name": "mcp__github__merge_pull_request", "cwd": "/tmp",
-              "tool_input": {"owner": "a", "repo": "b", "pullNumber": 11}, "agent_type": "orquestrador"}
+              "tool_input": {"owner": "dono", "repo": "app", "pullNumber": 11}, "agent_type": "orquestrador"}
         self.assertIsNotNone(a.avaliar(ev))
         ev["tool_input"]["pullNumber"] = 10
         self.assertIsNone(a.avaliar(ev))
@@ -112,6 +113,7 @@ def avaliador_completo(branch="feature/x", push=None, etiquetas=ETIQUETAS, alias
         resolver_etiquetas=lambda numero, repo, cwd: etiquetas.get(str(numero)),
         resolver_alias_git=lambda pasta, nome: (alias or {}).get(nome),
         ler_arquivo=lambda caminho: arquivos.get(caminho),
+        resolver_repo=lambda cwd: "dono/app", ambiente={},
     )
 
 
@@ -708,7 +710,8 @@ class TestPrConferidoEMesclado(unittest.TestCase):
         a = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=base,
                                resolver_branch=lambda p: "main" if (p or "").endswith("worktree-main") else "feature/x",
                                resolver_push=lambda p: None, resolver_etiquetas=lambda *x: [],
-                               resolver_alias_git=lambda *x: None, ler_arquivo=lambda c: None)
+                               resolver_alias_git=lambda *x: None, ler_arquivo=lambda c: None,
+                               resolver_repo=lambda cwd: "dono/app", ambiente={})
         return a, chamadas
 
     def avaliar(self, cmd):
@@ -742,11 +745,14 @@ class TestPrConferidoEMesclado(unittest.TestCase):
         motivo, chamadas = self.avaliar("cd ../x && GH_REPO=dono/y gh pr merge 10")
         self.assertIsNotNone(motivo)  # #22: sem -R, o merge é negado antes de consultar
         self.assertEqual(chamadas, [])
-        motivo, chamadas = self.avaliar("cd ../x && gh pr merge 10 -R dono/y")
+        motivo, chamadas = self.avaliar("cd ../x && gh pr merge 10 -R dono/app")
         self.assertIsNone(motivo)
-        self.assertEqual(chamadas, [("10", "dono/y", "/proj/x")])
-        motivo, chamadas = self.avaliar("gh pr merge 10 -R dono/z")
-        self.assertEqual(chamadas, [("10", "dono/z", "/proj/tarefa")])
+        self.assertEqual(chamadas, [("10", "dono/app", "/proj/x")])
+        motivo, chamadas = self.avaliar("gh pr merge 10 -R dono/app")
+        self.assertEqual(chamadas, [("10", "dono/app", "/proj/tarefa")])
+        motivo, chamadas = self.avaliar("gh pr merge 10 -R dono/z")  # #25: -R de outro repositório nega
+        self.assertIsNotNone(motivo)
+        self.assertEqual(chamadas, [])
         self.assertIsNone(self.avaliar("git checkout -b nova && git push -u origin nova")[0])
         self.assertIsNone(self.avaliar("git checkout -b claude/x && git push -u origin HEAD")[0])
         self.assertIsNone(self.avaliar("git switch -c claude/x && git push -u origin HEAD")[0])
@@ -761,7 +767,9 @@ class TestMcpRodada2(unittest.TestCase):
 
     def test_merge(self):
         self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pull_number": 11}))
-        self.assertIsNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pull_number": 10}))
+        self.assertIsNone(mcp("mcp__github__merge_pull_request", {"owner": "dono", "repo": "app", "pull_number": 10}))
+        # o repositório do merge precisa ser o da pasta (#25)
+        self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pull_number": 10}))
         self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b"}))
         self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "a", "repo": "b", "pullNumber": "--help"}))
         self.assertIsNotNone(mcp("mcp__github__merge_pull_request", {"owner": "-x", "repo": "b", "pullNumber": 10}))
