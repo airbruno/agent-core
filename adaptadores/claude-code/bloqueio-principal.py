@@ -31,6 +31,7 @@ erro para bloquear; sai com 0 para deixar passar.
 
 import argparse
 import base64
+import fnmatch
 import importlib.util
 import json
 import os
@@ -102,6 +103,16 @@ GRUPOS_GH = {
     "version", "workflow", "accessibility",
 }
 # Subcomandos do gh que, com argumentos vindos de fora (xargs, find -exec), não dão para conferir.
+# Arquivos de perfil do shell, na pasta pessoal: protegidos como o .gitconfig.
+PERFIS_DO_SHELL = (".bashrc", ".bash_profile", ".profile", ".zshenv", ".zshrc")
+# Variáveis que mudam o repositório em que o git (e o gh, que o lê) age.
+VARIAVEIS_DO_REPOSITORIO = ("GIT_DIR", "GIT_WORK_TREE")
+# Subcomandos do gh que só leem: com GIT_DIR ou GIT_WORK_TREE e sem -R, só eles passam (None: o grupo inteiro).
+LEITURAS_GH = {
+    "pr": {"view", "list", "status", "diff", "checks"}, "issue": {"view", "list", "status"}, "repo": {"view", "list"},
+    "run": {"view", "list", "watch"}, "workflow": {"view", "list"}, "release": {"view", "list"}, "label": {"list"},
+    "auth": {"status"}, "search": None, "status": None, "help": None, "version": None,
+}
 GH_SENSIVEIS = {
     "pr": {"merge", "edit"}, "issue": {"edit"}, "label": {"delete", "edit"}, "repo": {"sync", "edit"},
     "auth": {"token", "status", "git-credential"}, "alias": {"set", "import"}, "api": None,
@@ -239,10 +250,11 @@ def _rodar_com_codigo(cmd, cwd):
 def repositorio_da_pasta(cwd, rodar=None, ambiente=None):
     """dono/nome do repositório em que o `gh pr merge` da pasta age, pela mesma resolução do gh
     (`gh api repos/{owner}/{repo}`, REST). None (e o caminho que libera não roda) quando a resolução pode divergir:
-    GH_REPO ou GH_HOST no ambiente, mais de um remoto do github.com, ou gh-resolved que aponta para outro lugar."""
+    GH_REPO, GH_HOST, GIT_DIR ou GIT_WORK_TREE no ambiente, mais de um remoto do github.com, ou gh-resolved que
+    aponta para outro lugar."""
     rodar = rodar or _rodar_com_codigo
     ambiente = os.environ if ambiente is None else ambiente
-    if ambiente.get("GH_REPO") or ambiente.get("GH_HOST"):
+    if any(ambiente.get(v) for v in ("GH_REPO", "GH_HOST") + VARIAVEIS_DO_REPOSITORIO):
         return None
     remotos = rodar(["git", "-C", cwd, "remote", "-v"], cwd)
     if remotos is None or remotos[0] != 0:
@@ -698,6 +710,11 @@ class Contexto:
         self.nivel = 0
         self.agente = None
         self.config_incerta = False  # HOME ou XDG_CONFIG_HOME mudam a configuração que o git lê
+        # GIT_DIR ou GIT_WORK_TREE exportados (neste comando, no de fora ou no ambiente do gancho): o gh pode agir
+        # em outro repositório; sem -R, o merge e as escritas do gh são bloqueados.
+        # Qualquer menção às variáveis no comando conta (export sem valor, read, printf -v, texto de eval).
+        self.repo_git_incerto = bool(externo and externo.repo_git_incerto) or re.search(
+            r"\bGIT_(DIR|WORK_TREE)\b", self.dados) is not None
         self.escritos = {os.path.normpath(limpar(alvo)) for c in comandos for op, alvo in c.redirecoes
                          if op in ESCRITA_REDIRECAO and limpar(alvo)}
         # Varreduras do texto inteiro, feitas uma vez só (senão o custo fica quadrático).
@@ -997,8 +1014,9 @@ class Avaliador:
                  resolver_push=destino_do_push, resolver_etiquetas=etiquetas_da_issue,
                  resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo, prazo_total=PRAZO_TOTAL,
                  podem_mesclar_pr_final=(), resolver_repo=repositorio_da_pasta, resolver_api=api_do_github,
-                 agora=None, carregar_risco=None):
+                 agora=None, carregar_risco=None, ambiente=None):
         self.principal = principal
+        self.ambiente = os.environ if ambiente is None else ambiente
         self.podem_mesclar = set(podem_mesclar)
         self.podem_mesclar_pr_final = set(podem_mesclar_pr_final)
         self.resolver_repo = resolver_repo
@@ -1052,11 +1070,16 @@ class Avaliador:
         numero, sha = m.groups()
         if not self.podem_mesclar_pr_final or (agente and agente not in self.podem_mesclar_pr_final):
             return SEGUE  # sem a permissão fazer-merge-sob-condicao: a conferência de sempre bloqueia
+        if self._repositorio_do_ambiente_incerto():
+            return SEGUE  # GIT_DIR ou GIT_WORK_TREE no ambiente: o gh pode agir em outro repositório
         repo = self._consultar("repo", self.resolver_repo, cwd)
         if repo is None:
             return SEGUE
         # A base vem do PR lido pela API REST; base que não é a principal (PR de tarefa) segue a conferência de sempre.
         return self.merge_automatico.decidir(repo, numero, sha, cwd)
+
+    def _repositorio_do_ambiente_incerto(self):
+        return any(self.ambiente.get(v) for v in VARIAVEIS_DO_REPOSITORIO)
 
     def merge(self, agente, seletor, repo, cwd):
         if agente and agente not in self.podem_mesclar:
@@ -1160,6 +1183,10 @@ class Avaliador:
             if q == os.path.join(casa, ".gitconfig") or q == os.path.join(casa, ".config", "git") or \
                     q.startswith(os.path.join(casa, ".config", "git") + os.sep):
                 return True
+            # Perfis do shell: rodam em todo shell novo (export GIT_DIR, alias gh). Curinga que casa com um deles conta.
+            if os.path.dirname(q) == casa and any(fnmatch.fnmatchcase(perfil, os.path.basename(q))
+                                                 for perfil in PERFIS_DO_SHELL):
+                return True
             partes = q.split(os.sep)
             for k, parte in enumerate(partes):
                 if parte == ".git":
@@ -1194,8 +1221,8 @@ class Avaliador:
             return f"o comando de {origem} vem de uma expansão do shell e não dá para conferir; bloqueado por segurança."
         return self.bash(limpar(valor).lstrip("!"), ctx.agente, ctx.cwd, ctx.nivel + 1, True, ctx)
 
-    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json e o .git do projeto não podem ser "
-                     "alterados por agente; peça ao dono do projeto.")
+    MSG_PROTEGIDO = ("o gancho de bloqueio, o .claude/settings*.json, o .git do projeto, a configuração global do git "
+                     "e os perfis do shell não podem ser alterados por agente; peça ao dono do projeto.")
 
     # Bash --------------------------------------------------------------------
 
@@ -1209,6 +1236,7 @@ class Avaliador:
             return self._nao_lido(comando)
         ctx = Contexto(cwd, comandos, externo)
         ctx.nivel, ctx.agente = nivel, agente
+        ctx.repo_git_incerto = ctx.repo_git_incerto or self._repositorio_do_ambiente_incerto()
         for c in comandos:
             for corpo, literal in c.heredocs:
                 if not literal and TOKEN_EM_VARIAVEL.search(corpo):
@@ -1253,8 +1281,8 @@ class Avaliador:
         nome = nome.rstrip("+")
         if nome.startswith("GIT_CONFIG"):
             return "configuração do git por variável de ambiente (GIT_CONFIG_*) não é conferida pelo gancho."
-        if nome in ("GIT_DIR", "GIT_WORK_TREE"):
-            ctx.git_mudou = True
+        if nome in VARIAVEIS_DO_REPOSITORIO:
+            ctx.git_mudou = True  # o repositório incerto para o gh vem da varredura do texto (Contexto)
         if nome == "GIT_EXEC_PATH":
             return "GIT_EXEC_PATH troca os programas que o git executa; não é conferido pelo gancho."
         if nome in ("HOME", "XDG_CONFIG_HOME"):
@@ -1905,6 +1933,12 @@ class Avaliador:
         if (grupo == "pr" and sub == "checkout") or grupo == "co":
             ctx.git_mudou = True
         resto = args[args.index(sub) + 1:] if sub in args else []
+        repo_git_incerto = repo is None and ctx.repo_git_incerto
+        if repo_git_incerto and grupo != "api":
+            leituras = LEITURAS_GH.get(grupo, set())
+            if (grupo, sub) == ("pr", "merge") or (leituras is not None and sub not in leituras):
+                return (f"com GIT_DIR ou GIT_WORK_TREE o 'gh {grupo}{' ' + sub if sub else ''}' pode agir em outro "
+                        "repositório; informe o repositório com -R.")
         if grupo == "pr" and sub == "merge":
             if ctx.outro_host or "GH_HOST" in local:
                 return "o merge vai para outro servidor do GitHub (GH_HOST) e não dá para conferir."
@@ -1936,7 +1970,7 @@ class Avaliador:
                 re.match(r"^--(enable-auto-merge|default-branch)", a) for a in resto):
             return "mudar o auto-merge ou a branch padrão do repositório não é permitido; é do dono do projeto."
         if grupo == "api":
-            return self._api(args[args.index("api") + 1:], ctx)
+            return self._api(args[args.index("api") + 1:], ctx, repo_git_incerto)
         return None
 
     def _pr_merge(self, args, agente, ctx, repo):
@@ -2005,7 +2039,7 @@ class Avaliador:
             return "gh repo sync num repositório remoto escreve na branch principal; não é permitido."
         return None
 
-    def _api(self, args, ctx):
+    def _api(self, args, ctx, repo_git_incerto=False):
         metodo = None
         campos = {}
         entrada = False
@@ -2067,6 +2101,9 @@ class Avaliador:
         metodo = limpar(metodo or ("POST" if campos or entrada else "GET")).upper()
         if metodo in ("GET", "HEAD"):
             return None
+        if repo_git_incerto and re.search(r"\{(owner|repo)\}|(^|/):(owner|repo)(/|$)", e):
+            return ("com GIT_DIR ou GIT_WORK_TREE o {owner}/{repo} do gh api pode ser outro repositório; "
+                    "escreva o endereço com o dono e o nome.")
         if "{branch}" in e:
             atual = self._consultar("branch", self.resolver_branch, ctx.cwd) if ctx.cwd and not ctx.git_mudou else None
             if atual is None:
@@ -2175,6 +2212,8 @@ class Avaliador:
             return None
         # Editar ou apagar comentário vale para qualquer servidor MCP, com qualquer nome (veredito e registro do plano
         # não mudam depois de publicados): pelo nome da ferramenta e pelos textos da entrada (API genérica, GraphQL).
+        if _profundidade(entrada) > PROFUNDIDADE_MCP:
+            return "entrada da ferramenta MCP aninhada demais para conferir; bloqueada por segurança."
         if self._mcp_muda_comentario(nome_min, entrada):
             return "editar ou apagar comentário não é permitido: um veredito publicado não muda."
         if not do_github:
@@ -2208,16 +2247,18 @@ class Avaliador:
 
     @staticmethod
     def _mcp_muda_comentario(nome_min, entrada):
-        textos = []
+        textos = []  # chaves e valores, já sem codificação de URL (%2F, %252F) e com as barras repetidas juntas
+        valores = []  # só os valores, na ordem da entrada
 
         def juntar(v, prof=0):
-            if prof > 8:
-                textos.append(MARCA)
-            elif isinstance(v, str):
-                textos.append(v)
+            if prof > PROFUNDIDADE_MCP:
+                return  # a entrada funda demais é bloqueada antes, em mcp()
+            if isinstance(v, (str, int, float)) and not isinstance(v, bool):
+                textos.append(_sem_codificacao(str(v)))
+                valores.append(textos[-1])
             elif isinstance(v, dict):
                 for k, x in v.items():
-                    textos.append(str(k))
+                    textos.append(_sem_codificacao(str(k)))
                     juntar(x, prof + 1)
             elif isinstance(v, list):
                 for x in v:
@@ -2229,12 +2270,21 @@ class Avaliador:
         if "comment" in nome_min and (re.search(r"update|edit|delete|remove|patch", nome_min) or muda):
             return True
         texto = "\n".join(textos)
-        if re.search(r"\b(updateIssueComment|deleteIssueComment)\b", texto, re.I):
+        # GraphQL e Octokit (github-script e afins, em qualquer campo, como "script" ou "code").
+        if re.search(r"\b(updateIssueComment|deleteIssueComment|updateComment|deleteComment)\b", texto, re.I):
             return True
-        if re.search(r"issues/comments/[^/\s\"'?#]+/?(?=$|[\s\"'?#])", texto, re.I | re.M) and (
-                muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto)):
+        muda = muda or re.search(r"\b(DELETE|PATCH|PUT|POST)\b", texto) is not None
+        if not muda:
+            return False
+        if re.search(r"issues/comments(/|$|[\s\"'?#])", texto, re.I | re.M):
             return True
-        return False
+        # Caminho dividido em campos ("issues" num, "comments" noutro, em qualquer ordem): os textos com forma de
+        # caminho, juntos na ordem da entrada. Criar comentário (issues/<n>/comments) continua permitido; texto livre
+        # (com espaço, como o corpo de um comentário) não conta.
+        caminho = "/".join(t.strip("/") for t in valores if re.fullmatch(r"[\w{}.:~-]+(/[\w{}.:~-]+)*/?", t))
+        caminho = re.sub(r"(^|/)issues/[^/]+/comments(?=/|$)", r"\1", caminho, flags=re.I)
+        segmentos = {p.lower() for p in caminho.split("/")}
+        return {"issues", "comments"} <= segmentos
 
     # Evento ------------------------------------------------------------------
 
@@ -2272,6 +2322,27 @@ class Avaliador:
             return ("comando complexo demais para conferir dentro do tempo do gancho (leitura, chamadas ao gh e "
                     "ao git ou prazo total); bloqueado por segurança.")
         return None
+
+
+PROFUNDIDADE_MCP = 8  # níveis de aninhamento da entrada de uma ferramenta MCP que o gancho lê
+
+
+def _profundidade(v, prof=0):
+    """Profundidade de aninhamento de dicionários e listas; para de contar logo depois do limite."""
+    if prof > PROFUNDIDADE_MCP or not isinstance(v, (dict, list)):
+        return prof
+    filhos = v.values() if isinstance(v, dict) else v
+    return max((_profundidade(x, prof + 1) for x in filhos), default=prof + 1)
+
+
+def _sem_codificacao(texto):
+    """Texto de uma entrada MCP sem a codificação de URL (repetida, como %252F) e com as barras repetidas juntas."""
+    for _ in range(5):
+        novo = unquote(texto)
+        if novo == texto:
+            break
+        texto = novo
+    return re.sub(r"/{2,}", "/", texto)
 
 
 CONFERIDOS = ({"git", "gh", "eval", "source", ".", "alias", "curl", "wget", "security", "dd", "awk", "gawk",
