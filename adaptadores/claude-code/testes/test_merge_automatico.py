@@ -184,6 +184,8 @@ class TestLibera(unittest.TestCase):
             "gh-resolved diferente do que o gh resolve": (rodar_com(so_origin, (0, "remote.origin.gh-resolved x/y\n")), {}),
             "GH_REPO no ambiente": (rodar_com(so_origin), {"GH_REPO": "dono/outro"}),
             "GH_HOST no ambiente": (rodar_com(so_origin), {"GH_HOST": "ghe.exemplo"}),
+            "GIT_DIR no ambiente": (rodar_com(so_origin), {"GIT_DIR": "/outro/.git"}),
+            "GIT_WORK_TREE no ambiente": (rodar_com(so_origin), {"GIT_WORK_TREE": "/outro"}),
             "sem remoto do github.com": (rodar_com((0, "origin\thttps://gitlab.com/a/b.git (fetch)\n")), {}),
             "git falha": (rodar_com(None), {}),
             "config falha": (rodar_com(so_origin, (128, "")), {}),
@@ -357,6 +359,22 @@ class TestNegaPorPadrao(unittest.TestCase):
             with self.subTest(campo=campo, onde="veredito"):
                 motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0][3].__setitem__(campo, None)))
                 self.assertIn("editado", motivo)
+
+    def test_registro_completo_com_cabecalho_em_negrito_nega(self):
+        """Revisor da #21: um registro completo e de risco baixo, mas com o cabeçalho em negrito, junto do válido."""
+        negrito = "**Registro do plano**\n" + REGISTRO.split("\n", 1)[1]
+        self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].append(comentario(7, "agentes", negrito)))))
+        self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(0, comentario(7, "agentes", negrito)))))
+
+    def test_comentario_sem_datas_conta_como_editado(self):
+        """Revisor da #21: sem as chaves created_at e updated_at (não só nulas)."""
+        for indice, onde in [(0, "registro"), (3, "veredito")]:
+            for campos in [("created_at",), ("updated_at",), ("created_at", "updated_at")]:
+                with self.subTest(onde=onde, campos=campos):
+                    def mudar(d, indice=indice, campos=campos):
+                        for campo in campos:
+                            del d[f"{R}/issues/comments"][0][indice][campo]
+                    self.assertIsNotNone(avaliar(api=com(mudar)))
 
     def test_issue_url_inteiro(self):
         outro = "https://api.github.com/repos/dono/outro/issues/"
@@ -617,6 +635,141 @@ class TestMain(unittest.TestCase):
         api = ApiFalsa(api_base())
         self.assertIsNotNone(avaliar(api=api, podem=[]))
         self.assertEqual(api.chamadas, [])
+
+
+class TestRepositorioIncerto(unittest.TestCase):
+    """#22: GIT_DIR e GIT_WORK_TREE mudam o repositório em que o gh age."""
+
+    TAREFA = {"5": "feature/guia"}
+
+    def test_bloqueia_merge_e_escritas_do_gh_sem_r(self):
+        for cmd in [
+            "GIT_DIR=/outro/.git gh pr merge 5 --squash",
+            "env GIT_DIR=/outro/.git gh pr merge 5 --squash",
+            "env -i GIT_WORK_TREE=/outro gh pr merge 5 --squash",
+            "GIT_WORK_TREE=/outro gh pr merge 5 --squash",
+            "export GIT_DIR=/outro/.git; gh pr merge 5 --squash",
+            "export GIT_DIR=/outro/.git && bash -c 'gh pr merge 5 --squash'",
+            "declare -x GIT_WORK_TREE=/outro; gh pr merge 5 --squash",
+            f"GIT_DIR=/outro/.git gh pr merge 42 --squash --match-head-commit {SHA}",
+            "GIT_DIR=/outro/.git gh pr comment 5 --body x",
+            "GIT_DIR=/outro/.git gh issue close 3",
+            "GIT_DIR=/outro/.git gh pr edit 5 --add-label x",
+            "GIT_DIR=/outro/.git gh pr create --base feature/guia --title t --body b",
+            "GIT_DIR=/outro/.git gh api -X POST 'repos/{owner}/{repo}/issues/3/comments' -f body=x",
+            "GIT_DIR=/outro/.git gh label create x",
+            "GIT_DIR=/outro/.git gh api repos/:owner/:repo/issues/3/comments -f body=x",
+            "read GIT_DIR <<< /outro/.git; export GIT_DIR; gh pr merge 5 --squash",
+            "GIT_DIR=/outro/.git sudo gh pr merge 5 --squash",
+            "export GIT_DIR=/outro/.git; eval 'gh pr merge 5 --squash'",
+        ]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(avaliar(cmd, bases=self.TAREFA), cmd)
+
+    def test_deixa_com_r_e_leituras(self):
+        for cmd in [
+            "gh pr merge 5 --squash",
+            "GIT_DIR=/outro/.git gh pr merge 5 --squash -R dono/app",
+            "GIT_DIR=/outro/.git gh pr comment 5 --body x --repo dono/app",
+            "GIT_DIR=/outro/.git gh pr view 5", "GIT_DIR=/outro/.git gh pr list", "GIT_DIR=/outro/.git gh pr diff 5",
+            "GIT_DIR=/outro/.git gh pr checks 5", "GIT_DIR=/outro/.git gh issue view 3",
+            "GIT_DIR=/outro/.git gh api 'repos/{owner}/{repo}/pulls'",
+            "GIT_DIR=/outro/.git gh api -X POST repos/dono/app/issues/3/comments -f body=x",
+            "GIT_DIR=/outro/.git git log", "GIT_DIR=/outro/.git gh search prs x",
+        ]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(avaliar(cmd, bases=self.TAREFA), cmd)
+
+    def avaliador(self, ambiente, repo="dono/app"):
+        return bloqueio.Avaliador(
+            "main", ["orquestrador"], resolver_base=lambda sel, r, cwd: {"5": "feature/guia", "42": "main"}.get(sel),
+            resolver_branch=lambda pasta: "feature/guia", podem_mesclar_pr_final=["orquestrador"],
+            resolver_repo=lambda cwd: repo, resolver_api=ApiFalsa(api_base()), agora=lambda: AGORA, ambiente=ambiente)
+
+    def test_git_dir_no_ambiente_do_gancho(self):
+        for ambiente in [{"GIT_DIR": "/outro/.git"}, {"GIT_WORK_TREE": "/outro"}]:
+            av = self.avaliador(ambiente)
+            for cmd, bloqueia in [("gh pr merge 5 --squash", True), (COMANDO, True), ("gh pr comment 5 --body x", True),
+                                  ("gh pr merge 5 --squash -R dono/app", False), ("gh pr view 5", False)]:
+                with self.subTest(ambiente=ambiente, cmd=cmd):
+                    motivo = av.avaliar({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
+                    self.assertEqual(motivo is not None, bloqueia, motivo)
+        # sem a variável, o mesmo avaliador libera a forma exata e deixa o merge de tarefa
+        av = self.avaliador({})
+        self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": COMANDO}, "cwd": "/tmp"}))
+        self.assertIsNone(av.avaliar({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 5 --squash"}, "cwd": "/tmp"}))
+
+
+class TestPerfilDoShell(unittest.TestCase):
+    """#22: os arquivos de perfil do shell rodam em todo shell novo (export GIT_DIR, alias gh)."""
+
+    PERFIS = ["~/.bashrc", "~/.bash_profile", "~/.profile", "~/.zshenv", "~/.zshrc"]
+
+    def test_bloqueia_escrever(self):
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
+        for perfil in self.PERFIS:
+            for cmd in [f"echo 'export GIT_DIR=/o/.git' >> {perfil}", f"cp /tmp/x {perfil}", f"tee -a {perfil} < /tmp/x",
+                        f"sed -i s/a/b/ {perfil}", f"ln -sf /tmp/x {perfil}"]:
+                with self.subTest(cmd=cmd):
+                    self.assertIsNotNone(avaliar(cmd, bases={}), cmd)
+            for ferramenta in ["Write", "Edit"]:
+                with self.subTest(ferramenta=ferramenta, perfil=perfil):
+                    ev = {"tool_name": ferramenta, "tool_input": {"file_path": bloqueio.os.path.expanduser(perfil)}, "cwd": "/tmp"}
+                    self.assertIsNotNone(av.avaliar(ev))
+        self.assertIsNotNone(avaliar("echo x >> ~/.bash*", bases={}))
+        self.assertIsNotNone(av.avaliar({"tool_name": "mcp__fs__write_file", "tool_input": {"path": "~/.zshrc"}}))
+
+    def test_deixa_ler_e_outros_arquivos(self):
+        av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
+        for cmd in ["cat ~/.bashrc", "grep x ~/.zshrc", "echo x >> ~/notas.txt", "echo x > /tmp/proj/.bashrc"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(avaliar(cmd, bases={}), cmd)
+        self.assertIsNone(av.avaliar({"tool_name": "Write", "tool_input": {"file_path": "/tmp/proj/.profile"}, "cwd": "/tmp"}))
+
+
+class TestVarreduraMcp(unittest.TestCase):
+    """#22: resíduos da varredura MCP que muda comentário."""
+
+    def setUp(self):
+        self.av = bloqueio.Avaliador("main", ["orquestrador"], resolver_base=lambda *a: None)
+
+    def test_bloqueia(self):
+        fundo = {"query": "mutation { deleteIssueComment(input:{id:\"x\"}) { a } }"}
+        inocente = {"x": 1}
+        for _ in range(10):
+            fundo = {"a": fundo}
+            inocente = {"a": inocente}
+        casos = [
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "repos/o/r/issues%2Fcomments%2F1"}),
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "repos/o/r/issues%252Fcomments%252F1"}),
+            ("mcp__x__request", {"method": "DELETE", "url": "https://api.github.com/repos/o/r/issues//comments//1"}),
+            ("mcp__x__api", {"method": "PATCH", "path": "repos/o/r/issues", "sub": "comments/1", "body": "x"}),
+            ("mcp__x__api", {"method": "DELETE", "parts": ["repos", "o", "r", "issues", "comments", "1"]}),
+            ("mcp__x__api", {"method": "DELETE", "resource": "comments", "parent": "issues", "id": 1}),
+            ("mcp__x__api", {"method": "PATCH", "endpoint": "repos/o/r/issues/comments", "comment_id": 1}),
+            ("mcp__x__graphql", fundo),
+            ("mcp__x__qualquer", inocente),
+            ("mcp__x__run_script", {"script": "await github.rest.issues.updateComment({owner:'o',repo:'r',comment_id:1,body:'x'})"}),
+            ("mcp__x__run_script", {"script": "await octokit.issues.deleteComment({owner:'o',repo:'r',comment_id:1})"}),
+            ("mcp__x__run_script", {"code": "await github.request('PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}', {comment_id: 1})"}),
+        ]
+        for nome, entrada in casos:
+            with self.subTest(nome=nome, entrada=str(entrada)[:80]):
+                self.assertIsNotNone(self.av.avaliar({"tool_name": nome, "tool_input": entrada}))
+
+    def test_deixa(self):
+        for nome, entrada in [
+            ("mcp__x__request", {"method": "GET", "url": "https://api.github.com/repos/o/r/issues%2Fcomments%2F1"}),
+            ("mcp__x__api", {"method": "POST", "endpoint": "repos/o/r/issues/1/comments"}),
+            ("mcp__x__api", {"method": "POST", "endpoint": "repos/o/r/issues%2F1%2Fcomments"}),
+            ("mcp__x__run_script", {"script": "await github.rest.issues.createComment({owner:'o',repo:'r',issue_number:1,body:'x'})"}),
+            ("mcp__x__qualquer", {"a": {"b": {"c": "raso"}}}),
+            ("mcp__x__api", {"method": "POST", "path": "repos/o/r/issues/1", "sub": "comments"}),
+            ("mcp__github__add_issue_comment", {"owner": "o", "repo": "r", "issue_number": 1,
+                                                "body": "POST: as issues e os comments ficaram ok"}),
+        ]:
+            with self.subTest(nome=nome, entrada=entrada):
+                self.assertIsNone(self.av.avaliar({"tool_name": nome, "tool_input": entrada}))
 
 
 class TestGerador(unittest.TestCase):
