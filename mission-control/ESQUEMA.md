@@ -10,14 +10,14 @@ Versão do esquema: `2`. Um arquivo com outro valor em `esquema` é recusado pel
 | --- | --- | --- |
 | `esquema` | número | Sempre `2` nesta versão. |
 | `geradoEm` | texto | Data e hora do cálculo, a cada leitura do GitHub, ISO 8601 com fuso (`2026-12-04T10:00:00Z`). |
-| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD", "anterior": {"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}}`: os 7 dias do resumo e os 7 dias anteriores, usados na tendência. |
+| `periodo` | objeto | `{"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD", "dias": 7, "anterior": {"inicio": "AAAA-MM-DD", "fim": "AAAA-MM-DD"}}`: a janela do resumo e a janela anterior, usada na tendência. `dias` (opcional; sem ele, 7) é o tamanho da janela: 7 ou 30. |
 | `exemplo` | booleano, opcional | `true` só no arquivo de exemplo; o painel mostra o selo "Dados de exemplo". |
-| `projetos` | lista | `[{"id": "logbook", "nome": "logbook"}]`, na ordem dos botões. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
+| `projetos` | lista | `[{"id": "logbook", "nome": "logbook", "versao": "v6"}]`, na ordem dos botões. `versao` (opcional) é o `versao-agent-core` do `config.md`, mostrado na comparação entre projetos. `id` em minúsculas e kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); `geral` é reservado. |
 | `escopos` | objeto | Uma chave `geral` e uma chave por `id` de projeto, cada uma com um escopo. |
 
 ## Escopo
 
-Todos os campos são obrigatórios; lista vazia é válida.
+Os campos são obrigatórios, menos `incidentes`, `atencao` e `batimentos`, acrescentados depois: um documento sem eles continua válido. Lista vazia é válida.
 
 ### `quebrou`
 
@@ -32,10 +32,25 @@ O que quebrou, na lista fechada do contrato: prova da feature que falhou, tarefa
 | `motivo` | número, só em `tarefa-bloqueada` | 1 a 6, a lista fechada de motivos de bloqueio do contrato. |
 | `tentativa` | número, só em `prova-falhou` | N de "Tentativa N de 2". |
 | `link` | texto | URL da issue ou do PR. |
+| `desde` | texto, opcional | Desde quando está quebrado, ISO 8601: a criação da tarefa de correção, o primeiro `Motivo:` do bloqueio ou a última atualização da feature parada. |
+
+### `incidentes` (opcional)
+
+O que quebrou e já foi resolvido na janela: tarefa que bloqueou e foi fechada, ou tarefa de correção fechada. Mesmos campos de `quebrou` (`tipo` só `tarefa-bloqueada` ou `prova-falhou`), sem `motivo`, `tentativa` e `desde`, mais `inicio` e `fim` (ISO 8601). O painel mostra a duração.
+
+### `atencao` (opcional)
+
+Sinais de travamento que o painel deduz sozinho, sem depender da vigia. Não são "o que quebrou".
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `tipo` | texto | `sem-atividade` (feature em andamento, sem esperar o dono, sem atualização na issue mãe, nas tarefas e nos PRs dela há mais de 24 horas), `revisao-sem-veredito` (PR de tarefa aberto há mais de 6 horas sem nenhum "Rodada N de 3") ou `ci-demorado` (execução do Actions em curso há mais que o p90 das concluídas, com piso de 30 minutos). |
+| `projeto`, `titulo`, `detalhe`, `link` | texto | Como em `quebrou`. |
+| `desde` | texto, opcional | Desde quando, ISO 8601. |
 
 ### `metricas`
 
-Seis grupos: `vazao`, `dependencia`, `retrabalho`, `confiabilidade`, `saude`, `conhecimento`. Cada grupo é uma lista de métricas; o `id` vem da tabela abaixo, uma métrica do contrato por linha. O painel ignora um `id` que não conhece e mostra "sem dados" para um `id` da tabela que não veio. As definições estão no `docs/CONTRATO.md`.
+Sete grupos: `vazao`, `funil`, `dependencia`, `retrabalho`, `confiabilidade`, `saude`, `conhecimento`. Cada grupo é uma lista de métricas; o `id` vem da tabela abaixo, uma métrica do contrato por linha. O painel ignora um `id` que não conhece e mostra "sem dados" para um `id` da tabela que não veio (`skills-criadas` e `skills-promovidas`, ainda sem fonte, somem enquanto vierem sem dados). As definições estão no `docs/CONTRATO.md`.
 
 Cada métrica:
 
@@ -45,7 +60,9 @@ Cada métrica:
 | `valor` | número ou `null` | `null` = sem dados. Nas métricas de tempo é a mediana. A unidade é a da tabela. |
 | `p90` | número ou `null`, opcional | Percentil 90, só nas métricas de tempo; mesma unidade de `valor`. |
 | `anterior` | número ou `null`, opcional | O `valor` dos 7 dias anteriores. Ausente nas métricas de estado de agora. |
-| `serie` | lista de 7 números ou `null`, opcional | O valor de cada dia da janela, do mais antigo ao mais novo. Ausente nas métricas de estado de agora. |
+| `serie` | lista de números ou `null`, opcional | O valor de cada trecho da janela, do mais antigo ao mais novo: 7 dias na janela de 7; 10 trechos de 3 dias na de 30. Ausente nas métricas de estado de agora. |
+| `n` | número, opcional | Tamanho da amostra: quantos itens entraram na conta. Com `n` abaixo de 5, o painel mostra a variação sem cor e avisa "amostra pequena". |
+| `itens` | lista, opcional | `[{"rotulo": "…", "link": "…"}]`, no máximo 20: os itens que compõem o número (PRs, issues, execuções), para o detalhamento. |
 | `nota` | texto, opcional | Linha de apoio do cartão. |
 | `detalhe` | lista, opcional | `[{"rotulo": "…", "valor": número}]`, para as métricas com detalhamento. |
 
@@ -55,16 +72,23 @@ Cada métrica:
 | vazao | `features-por-semana` | features | — | sim |
 | vazao | `ciclo-tarefa` | horas (p50; `p90`) | — | sim |
 | vazao | `ciclo-feature` | horas (p50; `p90`) | — | sim |
+| funil | `etapa-plano` | horas (p50; `p90`) | — | sim |
+| funil | `etapa-implementacao` | horas (p50; `p90`) | — | sim |
+| funil | `etapa-revisao` | horas (p50; `p90`) | — | sim |
+| funil | `etapa-prova` | horas (p50; `p90`) | — | sim |
+| funil | `etapa-merge` | horas (p50; `p90`) | — | sim |
 | dependencia | `autonomia` | fração de 0 a 1 | — | não |
 | dependencia | `intervencoes-nao-previstas` | marcações por feature | — | não |
 | dependencia | `parcela-espera-dono` | fração de 0 a 1 | — | sim |
 | dependencia | `espera-pelo-dono` | horas (p50; `p90`) | — | sim |
 | dependencia | `chamadas-por-feature` | marcações por feature | — | não |
+| dependencia | `merge-automatico` | fração de 0 a 1 | por nível de risco: `rotulo` = `baixo`, `médio` ou `alto` | sim |
 | dependencia | `fila-sua-vez` | itens | por ação: `rotulo` = a `acao` de "Sua vez" | não |
 | dependencia | `item-mais-antigo` | horas | — | não |
 | retrabalho | `rodadas-por-pr` | rodadas | — | sim |
-| retrabalho | `aprovados-de-primeira` | fração de 0 a 1 | — | sim |
+| retrabalho | `aprovados-de-primeira` | fração de 0 a 1 | por projeto: `rotulo` = `id` do projeto, `valor` = fração | sim |
 | retrabalho | `tempo-em-retrabalho` | horas (p50; `p90`) | — | sim |
+| retrabalho | `rodadas-extras` | vereditos | por agente: `rotulo` = `revisor`, `juridico` ou `seguranca` | sim |
 | retrabalho | `taxa-de-correcao` | fração de 0 a 1 | — | não |
 | retrabalho | `features-com-retrabalho` | fração de 0 a 1 | — | não |
 | retrabalho | `ajustes-revisor-de-plano` | ajustes | — | sim |
@@ -73,6 +97,7 @@ Cada métrica:
 | confiabilidade | `taxa-falha-de-mudanca` | fração de 0 a 1 | — | sim |
 | confiabilidade | `tempo-de-recuperacao` | horas (p50; `p90`) | — | sim |
 | confiabilidade | `tarefas-bloqueadas` | fração de 0 a 1 | por motivo: `rotulo` = número do motivo (1 a 6) em texto | não |
+| confiabilidade | `bloqueios-no-periodo` | comentários | por motivo: `rotulo` = número do motivo (1 a 6) em texto | sim |
 | confiabilidade | `execucoes-ci-com-falha` | falhas | por projeto: `rotulo` = `id` do projeto | sim |
 | confiabilidade | `taxa-falha-ci` | fração de 0 a 1 | — | sim |
 | confiabilidade | `prs-com-falha-de-ci` | PRs | — | sim |
@@ -80,6 +105,9 @@ Cada métrica:
 | saude | `features-paradas` | features | — | não |
 | saude | `execucoes-por-feature` | execuções | — | não |
 | saude | `execucoes-por-projeto` | execuções | por projeto: `rotulo` = `id` do projeto | não |
+| saude | `execucoes-por-feature-entregue` | execuções | — | sim |
+| saude | `execucoes-por-tarefa` | execuções | — | sim |
+| saude | `ci-por-pr` | horas | — | sim |
 | conhecimento | `notas-criadas` | notas | — | sim |
 | conhecimento | `skills-criadas` | skills | — | não |
 | conhecimento | `skills-promovidas` | skills | — | não |
@@ -99,6 +127,8 @@ Features em andamento e, por 7 dias, as entregues pelo merge automático (com a 
 | `feitas`, `total` | número | Tarefas feitas sobre o total. |
 | `estado` | texto | `em-andamento`, `aguardando-plano`, `aguardando-merge`, `alto-risco` (aguardando o merge do dono, com o PR final de alto risco), `bloqueada`, `prova-falhou` ou `mesclado-automaticamente` (entregue; não conta como em andamento). Ver "Alto risco e merge automático". |
 | `detalhe` | texto, opcional | Por exemplo o motivo do bloqueio, "Tentativa 1 de 2" ou "PR final #55". |
+| `atividade` | texto, opcional | Última atualização da issue mãe, das tarefas ou dos PRs da feature, ISO 8601. |
+| `previsao` | objeto, opcional | `{"p50": horas, "p90": horas}`: tarefas que faltam vezes o tempo de ciclo da tarefa do projeto (mediana e p90), como se andassem uma por vez. Só com tarefas faltando e com o ciclo medido. |
 
 ### `suaVez`
 
@@ -122,7 +152,18 @@ Cada agente ativo, em que está trabalhando e o estado.
 | `projeto` | texto | `id` do projeto, ou `todos` para o mantenedor diário. |
 | `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `juridico`, `seguranca`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`. |
 | `alvo` | texto | Em que está trabalhando, por exemplo "feature #41". |
-| `estado` | texto | `ativo`, `esperando-voce`, `esperando-ci` ou `parado`. |
+| `estado` | texto | `ativo`, `esperando-voce`, `esperando-ci`, `parado` ou `inativo` (seria `ativo`, mas o alvo não tem atividade há mais de 6 horas). |
+| `atividade` | texto, opcional | Última atualização do alvo (a feature, a tarefa ou o PR), ISO 8601. |
+
+### `batimentos` (opcional)
+
+A última execução de cada agente, pelas linhas "Execução: <agente>" das issues mães lidas.
+
+| Campo | Tipo | Valor |
+| --- | --- | --- |
+| `agente` | texto | Nome da ficha. |
+| `execucoes` | número | Quantas linhas "Execução:" desse agente. |
+| `ultima` | texto ou `null` | Data do comentário mais novo com a linha, ISO 8601; `null` quando a linha só existe no corpo da issue, que não tem horário por linha. |
 
 ### `prs`
 
@@ -138,6 +179,7 @@ PRs abertos.
 | `estado` | texto | `em-revisao`, `aprovado`, `aguardando-merge`, `alto-risco` (só PR final; aguardando o merge do dono), `prova-pendente` ou `prova-falhou`. |
 | `rodada` | número, opcional | N de "Rodada N de 3", em PR de tarefa. |
 | `prova` | texto | Resumo da prova de verificação, por exemplo "Lint e testes ok; compilação não verificada". |
+| `aberto`, `atividade` | texto, opcional | Quando o PR foi aberto e a última atualização dele, ISO 8601. |
 
 ### `issues`
 
@@ -147,6 +189,7 @@ Issues abertas por estado, uma linha por projeto. No escopo de um projeto, só a
 | --- | --- | --- |
 | `projeto` | texto | `id` do projeto. |
 | `pronto`, `emAndamento`, `revisao`, `aguardandoMerge`, `bloqueada` | número | Contagem por etiqueta `agente:*`. |
+| `paradaHa` | objeto, opcional | Por estado com issues, as horas desde a última atualização da issue mais parada: `{"emAndamento": 9}`. |
 
 ## Alto risco e merge automático
 
@@ -166,6 +209,16 @@ O nível mostrado é informativo; quem decide o merge é o gate, em código. Lim
 
 - O painel não lê o DONO DECIDE dos PRs de tarefa nem os sinais de processo (`Tentativa N de 2`, `Rodada 3 de 3`), que o gate conta como alto risco: nesses casos, um PR final pode aparecer sem o selo de alto risco e mesmo assim esperar o dono.
 - O painel não distingue a conta dos agentes da do dono: uma linha `Merge automático:` escrita pelo dono, no PR final e na issue mãe, faria um merge manual aparecer como automático.
+
+## Só de apresentação
+
+Calculados no aparelho a partir do documento, sem campo próprio nele:
+
+- **Metas (SLO).** Uma meta por métrica, na unidade da tabela (fração ou horas); o lado sai da direção da métrica (no mínimo, quando maior é melhor; no máximo, quando menor é melhor). Padrão: autonomia 80%, espera por você 8 h, item mais antigo na fila 24 h, lead time da feature 72 h, aprovados de primeira 70%, taxa de falha de mudança 15%, tempo de recuperação 12 h, tarefas bloqueadas 10%, taxa de falha do CI 10%, features paradas 0. O dono troca nas configurações do aparelho (`id = valor`, uma por linha). Situação: dentro; perto do limite (até 10% abaixo de uma meta mínima ou 25% acima de uma máxima); fora. Nas frações, o painel mostra quanto do orçamento de erro foi usado (o que a meta permite errar).
+- **Funil.** A mediana de cada etapa sobre a soma delas; a mais longa é o gargalo.
+- **Projetos lado a lado.** No escopo geral, uma linha por projeto com a versão do agent-core e os indicadores principais.
+- **Histórico.** Um resumo por dia (issues abertas por estado e os indicadores do resumo, só números), guardado no aparelho por até 90 dias. Os indicadores só entram com a janela de 7 dias.
+- **Exportação.** O escopo em Markdown ou o documento em JSON.
 
 ## De onde vem
 

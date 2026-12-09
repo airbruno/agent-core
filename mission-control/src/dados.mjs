@@ -18,19 +18,28 @@ export const GRUPOS = [
     { id: 'ciclo-tarefa', rotulo: 'Tempo de ciclo da tarefa', unidade: 'horas', melhor: 'menor', p90: true },
     { id: 'ciclo-feature', rotulo: 'Lead time da feature', unidade: 'dias', melhor: 'menor', p90: true },
   ] },
+  { id: 'funil', rotulo: 'Funil: onde o tempo vai', metricas: [
+    { id: 'etapa-plano', rotulo: 'Plano', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'etapa-implementacao', rotulo: 'Implementação', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'etapa-revisao', rotulo: 'Revisão', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'etapa-prova', rotulo: 'Integração e prova', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'etapa-merge', rotulo: 'Espera pelo merge', unidade: 'horas', melhor: 'menor', p90: true },
+  ] },
   { id: 'dependencia', rotulo: 'Dependência de você', metricas: [
     { id: 'autonomia', rotulo: 'Autonomia', unidade: 'fracao', melhor: 'maior', tendencia: false },
     { id: 'intervencoes-nao-previstas', rotulo: 'Intervenções não previstas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
     { id: 'parcela-espera-dono', rotulo: 'Lead time gasto esperando você', unidade: 'fracao', melhor: 'menor' },
     { id: 'espera-pelo-dono', rotulo: 'Tempo de espera por você', unidade: 'horas', melhor: 'menor', p90: true },
     { id: 'chamadas-por-feature', rotulo: 'Chamadas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
+    { id: 'merge-automatico', rotulo: 'Entregas pelo merge automático', unidade: 'fracao', melhor: 'maior', detalhe: 'nivel' },
     { id: 'fila-sua-vez', rotulo: 'Fila esperando você', unidade: 'inteiro', melhor: 'menor', tendencia: false, detalhe: 'acao' },
     { id: 'item-mais-antigo', rotulo: 'Item mais antigo na fila', unidade: 'horas', melhor: 'menor', tendencia: false },
   ] },
   { id: 'retrabalho', rotulo: 'Retrabalho', metricas: [
     { id: 'rodadas-por-pr', rotulo: 'Rodadas de revisão por PR', unidade: 'decimal', melhor: 'menor' },
-    { id: 'aprovados-de-primeira', rotulo: 'Aprovados de primeira', unidade: 'fracao', melhor: 'maior' },
+    { id: 'aprovados-de-primeira', rotulo: 'Aprovados de primeira', unidade: 'fracao', melhor: 'maior', detalhe: 'projeto' },
     { id: 'tempo-em-retrabalho', rotulo: 'Tempo em retrabalho', unidade: 'horas', melhor: 'menor', p90: true },
+    { id: 'rodadas-extras', rotulo: 'Devoluções por agente', unidade: 'inteiro', melhor: 'menor', detalhe: 'agente' },
     { id: 'taxa-de-correcao', rotulo: 'Tarefas de correção', unidade: 'fracao', melhor: 'menor', tendencia: false },
     { id: 'features-com-retrabalho', rotulo: 'Features com retrabalho', unidade: 'fracao', melhor: 'menor', tendencia: false },
     { id: 'ajustes-revisor-de-plano', rotulo: 'Ajustes pedidos pelo revisor de plano', unidade: 'inteiro', melhor: 'menor' },
@@ -41,6 +50,7 @@ export const GRUPOS = [
     { id: 'taxa-falha-de-mudanca', rotulo: 'Taxa de falha de mudança', unidade: 'fracao', melhor: 'menor' },
     { id: 'tempo-de-recuperacao', rotulo: 'Tempo de recuperação', unidade: 'horas', melhor: 'menor', p90: true },
     { id: 'tarefas-bloqueadas', rotulo: 'Tarefas bloqueadas', unidade: 'fracao', melhor: 'menor', tendencia: false, detalhe: 'motivo' },
+    { id: 'bloqueios-no-periodo', rotulo: 'Bloqueios no período', unidade: 'inteiro', melhor: 'menor', detalhe: 'motivo' },
     { id: 'execucoes-ci-com-falha', rotulo: 'Execuções de CI com falha', unidade: 'inteiro', melhor: 'menor', detalhe: 'projeto' },
     { id: 'taxa-falha-ci', rotulo: 'Taxa de falha do CI', unidade: 'fracao', melhor: 'menor' },
     { id: 'prs-com-falha-de-ci', rotulo: 'PRs com falha de CI', unidade: 'inteiro', melhor: 'menor' },
@@ -50,6 +60,9 @@ export const GRUPOS = [
     { id: 'features-paradas', rotulo: 'Features paradas', unidade: 'inteiro', melhor: 'menor', tendencia: false },
     { id: 'execucoes-por-feature', rotulo: 'Execuções de agente por feature', unidade: 'decimal', melhor: null, tendencia: false },
     { id: 'execucoes-por-projeto', rotulo: 'Execuções de agente por projeto', unidade: 'inteiro', melhor: null, tendencia: false, detalhe: 'projeto' },
+    { id: 'execucoes-por-feature-entregue', rotulo: 'Execuções por feature entregue', unidade: 'decimal', melhor: 'menor' },
+    { id: 'execucoes-por-tarefa', rotulo: 'Execuções por tarefa', unidade: 'decimal', melhor: 'menor' },
+    { id: 'ci-por-pr', rotulo: 'Tempo de CI por PR', unidade: 'horas', melhor: 'menor' },
   ] },
   { id: 'conhecimento', rotulo: 'Conhecimento', metricas: [
     { id: 'notas-criadas', rotulo: 'Notas criadas', unidade: 'inteiro', melhor: 'maior' },
@@ -72,6 +85,65 @@ export const RESUMO = [
   { id: 'tempo-de-recuperacao', rotulo: 'Tempo de recuperação' },
   { id: 'taxa-falha-ci', rotulo: 'Falha do CI' },
 ];
+
+// Métrica sem fonte no contrato: some do painel enquanto vier sem dados.
+const OCULTAS_SEM_DADOS = ['skills-criadas', 'skills-promovidas'];
+// Abaixo desta amostra, a variação é ruído: aparece sem cor e com o aviso "amostra pequena".
+export const AMOSTRA_MINIMA = 5;
+
+// Metas (SLO) padrão, na unidade do esquema: fração de 0 a 1 ou horas. `melhor` da métrica diz o lado:
+// "maior" = no mínimo a meta; "menor" = no máximo a meta. O dono troca nas configurações do aparelho.
+export const METAS = tabela({
+  'autonomia': 0.8,
+  'espera-pelo-dono': 8,
+  'item-mais-antigo': 24,
+  'ciclo-feature': 72,
+  'aprovados-de-primeira': 0.7,
+  'taxa-falha-de-mudanca': 0.15,
+  'tempo-de-recuperacao': 12,
+  'tarefas-bloqueadas': 0.1,
+  'taxa-falha-ci': 0.1,
+  'features-paradas': 0,
+});
+
+const DEFINICOES = new Map(GRUPOS.flatMap((g) => g.metricas.map((m) => [m.id, m])));
+
+// Lê "id = valor", uma meta por linha (ou separadas por ponto e vírgula). Aceita "80%" e vírgula decimal.
+// Devolve { metas, erros }: as metas lidas por cima das padrão e as linhas recusadas.
+export function lerMetas(texto) {
+  const metas = { ...METAS };
+  const erros = [];
+  for (const linha of String(texto ?? '').split(/[\n;]+/).map((l) => l.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9-]+)\s*[=:]\s*(-?[\d.,]+)\s*(%?)$/.exec(linha);
+    const def = m ? DEFINICOES.get(m[1]) : null;
+    const valor = m ? Number(m[2].replace(',', '.')) / (m[3] ? 100 : 1) : NaN;
+    if (!def || !def.melhor || !Number.isFinite(valor) || valor < 0) { erros.push(linha); continue; }
+    metas[m[1]] = valor;
+  }
+  return { metas: tabela(metas), erros };
+}
+
+// As metas em texto, no formato que `lerMetas` lê (para mostrar as padrão no campo).
+export function metasEmTexto(metas) {
+  return Object.entries(metas).map(([id, v]) => `${id} = ${DEFINICOES.get(id)?.unidade === 'fracao' ? `${Math.round(v * 100)}%` : v}`).join('\n');
+}
+
+// Situação de uma métrica contra a meta. tom: ok (dentro), atencao (perto) ou erro (fora).
+// Nas frações, `orcamento` diz quanto do orçamento de erro já foi usado.
+export function avaliarMeta(def, valor, meta) {
+  if (!ehNumero(valor) || !ehNumero(meta) || !def.melhor) return null;
+  const maior = def.melhor === 'maior';
+  const dentro = maior ? valor >= meta : valor <= meta;
+  const perto = maior ? valor >= meta * 0.9 : (meta > 0 && valor <= meta * 1.25);
+  const texto = `meta ${maior ? 'mínima' : 'máxima'} ${formatarValor(def.unidade, meta)}`;
+  let orcamento = '';
+  if (def.unidade === 'fracao') {
+    const permitido = maior ? 1 - meta : meta;
+    const gasto = maior ? 1 - valor : valor;
+    if (permitido > 0) orcamento = `${Math.round((gasto / permitido) * 100)}% do orçamento de erro usado`;
+  }
+  return { tom: dentro ? 'ok' : perto ? 'atencao' : 'erro', texto, orcamento, dentro };
+}
 
 // Estados de feature em que o próximo passo é do dono do projeto.
 const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'alto-risco', 'bloqueada'];
@@ -106,7 +178,14 @@ const ESTADOS_AGENTE = tabela({
   'esperando-voce': ['Esperando você', 'atencao'],
   'esperando-ci': ['Esperando o CI', 'atencao'],
   'parado': ['Parado', 'erro'],
+  'inativo': ['Sem atividade recente', 'atencao'],
 });
+const TIPOS_ATENCAO = tabela({
+  'sem-atividade': 'Feature sem atividade',
+  'revisao-sem-veredito': 'Revisão sem veredito',
+  'ci-demorado': 'CI demorado',
+});
+const ROTULO_NIVEL = tabela({ 'baixo': 'Risco baixo', 'médio': 'Risco médio', 'alto': 'Risco alto' });
 const ESTADOS_FEATURE = tabela({
   'em-andamento': ['Em andamento', 'ok'],
   'aguardando-plano': ['Plano aguardando a sua aprovação', 'atencao'],
@@ -195,6 +274,10 @@ function validarEscopo(e, onde, erro) {
       if (m.serie !== undefined && !(Array.isArray(m.serie) && m.serie.length <= 31 && m.serie.every((v) => v === null || ehNumero(v)))) {
         erro(`${onde}.metricas.${g.id}[${i}]: serie inválida.`);
       }
+      if (m.n !== undefined && !ehNumero(m.n)) erro(`${onde}.metricas.${g.id}[${i}]: n deve ser número.`);
+      if (m.itens !== undefined && !(Array.isArray(m.itens) && m.itens.every((d) => ehObjeto(d) && ehTexto(d.rotulo) && ehTexto(d.link)))) {
+        erro(`${onde}.metricas.${g.id}[${i}]: itens inválidos.`);
+      }
       if (m.detalhe !== undefined && !(Array.isArray(m.detalhe) && m.detalhe.every((d) => ehObjeto(d) && ehTexto(d.rotulo) && ehNumero(d.valor)))) {
         erro(`${onde}.metricas.${g.id}[${i}]: detalhe inválido.`);
       }
@@ -204,6 +287,7 @@ function validarEscopo(e, onde, erro) {
     exigirTextos(f, ['projeto', 'nome', 'link'], falha);
     if (!ehNumero(f.issue) || !ehNumero(f.feitas) || !ehNumero(f.total)) falha('issue, feitas e total devem ser números.');
     if (!ESTADOS_FEATURE[f.estado]) falha(`estado desconhecido (${f.estado}).`);
+    if (f.previsao !== undefined && !(ehObjeto(f.previsao) && ehNumero(f.previsao.p50) && ehNumero(f.previsao.p90))) falha('previsao inválida.');
   });
   validarLista(e, 'suaVez', onde, erro, (v, falha) => {
     exigirTextos(v, ['projeto', 'titulo', 'detalhe', 'link'], falha);
@@ -224,6 +308,22 @@ function validarEscopo(e, onde, erro) {
   validarLista(e, 'issues', onde, erro, (l, falha) => {
     exigirTextos(l, ['projeto'], falha);
     for (const c of CAMPOS_ISSUES) if (!ehNumero(l[c])) falha(`${c} deve ser número.`);
+  });
+  // Listas opcionais (acrescentadas ao esquema 2): ausentes num documento antigo, validadas quando vêm.
+  const dataOk = (v) => ehTexto(v) && !Number.isNaN(Date.parse(v));
+  if (e.incidentes !== undefined) validarLista(e, 'incidentes', onde, erro, (q, falha) => {
+    exigirTextos(q, ['projeto', 'titulo', 'detalhe', 'link'], falha);
+    if (!TIPOS_QUEBRA.includes(q.tipo)) falha(`tipo desconhecido (${q.tipo}).`);
+    if (!dataOk(q.inicio) || !dataOk(q.fim)) falha('inicio e fim devem ser datas.');
+  });
+  if (e.atencao !== undefined) validarLista(e, 'atencao', onde, erro, (q, falha) => {
+    exigirTextos(q, ['projeto', 'titulo', 'detalhe', 'link'], falha);
+    if (!TIPOS_ATENCAO[q.tipo]) falha(`tipo desconhecido (${q.tipo}).`);
+  });
+  if (e.batimentos !== undefined) validarLista(e, 'batimentos', onde, erro, (b, falha) => {
+    if (!AGENTES[b.agente]) falha(`agente desconhecido (${b.agente}).`);
+    if (!ehNumero(b.execucoes)) falha('execucoes deve ser número.');
+    if (b.ultima !== null && b.ultima !== undefined && !dataOk(b.ultima)) falha('ultima inválida.');
   });
 }
 
@@ -271,42 +371,64 @@ export function formatarIdade(agoraIso, desdeIso) {
 }
 
 // Variação contra o período anterior. tom: ok | erro | neutro, pela direção que é melhor.
-export function calcularTendencia(valor, anterior, melhor) {
+// `dias`: tamanho da janela; fora dos 7 dias, o texto fala em "período anterior".
+export function calcularTendencia(valor, anterior, melhor, dias = 7) {
   if (!ehNumero(valor) || !ehNumero(anterior)) return null;
+  const semana = dias === 7;
+  const antes = semana ? 'semana anterior' : 'período anterior';
   const delta = valor - anterior;
-  if (anterior === 0 && valor === 0) return { texto: 'igual à semana anterior', tom: 'neutro' };
-  if (anterior === 0) return { texto: 'novo: era 0 na semana anterior', tom: melhor === 'menor' ? 'erro' : melhor === 'maior' ? 'ok' : 'neutro' };
+  if (anterior === 0 && valor === 0) return { texto: semana ? 'igual à semana anterior' : 'igual ao período anterior', tom: 'neutro' };
+  if (anterior === 0) return { texto: `novo: era 0 ${semana ? 'na' : 'no'} ${antes}`, tom: melhor === 'menor' ? 'erro' : melhor === 'maior' ? 'ok' : 'neutro' };
   const pct = Math.round((Math.abs(delta) / Math.abs(anterior)) * 100);
-  if (pct < 5) return { texto: 'estável vs semana anterior', tom: 'neutro' };
+  if (pct < 5) return { texto: `estável vs ${antes}`, tom: 'neutro' };
   const sobe = delta > 0;
   const tom = !melhor ? 'neutro' : (melhor === 'maior') === sobe ? 'ok' : 'erro';
-  return { texto: `${sobe ? '▲' : '▼'} ${pct}% vs semana anterior`, tom };
+  return { texto: `${sobe ? '▲' : '▼'} ${pct}% vs ${antes}`, tom };
 }
 
+// Duração em palavras: horas até 2 dias, depois dias.
+export const formatarDuracao = (h) => (h < 48 ? formatarValor('horas', h) : formatarValor('dias', h));
+
 // ---------- Visão ----------
+
+export const formatarPeriodo = (doc) => `${formatarDia(doc.periodo.inicio)} a ${formatarDia(doc.periodo.fim)}`;
 
 export function listarEscopos(doc) {
   return [{ id: 'geral', nome: 'Geral' }, ...doc.projetos.map((p) => ({ id: p.id, nome: p.nome }))];
 }
 
 // Monta tudo o que a tela mostra para um escopo, já formatado. Não calcula métricas.
-export function montarEscopo(doc, id) {
+// `metas`: as metas em vigor (as padrão, ou as do aparelho).
+export function montarEscopo(doc, id, { metas = METAS } = {}) {
   const existe = id !== 'geral' && doc.projetos.some((p) => p.id === id) && temChave(doc.escopos, id);
   const e = existe ? doc.escopos[id] : doc.escopos.geral;
   const nomes = tabela(Object.fromEntries(doc.projetos.map((p) => [p.id, p.nome])));
   const nomeProjeto = (p) => (p === 'todos' ? 'Todos os projetos' : nomes[p] ?? p);
   const metricas = e.metricas ?? {};
 
-  const grupos = montarGrupos(metricas, nomeProjeto, existe);
+  const dias = ehNumero(doc.periodo.dias) ? doc.periodo.dias : 7;
+  const grupos = montarGrupos(metricas, nomeProjeto, existe, metas, dias);
   const cartoes = grupos.flatMap((g) => g.cartoes);
   const suaVez = montarSuaVez(e.suaVez, doc.geradoEm, nomeProjeto);
+  const idade = (desde) => (desde ? formatarIdade(doc.geradoEm, desde) : '');
+  const horasEntre = (a, b) => (Date.parse(b) - Date.parse(a)) / 3_600_000;
 
   return {
     id: existe ? id : 'geral',
     nome: existe ? nomeProjeto(id) : 'Todos os projetos',
     exemplo: doc.exemplo === true,
     geradoEm: formatarData(doc.geradoEm),
-    periodo: `${formatarDia(doc.periodo.inicio)} a ${formatarDia(doc.periodo.fim)}`,
+    periodo: formatarPeriodo(doc),
+    dias,
+    rotuloAnterior: dias === 7 ? 'a semana anterior' : `os ${dias} dias anteriores`,
+    atencao: (e.atencao ?? []).map((q) => ({ tipo: q.tipo, rotuloTipo: TIPOS_ATENCAO[q.tipo], projeto: nomeProjeto(q.projeto), titulo: q.titulo, detalhe: q.detalhe, link: q.link, idade: idade(q.desde) })),
+    incidentes: [...(e.incidentes ?? [])].sort((a, b) => Date.parse(b.fim) - Date.parse(a.fim)).map((q) => ({
+      tipo: q.tipo, projeto: nomeProjeto(q.projeto), titulo: q.titulo, detalhe: q.detalhe, link: q.link,
+      duracao: formatarDuracao(Math.max(0, horasEntre(q.inicio, q.fim))), quando: formatarData(q.fim),
+    })),
+    batimentos: (e.batimentos ?? []).map((b) => ({ nome: AGENTES[b.agente], execucoes: b.execucoes, ultima: b.ultima ? idade(b.ultima) : '' })),
+    funil: montarFunil(grupos),
+    comparacao: !existe && doc.projetos.length > 1 ? montarComparacao(doc, metas, dias) : null,
     quebrou: e.quebrou.map((q) => ({
       tipo: q.tipo,
       projeto: nomeProjeto(q.projeto),
@@ -314,6 +436,7 @@ export function montarEscopo(doc, id) {
       detalhe: q.tipo === 'tarefa-bloqueada' ? `Motivo: ${MOTIVOS[q.motivo].toLowerCase()} · ${q.detalhe}`
         : q.tipo === 'prova-falhou' ? `${q.detalhe} · Tentativa ${q.tentativa} de 2` : q.detalhe,
       link: q.link,
+      idade: idade(q.desde),
     })),
     grupos,
     resumo: RESUMO.map((r) => ({ ...cartoes.find((c) => c.id === r.id), rotulo: r.rotulo })),
@@ -322,35 +445,52 @@ export function montarEscopo(doc, id) {
       const [estado, tom] = ESTADOS_FEATURE[f.estado];
       const pct = f.total > 0 ? Math.round((100 * f.feitas) / f.total) : 0;
       return { nome: f.nome, projeto: nomeProjeto(f.projeto), issue: `#${f.issue}`, link: f.link, feitas: f.feitas, total: f.total,
-        pct, estado: f.detalhe ? `${estado}: ${f.detalhe}` : estado, tom };
+        pct, estado: f.detalhe ? `${estado}: ${f.detalhe}` : estado, tom,
+        atividade: f.atividade ? `última atividade ${idade(f.atividade)}` : '',
+        previsao: f.previsao ? `faltam cerca de ${formatarDuracao(f.previsao.p50)} (até ${formatarDuracao(f.previsao.p90)})` : '' };
     }),
     suaVez,
     agentes: e.agentes.map((a) => {
       const [estado, tom] = ESTADOS_AGENTE[a.estado];
-      return { nome: AGENTES[a.agente], projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom };
+      return { nome: AGENTES[a.agente], projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom, atividade: a.atividade ? `última atividade ${idade(a.atividade)}` : '' };
     }),
     prs: e.prs.map((p) => {
       const [estado, tom] = ESTADOS_PR[p.estado];
       return { numero: `#${p.numero}`, titulo: p.titulo, link: p.link, projeto: nomeProjeto(p.projeto),
         tipo: p.tipo === 'final' ? 'Final' : 'Tarefa',
-        estado: p.rodada ? `${estado} · Rodada ${p.rodada} de 3` : estado, tom, prova: p.prova };
+        estado: p.rodada ? `${estado} · Rodada ${p.rodada} de 3` : estado, tom, prova: p.prova,
+        idade: p.aberto ? `aberto ${idade(p.aberto)}` : '', atividade: p.atividade ? idade(p.atividade) : '' };
     }),
     issues: e.issues.map((l) => ({ projeto: nomeProjeto(l.projeto), pronto: l.pronto, emAndamento: l.emAndamento,
-      revisao: l.revisao, aguardandoMerge: l.aguardandoMerge, bloqueada: l.bloqueada })),
+      revisao: l.revisao, aguardandoMerge: l.aguardandoMerge, bloqueada: l.bloqueada,
+      paradaHa: Object.fromEntries(Object.entries(ehObjeto(l.paradaHa) ? l.paradaHa : {}).filter(([, h]) => ehNumero(h)).map(([k, h]) => [k, formatarDuracao(h)])) })),
   };
 }
 
 // `umProjeto`: no escopo de um projeto, o detalhe "por projeto" só repetiria o valor e fica de fora.
-function montarGrupos(metricas, nomeProjeto, umProjeto) {
+function montarGrupos(metricas, nomeProjeto, umProjeto, metas = METAS, dias = 7) {
   return GRUPOS.map((g) => {
     const vindas = temChave(metricas, g.id) && Array.isArray(metricas[g.id]) ? metricas[g.id] : [];
     return {
       id: g.id,
       rotulo: g.rotulo,
-      cartoes: g.metricas.map((def) => {
+      cartoes: g.metricas.filter((def) => {
+        const m = vindas.find((x) => x.id === def.id);
+        return !(OCULTAS_SEM_DADOS.includes(def.id) && (m?.valor ?? null) === null);
+      }).map((def) => {
         const m = vindas.find((x) => x.id === def.id);
         const valor = m ? m.valor : null;
+        const amostraPequena = ehNumero(m?.n) && m.n < AMOSTRA_MINIMA;
+        const tendencia = def.tendencia === false ? null : resumirTendencia(calcularTendencia(valor, m?.anterior, def.melhor, dias));
+        if (tendencia && amostraPequena) tendencia.tom = 'neutro';
+        const serie = def.tendencia === false || !Array.isArray(m?.serie) ? [] : m.serie;
         return {
+          meta: avaliarMeta(def, valor, temChave(metas, def.id) ? metas[def.id] : null),
+          amostra: ehNumero(m?.n) ? `n = ${m.n}` : '',
+          amostraPequena,
+          itens: (m?.itens ?? []).map((i) => ({ rotulo: i.rotulo, link: i.link })),
+          pontos: serie.map((v) => (ehNumero(v) ? formatarValor(def.unidade, v) : '–')),
+          horas: def.unidade === 'horas' && ehNumero(valor) ? valor : null,
           id: def.id,
           rotulo: def.rotulo,
           valor: formatarValor(def.unidade, valor),
@@ -359,13 +499,15 @@ function montarGrupos(metricas, nomeProjeto, umProjeto) {
           numero: ehNumero(valor) ? valor : null, // só para desenhar barras; o texto é `valor`
           fracao: def.unidade === 'fracao',
           p90: ehNumero(m?.p90) ? `p90 ${formatarValor(def.unidade, m.p90)}` : '',
-          tendencia: def.tendencia === false ? null : resumirTendencia(calcularTendencia(valor, m?.anterior, def.melhor)),
+          tendencia,
           anterior: def.tendencia !== false && ehNumero(m?.anterior) ? formatarValor(def.unidade, m.anterior) : '',
-          faixa: def.tendencia === false ? '' : faixaDaSerie(def.unidade, m?.serie),
-          serie: def.tendencia === false || !Array.isArray(m?.serie) ? [] : m.serie,
+          faixa: def.tendencia === false ? '' : faixaDaSerie(def.unidade, m?.serie, dias),
+          serie,
           detalhe: (umProjeto && def.detalhe === 'projeto' ? [] : m?.detalhe ?? []).map((d) => ({
             rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
-              : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
+              : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo)
+                : def.detalhe === 'agente' ? (AGENTES[d.rotulo] ?? d.rotulo)
+                  : def.detalhe === 'nivel' ? (ROTULO_NIVEL[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
             valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
           })),
         };
@@ -377,15 +519,15 @@ function montarGrupos(metricas, nomeProjeto, umProjeto) {
 // Texto curto da variação, para os cartões ("▼ 20%", "estável", "novo").
 function resumirTendencia(t) {
   if (!t) return null;
-  const curto = /^[▲▼]/.test(t.texto) ? t.texto.replace(' vs semana anterior', '') : t.texto.split(/[ :]/)[0];
+  const curto = /^[▲▼]/.test(t.texto) ? t.texto.replace(/ vs .*$/, '') : t.texto.split(/[ :]/)[0];
   return { ...t, curto };
 }
 
 // Menor e maior valor diário da série, em texto; vazio quando não há pontos bastantes.
-function faixaDaSerie(unidade, serie) {
+function faixaDaSerie(unidade, serie, dias = 7) {
   const pontos = Array.isArray(serie) ? serie.filter(ehNumero) : [];
   if (pontos.length < 3) return '';
-  return `Por dia, nos 7 dias: mínimo ${formatarValor(unidade, Math.min(...pontos))}, máximo ${formatarValor(unidade, Math.max(...pontos))}`;
+  return `${dias === 7 ? 'Por dia, nos 7 dias' : `Por trecho, nos ${dias} dias`}: mínimo ${formatarValor(unidade, Math.min(...pontos))}, máximo ${formatarValor(unidade, Math.max(...pontos))}`;
 }
 
 // "Sua vez", do item que espera há mais tempo para o mais novo; sem data fica no fim.
@@ -424,6 +566,101 @@ function montarDependencia(cartoes, e, suaVez) {
     maisAntigo: fila > 0 ? haMais : '',
     porAcao: [...porAcao].map(([rotulo, valor]) => ({ rotulo, valor })).sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo, 'pt-BR')),
     features: { total, esperando },
+  };
+}
+
+// Funil: a mediana de cada etapa e a parte dela na soma; o gargalo é a etapa mais longa.
+function montarFunil(grupos) {
+  const etapas = (grupos.find((g) => g.id === 'funil')?.cartoes ?? []).filter((c) => c.horas !== null);
+  const total = etapas.reduce((a, c) => a + c.horas, 0);
+  if (!etapas.length || total <= 0) return null;
+  const maior = Math.max(...etapas.map((c) => c.horas));
+  return { total: formatarDuracao(total), etapas: etapas.map((c) => ({ id: c.id, rotulo: c.rotulo, valor: c.valor, fracao: c.horas / total, gargalo: c.horas === maior })) };
+}
+
+// Projetos lado a lado, com a versão do agent-core de cada um: para ver se uma versão nova melhorou os números.
+const COMPARA = ['autonomia', 'ciclo-feature', 'aprovados-de-primeira', 'taxa-falha-de-mudanca', 'taxa-falha-ci', 'execucoes-por-feature-entregue'];
+function montarComparacao(doc, metas, dias) {
+  const nome = (id) => RESUMO.find((r) => r.id === id)?.rotulo ?? DEFINICOES.get(id).rotulo;
+  return {
+    colunas: COMPARA.map(nome),
+    linhas: doc.projetos.filter((p) => temChave(doc.escopos, p.id)).map((p) => {
+      const cartoes = montarGrupos(doc.escopos[p.id].metricas ?? {}, (x) => x, true, metas, dias).flatMap((g) => g.cartoes);
+      return { projeto: p.nome, versao: ehTexto(p.versao) ? p.versao : '', valores: COMPARA.map((id) => {
+        const c = cartoes.find((x) => x.id === id);
+        return { texto: c && !c.semDados ? c.valor : '–', tom: c?.meta?.tom ?? '' };
+      }) };
+    }),
+  };
+}
+
+// ---------- Exportação ----------
+
+// Resumo do escopo em Markdown, para colar numa issue ou guardar.
+export function exportarMarkdown(doc, id, opcoes = {}) {
+  const v = montarEscopo(doc, id, opcoes);
+  const cel = (t) => String(t ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  const lk = (t, link) => (ehTexto(link) && link.startsWith('https://github.com/') ? `[${cel(t)}](${link})` : cel(t));
+  const linhas = [`# Mission Control: ${v.nome}`, '', `Período: ${v.periodo} (${v.dias} dias, contra ${v.rotuloAnterior}). Gerado em ${v.geradoEm}.`, '',
+    `**${v.dependencia.titulo}.** ${v.dependencia.texto}`, ''];
+  const lista = (titulo, itens, vazio, linha) => { linhas.push(`## ${titulo}`, '', ...(itens.length ? itens.map(linha) : [vazio]), ''); };
+  lista('O que quebrou', v.quebrou, 'Nada quebrado.', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
+  if (v.atencao.length) lista('Sinais de travamento', v.atencao, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
+  lista('Sua vez', v.suaVez, 'Nada pendente.', (s) => `- ${lk(s.titulo, s.link)}: ${s.projeto} · ${s.detalhe}${s.idade ? ` (${s.idade})` : ''}`);
+  for (const g of v.grupos) {
+    const com = g.cartoes.filter((c) => !c.semDados);
+    if (!com.length) continue;
+    linhas.push(`## ${g.rotulo}`, '', '| Métrica | Valor | p90 | Variação | Meta |', '| --- | --- | --- | --- | --- |',
+      ...com.map((c) => `| ${cel(c.rotulo)} | ${cel(c.valor)}${c.amostra ? ` (${c.amostra})` : ''} | ${cel(c.p90.replace(/^p90 /, ''))} | ${cel(c.tendencia?.texto ?? '')} | ${c.meta ? `${cel(c.meta.texto)}: ${c.meta.dentro ? 'dentro' : 'fora'}` : ''} |`), '');
+  }
+  lista('Features', v.features, 'Nenhuma feature em andamento.', (f) => `- ${lk(`${f.issue} ${f.nome}`, f.link)}: ${f.projeto} · ${f.feitas} de ${f.total} tarefas · ${f.estado}`);
+  if (v.incidentes.length) lista('Incidentes resolvidos no período', v.incidentes, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · durou ${q.duracao} · resolvido em ${q.quando}`);
+  return linhas.join('\n');
+}
+
+// ---------- Histórico local (até 90 dias, guardado no aparelho) ----------
+
+const METRICAS_HISTORICO = RESUMO.map((r) => r.id);
+
+// Resumo de um dia: issues abertas por estado e os indicadores do resumo, por escopo. Só números.
+// Os indicadores só entram com a janela de 7 dias, para a série não misturar janelas.
+export function resumoDoDia(doc) {
+  const semana = (ehNumero(doc.periodo.dias) ? doc.periodo.dias : 7) === 7;
+  const escopos = {};
+  for (const id of ['geral', ...doc.projetos.map((p) => p.id)]) {
+    const e = doc.escopos[id];
+    const m = {};
+    if (semana) for (const mid of METRICAS_HISTORICO) {
+      const achada = GRUPOS.flatMap((g) => e.metricas?.[g.id] ?? []).find((x) => x.id === mid);
+      if (ehNumero(achada?.valor)) m[mid] = achada.valor;
+    }
+    escopos[id] = { i: CAMPOS_ISSUES.map((c) => e.issues.reduce((a, l) => a + (l[c] ?? 0), 0)), m };
+  }
+  const versoes = Object.fromEntries(doc.projetos.filter((p) => ehTexto(p.versao)).map((p) => [p.id, p.versao]));
+  return { dia: doc.geradoEm.slice(0, 10), escopos, versoes };
+}
+
+// Junta o resumo do dia ao histórico: um por dia (o mais novo vence), no máximo `maximo` dias.
+export function juntarHistorico(historico, resumo, maximo = 90) {
+  const validos = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h) && ehTexto(h.dia) && ehObjeto(h.escopos) && h.dia !== resumo.dia);
+  return [...validos, resumo].sort((a, b) => (a.dia < b.dia ? -1 : 1)).slice(-maximo);
+}
+
+// Séries do histórico para um escopo: os dias, as issues por estado e cada indicador, já em texto para a tela.
+export function serieDoHistorico(historico, id) {
+  const dias = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h?.escopos?.[id]) && Array.isArray(h.escopos[id].i));
+  const versaoDe = (h) => (id === 'geral' ? Object.values(h.versoes ?? {}).sort().join(', ') : h.versoes?.[id] ?? '');
+  return {
+    dias: dias.map((h) => formatarDia(h.dia)),
+    issues: CAMPOS_ISSUES.map((campo, k) => ({ campo, valores: dias.map((h) => (ehNumero(h.escopos[id].i[k]) ? h.escopos[id].i[k] : 0)) })),
+    metricas: RESUMO.map((r) => {
+      const def = DEFINICOES.get(r.id);
+      const valores = dias.map((h) => (ehNumero(h.escopos[id].m?.[r.id]) ? h.escopos[id].m[r.id] : null));
+      const ultimo = [...valores].reverse().find(ehNumero);
+      return { id: r.id, rotulo: r.rotulo, valores, atual: ultimo === undefined ? '' : formatarValor(def.unidade, ultimo) };
+    }),
+    // Dias em que a versão do agent-core mudou em relação ao dia anterior guardado.
+    trocas: dias.map((h, k) => (k > 0 && versaoDe(h) && versaoDe(h) !== versaoDe(dias[k - 1]) ? versaoDe(h) : '')),
   };
 }
 

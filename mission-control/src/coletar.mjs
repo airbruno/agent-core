@@ -28,7 +28,10 @@ function decodificar(base64) {
 
 // Projetos do dono: repositórios com `config.md` na raiz e `versao-agent-core`.
 // Com `lista`, consulta só esses repositórios; sem ela, lista os da conta.
-export async function descobrirProjetos(gh, dono, lista = null, avisos = []) {
+// `extras`: { ciExterno: [repositórios], vault: 'dono/repo' }, das configurações do aparelho. Só valem
+// quando o token não lê o config.md (sem a permissão Contents) e a lista de repositórios foi dada:
+// aí o projeto usa o nome e a branch padrão do repositório, que a permissão Metadata já entrega.
+export async function descobrirProjetos(gh, dono, lista = null, avisos = [], extras = {}) {
   let repos;
   if (lista?.length) {
     const lidos = await emParalelo(lista, PARALELO, (nome) => gh.get(`/repos/${dono}/${nome}`));
@@ -39,7 +42,17 @@ export async function descobrirProjetos(gh, dono, lista = null, avisos = []) {
   }
   const candidatos = repos.filter((r) => r.owner?.login?.toLowerCase() === dono.toLowerCase() && !r.archived && !r.is_template);
   const lidos = await emParalelo(candidatos, PARALELO, async (r) => {
-    const conteudo = await gh.get(`/repos/${r.full_name}/contents/config.md`);
+    let conteudo;
+    try {
+      conteudo = await gh.get(`/repos/${r.full_name}/contents/config.md`);
+    } catch (e) {
+      if (!(e instanceof ErroGitHub) || e.codigo !== 'token' || !lista?.length) throw e;
+      const cfg = { projeto: r.name, 'versao-agent-core': '?', 'branch-principal': r.default_branch || 'main' };
+      if ((extras.ciExterno ?? []).some((n) => n.toLowerCase() === r.name.toLowerCase())) cfg['ci-externo'] = 'sim';
+      if (extras.vault) cfg['repositorio-de-conhecimento'] = extras.vault;
+      avisos.push(`${r.full_name}: o token não lê o config.md; usando a branch padrão do repositório e as configurações deste aparelho.`);
+      return { id: idDoProjeto(null, r.name), repo: r.full_name, cfg, publico: r.private === false };
+    }
     if (!conteudo || conteudo.encoding !== 'base64') return null;
     const cfg = lerCabecalhoConfig(decodificar(conteudo.content));
     if (!cfg['versao-agent-core'] || (cfg.projeto ?? '').includes('<PREENCHER')) return null;
@@ -67,15 +80,18 @@ export function idDoProjeto(projeto, nomeRepo) {
 // Em repositório público, qualquer pessoa pode abrir issue ou comentar: só valem os marcadores de
 // quem tem papel no repositório (OWNER, MEMBER, COLLABORATOR), do dono e de bots (os agentes).
 const PAPEIS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-function confiavel(publico, dono, usuario, associacao) {
+// `bots`: lista das contas de bot dos agentes (configurações); vazia, vale qualquer conta `[bot]`.
+function confiavel(publico, dono, usuario, associacao, bots = []) {
   if (!publico) return true; // repositório privado: só quem tem acesso escreve
   const login = (usuario ?? '').toLowerCase();
-  return PAPEIS.includes(associacao) || login === (dono ?? '').toLowerCase() || login.endsWith('[bot]');
+  if (PAPEIS.includes(associacao) || login === (dono ?? '').toLowerCase()) return true;
+  return bots.length ? bots.includes(login) : login.endsWith('[bot]');
 }
 const minusculo = (t) => (t ?? '').toLowerCase();
 
-export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null) {
+export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [] } = {}) {
   const { repo } = projeto;
+  const bots = listaBots.map((b) => b.toLowerCase());
   const principal = projeto.cfg['branch-principal'] || 'main';
   const desdeIso = iso(desde);
 
@@ -94,7 +110,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
 
   const porNumero = new Map();
   for (const i of [...abertas, ...recentes]) porNumero.set(i.number, i);
-  const issuesBrutas = [...porNumero.values()].filter((i) => !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association));
+  const issuesBrutas = [...porNumero.values()].filter((i) => !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association, bots));
   const normalizar = (i) => ({
     numero: i.number, titulo: i.title, corpo: i.body ?? '', aberta: i.state === 'open',
     criada: data(i.created_at), fechada: data(i.closed_at), atualizada: data(i.updated_at),
@@ -107,12 +123,12 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   const faltam = [...new Set(issues.filter((i) => i.aberta && eMae(i)).flatMap(tarefasDaMae))].filter((n) => !conhecidas.has(n)).slice(0, 50);
   const extras = await emParalelo(faltam, PARALELO, (n) => gh.get(`/repos/${repo}/issues/${n}`));
   for (const i of extras) {
-    if (i && !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association)) issues.push(normalizar(i));
+    if (i && !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association, bots)) issues.push(normalizar(i));
   }
 
-  let prs = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association)).map((p) => ({
+  let prs = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association, bots)).map((p) => ({
     numero: p.number, titulo: p.title, corpo: p.body ?? '', aberto: p.state === 'open',
-    criado: data(p.created_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha, ramo: p.head.ref ?? null,
+    criado: data(p.created_at), atualizado: data(p.updated_at), mesclado: data(p.merged_at), base: p.base.ref, sha: p.head.sha, ramo: p.head.ref ?? null,
     link: p.html_url, tipo: p.base.ref === principal ? 'final' : 'tarefa',
     autor: p.user ? minusculo(p.user.login) : null, rascunho: p.draft === true,
     atribuidos: (p.assignees ?? []).map((a) => minusculo(a.login)),
@@ -121,12 +137,12 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
 
   const comentarios = {};
   for (const c of brutosComentarios) {
-    if (!confiavel(publico, dono, c.user?.login, c.author_association)) continue;
+    if (!confiavel(publico, dono, c.user?.login, c.author_association, bots)) continue;
     const numero = Number(c.issue_url.replace(/\/+$/, '').split('/').pop());
     // Editado: `updated_at` diferente de `created_at` (sem as datas, conta como editado). Os marcadores do
     // merge automático só valem em comentário intacto.
     const editado = !c.created_at || c.updated_at !== c.created_at;
-    (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at), editado });
+    (comentarios[numero] ??= []).push({ corpo: c.body ?? '', criado: data(c.created_at), editado, link: c.html_url ?? null });
   }
 
   const maes = issues.filter(eMae);
@@ -153,7 +169,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   };
   const semActions = `${repo}: o token não lê as execuções do Actions; falhas de CI e aprovações pendentes não aparecem.`;
   const execucao = (r) => ({ id: r.id, nome: r.name ?? r.display_title ?? 'workflow', estado: r.status, conclusao: r.conclusion ?? null,
-    sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), link: r.html_url, evento: r.event, tentativa: r.run_attempt ?? 1 });
+    sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), atualizado: data(r.updated_at), link: r.html_url, evento: r.event, tentativa: r.run_attempt ?? 1 });
   const [brutasRuns, esperando, exigindo] = await Promise.all([
     opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { event: 'pull_request', created: `>=${iso(inicioPeriodo).slice(0, 10)}` }, null, 'workflow_runs')),
     opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'waiting' }, null, 'workflow_runs')),
@@ -204,4 +220,19 @@ export async function coletarVault(gh, dono, desde, repoDoVault = null) {
       .map((f) => ({ arquivo: f.filename, mesclado: data(p.merged_at) }));
   });
   return porPr.flat();
+}
+
+// Sonda barata: o item atualizado por último (issue, PR ou comentário mexem no `updated_at`) e a
+// execução mais nova do Actions. Assinatura igual à da leitura anterior = nada mudou no repositório.
+export async function sondarProjeto(gh, projeto) {
+  const [itens, runs] = await Promise.all([
+    gh.get(`/repos/${projeto.repo}/issues`, { state: 'all', sort: 'updated', direction: 'desc', per_page: 1 }),
+    gh.get(`/repos/${projeto.repo}/actions/runs`, { per_page: 1 }).catch((e) => {
+      if (e instanceof ErroGitHub && e.codigo === 'token') return null; // sem a permissão Actions
+      throw e;
+    }),
+  ]);
+  const i = Array.isArray(itens) ? itens[0] : null;
+  const r = runs?.workflow_runs?.[0] ?? null;
+  return `${i ? `${i.number}@${i.updated_at}` : '-'}|${r ? `${r.id}@${r.status}@${r.updated_at}` : '-'}`;
 }

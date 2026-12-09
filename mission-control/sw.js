@@ -61,3 +61,14 @@ self.addEventListener('fetch', (evento) => {
     })),
   );
 });
+
+// Toque no aviso de "algo quebrou": volta para o painel aberto, ou abre um.
+self.addEventListener('notificationclick', (evento) => {
+  evento.notification.close();
+  evento.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((janelas) => {
+      const aberta = janelas.find((j) => j.url.startsWith(self.registration.scope));
+      return aberta ? aberta.focus() : self.clients.openWindow(self.registration.scope);
+    }),
+  );
+});

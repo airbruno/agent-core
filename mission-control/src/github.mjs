@@ -5,15 +5,17 @@
 // Uma resposta 304 (nada mudou) devolve o que já está em memória e, no GitHub,
 // não conta no limite de uso da API. O token só vai no cabeçalho Authorization:
 // nunca em URL, mensagem de erro, console ou DOM.
+// Todo pedido tem tempo limite: um fetch que nunca responde vira erro de rede, não um painel preso.
 
 export const API = 'https://api.github.com';
 
 // erro: rede | token | caminho | limite
 export class ErroGitHub extends Error {
-  constructor(codigo, mensagem, { ate = null } = {}) {
+  constructor(codigo, mensagem, { ate = null, recusado = false } = {}) {
     super(mensagem);
     this.name = 'ErroGitHub';
     this.codigo = codigo;
+    this.recusado = recusado; // 401: o GitHub não aceita mais este token
     this.ate = ate; // limite: instante (ms) em que a API volta
   }
 }
@@ -23,10 +25,12 @@ const proxima = (link) => /<([^>]+)>;\s*rel="next"/.exec(link ?? '')?.[1] ?? nul
 // Só aceita a própria API: um Link adulterado não leva o token para outro host.
 const daApi = (url, api) => url === api || url.startsWith(`${api}/`);
 
-export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now, espera5xx = 500 } = {}) {
+export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now, espera5xx = 500, tempoLimite = 20_000 } = {}) {
   const memoria = new Map(); // url -> { etag, dados, link }
   let usadas = new Set();    // URLs pedidas no ciclo atual: o resto do cache é descartado ao fim
-  const estado = { restante: null, reinicia: null, requisicoes: 0, reaproveitadas: 0 };
+  const emCurso = new Set(); // AbortController de cada pedido em andamento
+  // `expira`: validade do token (ms), quando o GitHub a informa e o navegador deixa ler o cabeçalho.
+  const estado = { restante: null, reinicia: null, requisicoes: 0, reaproveitadas: 0, expira: null };
 
   const url = (caminho, params) => {
     const q = params && Object.keys(params).length ? `?${new URLSearchParams(params)}` : '';
@@ -38,12 +42,26 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     const reinicia = r.headers?.get?.('x-ratelimit-reset');
     if (restante !== null && restante !== undefined) estado.restante = Number(restante);
     if (reinicia !== null && reinicia !== undefined) estado.reinicia = Number(reinicia) * 1000;
+    const expira = Date.parse(String(r.headers?.get?.('github-authentication-token-expiration') ?? '').replace(' UTC', 'Z').replace(' ', 'T'));
+    if (Number.isFinite(expira)) estado.expira = expira;
   }
 
   // Resultado: { dados, link }. 404 devolve dados nulos.
   async function pedir(endereco) {
     if (!daApi(endereco, api)) throw new ErroGitHub('caminho', 'Endereço fora da API do GitHub.');
     usadas.add(endereco);
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), tempoLimite);
+    emCurso.add(controle);
+    try {
+      return await pedirComLimite(endereco, controle.signal);
+    } finally {
+      clearTimeout(relogio);
+      emCurso.delete(controle);
+    }
+  }
+
+  async function pedirComLimite(endereco, signal) {
     const guardado = memoria.get(endereco);
     const cabecalhos = {
       Authorization: `Bearer ${token}`,
@@ -54,9 +72,9 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     let r;
     for (let tentativa = 0; ; tentativa += 1) {
       try {
-        r = await fetchFn(endereco, { method: 'GET', cache: 'no-store', headers: cabecalhos });
+        r = await fetchFn(endereco, { method: 'GET', cache: 'no-store', headers: cabecalhos, signal });
       } catch {
-        throw new ErroGitHub('rede', 'Sem conexão com o GitHub.');
+        throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Sem conexão com o GitHub.');
       }
       if (r.status < 500 || tentativa >= 1) break; // 5xx passageiro do GitHub: uma segunda tentativa
       await new Promise((ok) => setTimeout(ok, espera5xx));
@@ -64,7 +82,7 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     estado.requisicoes += 1;
     limite(r);
     if (r.status === 304 && guardado) { estado.reaproveitadas += 1; return guardado; }
-    if (r.status === 401) throw new ErroGitHub('token', 'Token inválido ou expirado.');
+    if (r.status === 401) throw new ErroGitHub('token', 'Token inválido ou expirado.', { recusado: true });
     if (r.status === 403 || r.status === 429) {
       const espera = Number(r.headers?.get?.('retry-after'));
       // O limite secundário pode vir como 403 sem cabeçalhos de limite; a mensagem do corpo o entrega.
@@ -80,7 +98,7 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     if (r.status === 404) return { dados: null, link: '' };
     if (!r.ok) throw new ErroGitHub('rede', `O GitHub respondeu HTTP ${r.status}.`);
     let dados;
-    try { dados = await r.json(); } catch { throw new ErroGitHub('rede', 'Resposta do GitHub ilegível.'); }
+    try { dados = await r.json(); } catch { throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Resposta do GitHub ilegível.'); }
     const item = { etag: r.headers?.get?.('etag') ?? null, dados, link: r.headers?.get?.('link') ?? '' };
     if (item.etag) memoria.set(endereco, item);
     return item;
@@ -91,7 +109,11 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     esquecer: () => memoria.clear(),
     // Início e fim de um ciclo de leitura: o fim descarta do cache as URLs que o ciclo não pediu.
     iniciarCiclo: () => { usadas = new Set(); },
-    encerrarCiclo: () => { for (const url of [...memoria.keys()]) if (!usadas.has(url)) memoria.delete(url); },
+    // `manter(url)`: URLs que o ciclo pulou de propósito (repositório sem mudança) e continuam valendo.
+    encerrarCiclo: (manter = null) => { for (const url of [...memoria.keys()]) if (!usadas.has(url) && !(manter && manter(url))) memoria.delete(url); },
+    // Larga os pedidos em andamento (aba oculta ou configuração trocada).
+    abortar: () => { for (const c of emCurso) c.abort(); },
+    api,
     async get(caminho, params) {
       return (await pedir(url(caminho, params))).dados;
     },
