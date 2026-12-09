@@ -1,0 +1,4 @@
+# O painel guarda um token no aparelho de quem o usa, e os workflows publicam o painel:
+# mudança nesses caminhos passa pelo dono do projeto.
+/mission-control/ @airbruno
+/.github/ @airbruno

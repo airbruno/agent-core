@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types mc">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)">
@@ -17,6 +17,12 @@
 <link rel="icon" type="image/svg+xml" href="icones/icone.svg">
 <link rel="apple-touch-icon" href="icones/icone-180.png">
 <link rel="preload" href="fontes/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fontes/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="src/dados.mjs">
+<link rel="modulepreload" href="src/vivo.mjs">
+<link rel="modulepreload" href="src/github.mjs">
+<link rel="modulepreload" href="src/coletar.mjs">
+<link rel="modulepreload" href="src/calcular.mjs">
 <link rel="stylesheet" href="estilo.css">
 <script type="module" src="src/app.mjs"></script>
 </head>
@@ -34,7 +40,7 @@
     </div>
     <dl id="leitura" class="leitura" hidden>
       <div id="bloco-gerado"><dt>Gerado em</dt><dd id="gerado-em"></dd></div>
-      <div><dt>Atualizado</dt><dd id="ultima-leitura"></dd></div>
+      <div><dt id="rotulo-leitura">Atualizado</dt><dd id="ultima-leitura"></dd></div>
       <div><dt>Período</dt><dd id="periodo"></dd></div>
     </dl>
     <div class="acoes">
@@ -50,17 +56,41 @@
   </div>
   <div class="cabecalho-linha cabecalho-filtros">
     <nav id="escopos" class="escopos" aria-label="Projeto"></nav>
-    <button type="button" id="btn-definicoes" class="alternador" aria-pressed="false">
-      <span class="alternador-trilho" aria-hidden="true"></span>
-      <span>Definições</span>
-    </button>
+    <div class="filtros-direita">
+      <div id="periodos" class="escopos periodos" role="group" aria-label="Janela das métricas" hidden>
+        <button type="button" class="escopo" data-dias="7" aria-pressed="true">7 dias</button>
+        <button type="button" class="escopo" data-dias="30" aria-pressed="false">30 dias</button>
+      </div>
+      <button type="button" id="btn-plantao" class="alternador" aria-pressed="false">
+        <span class="alternador-trilho" aria-hidden="true"></span>
+        <span>Plantão</span>
+      </button>
+      <button type="button" id="btn-definicoes" class="alternador" aria-pressed="false">
+        <span class="alternador-trilho" aria-hidden="true"></span>
+        <span>Definições</span>
+      </button>
+    </div>
   </div>
+  <nav id="atalhos" class="atalhos so-completo" aria-label="Seções do painel">
+    <button type="button" class="atalho" data-alvo="s-quebrou">O que quebrou</button>
+    <button type="button" class="atalho" data-alvo="s-dependencia">Sua vez</button>
+    <button type="button" class="atalho" data-alvo="s-funil">Funil</button>
+    <button type="button" class="atalho" data-alvo="s-metricas">Métricas</button>
+    <button type="button" class="atalho" data-alvo="s-features">Features</button>
+    <button type="button" class="atalho" data-alvo="s-prs">PRs</button>
+    <button type="button" class="atalho" data-alvo="s-incidentes">Incidentes</button>
+    <button type="button" class="atalho" data-alvo="s-historico">Histórico</button>
+  </nav>
 </header>
 
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden>
   <div class="aviso-texto">
     <p id="aviso-mensagem" class="aviso-mensagem"></p>
     <p id="aviso-extra" class="aviso-extra" hidden></p>
+    <details id="aviso-todos" class="aviso-todos" hidden>
+      <summary id="aviso-todos-titulo">Ver todos</summary>
+      <ul id="aviso-lista"></ul>
+    </details>
   </div>
   <button type="button" id="aviso-acao" class="botao" hidden></button>
 </div>
@@ -79,6 +109,7 @@
       <span id="escopo-nome" class="apoio"></span>
     </div>
     <div id="quebrou"></div>
+    <div id="atencao"></div>
   </section>
 
   <!-- 2. Resumo: o estado do workflow e os indicadores principais. -->
@@ -87,18 +118,18 @@
       <h2 id="t-resumo">Resumo</h2>
       <p id="resumo-periodo" class="apoio"></p>
     </div>
-    <p id="resumo-estado" class="estado-fluxo" data-tom="ok"></p>
     <ul id="resumo" class="kpis"></ul>
   </section>
 
   <!-- 3. Dependência de você: a fila, quem espera e quanto do tempo é seu. -->
-  <section class="painel dependencia c-12" aria-labelledby="t-dependencia">
+  <section id="s-dependencia" class="painel dependencia c-12" aria-labelledby="t-dependencia" tabindex="-1">
     <div class="painel-topo">
       <h2 id="t-dependencia">Dependência de você</h2>
       <span class="apoio">Quanto o workflow precisa de você para andar</span>
     </div>
     <div class="dependencia-grade">
       <div id="dependencia-estado" class="dep-estado"></div>
+      <div id="dependencia-numeros" class="dep-numeros-bloco so-completo"></div>
       <section class="dep-fila" aria-labelledby="t-vez">
         <div class="sub-topo">
           <h3 id="t-vez">Sua vez</h3>
@@ -107,7 +138,7 @@
         </div>
         <div id="sua-vez"></div>
       </section>
-      <section class="dep-indicadores" aria-labelledby="t-dep-ind">
+      <section class="dep-indicadores so-completo" aria-labelledby="t-dep-ind">
         <div class="sub-topo">
           <h3 id="t-dep-ind">Indicadores</h3>
         </div>
@@ -116,46 +147,85 @@
     </div>
   </section>
 
-  <!-- 4. Métricas por grupo: retrabalho, confiabilidade, vazão, saúde e conhecimento. -->
-  <section class="metricas c-12" aria-labelledby="t-metricas">
+  <!-- 4. Funil: onde o tempo de uma feature vai. -->
+  <section id="s-funil" class="painel c-12 so-completo" aria-labelledby="t-funil" tabindex="-1">
+    <div class="painel-topo">
+      <h2 id="t-funil">Funil: onde o tempo vai</h2>
+      <span class="apoio">Mediana de cada etapa, do plano ao merge</span>
+    </div>
+    <div id="funil"></div>
+  </section>
+
+  <!-- 5. Métricas por grupo: retrabalho, confiabilidade, vazão, saúde e conhecimento. -->
+  <section id="s-metricas" class="metricas c-12 so-completo" aria-labelledby="t-metricas" tabindex="-1">
     <h2 id="t-metricas" class="so-leitor">Métricas por grupo</h2>
     <div id="metricas" class="grade"></div>
   </section>
 
   <!-- 5. Trabalho em curso. -->
-  <section class="painel c-7" aria-labelledby="t-features">
+  <section id="s-features" class="painel c-7 so-completo" aria-labelledby="t-features" tabindex="-1">
     <div class="painel-topo">
       <h2 id="t-features">Features em andamento</h2>
       <span id="features-conta" class="contador" hidden></span>
     </div>
     <div id="features"></div>
   </section>
-  <section class="painel c-5" aria-labelledby="t-agentes">
+  <section class="painel c-5 so-completo" aria-labelledby="t-agentes">
     <div class="painel-topo">
       <h2 id="t-agentes">Agentes</h2>
       <span id="agentes-conta" class="contador" hidden></span>
     </div>
     <div id="agentes"></div>
+    <div id="batimentos"></div>
   </section>
 
-  <section class="painel c-8" aria-labelledby="t-prs">
+  <section id="s-prs" class="painel c-8 so-completo" aria-labelledby="t-prs" tabindex="-1">
     <div class="painel-topo">
       <h2 id="t-prs">PRs abertos</h2>
       <span id="prs-conta" class="contador" hidden></span>
     </div>
     <div id="prs"></div>
   </section>
-  <section class="painel c-4" aria-labelledby="t-issues">
+  <section class="painel c-4 so-completo" aria-labelledby="t-issues">
     <div class="painel-topo">
       <h2 id="t-issues">Issues abertas por estado</h2>
     </div>
     <div id="issues"></div>
   </section>
 
+  <!-- 6. Incidentes resolvidos, projetos lado a lado e o histórico guardado no aparelho. -->
+  <section id="s-incidentes" class="painel c-5 so-completo" aria-labelledby="t-incidentes" tabindex="-1">
+    <div class="painel-topo">
+      <h2 id="t-incidentes">Incidentes resolvidos</h2>
+      <span id="incidentes-conta" class="contador" hidden></span>
+      <span class="apoio">no período</span>
+    </div>
+    <div id="incidentes"></div>
+  </section>
+  <section id="s-comparacao" class="painel c-7 so-completo" aria-labelledby="t-comparacao">
+    <div class="painel-topo">
+      <h2 id="t-comparacao">Projetos lado a lado</h2>
+      <span class="apoio">com a versão do agent-core de cada um</span>
+    </div>
+    <div id="comparacao"></div>
+  </section>
+  <section id="s-historico" class="painel c-12 so-completo" aria-labelledby="t-historico" tabindex="-1">
+    <div class="painel-topo">
+      <h2 id="t-historico">Histórico</h2>
+      <span id="historico-apoio" class="apoio"></span>
+    </div>
+    <div id="historico"></div>
+  </section>
+
 </main>
 
 <footer class="rodape">
   <p>Este painel lê o GitHub ao vivo e calcula tudo neste aparelho. Ele não muda nada no GitHub.</p>
+  <div class="rodape-acoes">
+    <button type="button" id="btn-copiar" class="botao">Copiar resumo (Markdown)</button>
+    <button type="button" id="btn-exportar-md" class="botao">Baixar Markdown</button>
+    <button type="button" id="btn-exportar-json" class="botao">Baixar JSON</button>
+  </div>
 </footer>
 
 </div>
@@ -163,12 +233,19 @@
 <dialog id="config" class="dialogo" aria-labelledby="config-titulo">
   <form id="config-form" novalidate>
     <h2 id="config-titulo">Configurações</h2>
-    <p class="apoio">Para ver os dados ao vivo, cole um token do GitHub do tipo fine-grained, só de leitura (Contents, Issues, Pull requests, Actions e Metadata: read; Checks, se o GitHub oferecer), com acesso aos repositórios dos projetos e ao knowledge-vault, e validade curta. Ele fica guardado só neste aparelho.</p>
+    <p class="apoio">Para ver os dados ao vivo, cole um token do GitHub do tipo fine-grained (começa com <code>github_pat_</code>), só de leitura (Issues, Pull requests, Actions e Metadata: read; Checks, se o GitHub oferecer), com acesso aos repositórios dos projetos e ao knowledge-vault, e validade curta. Contents: read só é preciso para o painel ler o config.md; sem ela, liste os repositórios abaixo. Ele fica guardado só neste aparelho.</p>
+    <p id="config-origem" class="apoio config-alerta" hidden>Este endereço divide o armazenamento do navegador com qualquer outro site publicado em <span id="config-host"></span>. Não publique outros sites nessa conta, ou use um domínio só para o painel.</p>
     <p id="config-estado" class="config-estado"></p>
 
     <div class="campo">
       <label for="campo-token">Token</label>
-      <input id="campo-token" name="token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="campo-token" name="token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="erro-token">
+      <p id="erro-token" class="campo-erro" role="alert" hidden></p>
+    </div>
+    <div class="campo">
+      <label for="campo-expira">Validade do token (opcional)</label>
+      <input id="campo-expira" name="expira" type="date">
+      <p class="apoio">O painel avisa 3 dias antes de vencer.</p>
     </div>
     <div class="campo">
       <label for="campo-dono">Dono dos repositórios</label>
@@ -177,8 +254,36 @@
     <div class="campo">
       <label for="campo-repos">Repositórios (opcional)</label>
       <input id="campo-repos" name="repos" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="logbook, jarvis">
-      <p class="apoio">Vazio: o painel descobre os repositórios do dono que têm config.md com versao-agent-core.</p>
+      <p class="apoio">Vazio: o painel descobre os repositórios do dono que têm config.md com versao-agent-core (exige Contents: read).</p>
     </div>
+    <details class="config-avancado">
+      <summary>Avançado</summary>
+      <div class="campo">
+        <label for="campo-vault">Repositório do vault</label>
+        <input id="campo-vault" name="vault" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="knowledge-vault">
+        <p class="apoio">Só vale quando o token não lê o config.md.</p>
+      </div>
+      <div class="campo">
+        <label for="campo-ciexterno">Repositórios com CI externo</label>
+        <input id="campo-ciexterno" name="ciexterno" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="logbook">
+        <p class="apoio">Só vale quando o token não lê o config.md.</p>
+      </div>
+      <div class="campo">
+        <label for="campo-bots">Contas de bot dos agentes</label>
+        <input id="campo-bots" name="bots" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="claude[bot]">
+        <p class="apoio">Em repositório público, só os marcadores destas contas (e de quem tem papel no repositório) contam. Vazio: qualquer conta [bot].</p>
+      </div>
+      <div class="campo">
+        <label for="campo-metas">Metas</label>
+        <textarea id="campo-metas" name="metas" rows="5" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="erro-metas"></textarea>
+        <p id="erro-metas" class="campo-erro" role="alert" hidden></p>
+        <p class="apoio">Uma por linha, <code>id = valor</code>: fração em % e tempo em horas. Vazio: valem as metas padrão, que aparecem no campo.</p>
+      </div>
+      <label class="campo-marca">
+        <input id="campo-notificar" name="notificar" type="checkbox">
+        <span>Avisar neste aparelho quando algo novo quebrar (com o painel aberto)</span>
+      </label>
+    </details>
     <div class="campo">
       <label for="campo-intervalo">Atualizar a cada</label>
       <select id="campo-intervalo" name="intervalo">
@@ -192,9 +297,13 @@
       <button type="submit" class="botao botao-principal">Salvar</button>
       <button type="button" id="config-fechar" class="botao">Fechar</button>
     </div>
+    <div class="config-saude">
+      <h3 class="mini-titulo">Saúde do painel</h3>
+      <dl id="config-saude" class="detalhe"></dl>
+    </div>
     <div class="dialogo-perigo">
       <button type="button" id="config-apagar" class="botao botao-perigo">Apagar token e dados</button>
-      <p class="apoio">Remove deste aparelho o token, o dono, os repositórios, o intervalo, a última leitura, o projeto escolhido e a preferência de definições.</p>
+      <p class="apoio">Remove deste aparelho o token, todas as configurações, a última leitura, o histórico e as preferências.</p>
     </div>
   </form>
 </dialog>

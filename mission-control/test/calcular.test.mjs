@@ -76,7 +76,7 @@ test('marcadores: seção, config e itens não verificados', () => {
 test('documento: raiz, projetos e escopos', () => {
   const { doc } = montar([projeto()], notas, FIM, FIM, 'airbruno');
   // janela móvel de 7 x 24 h até 4/12 18h UTC; a anterior vai até 27/11 18h
-  assert.deepEqual(doc.periodo, { inicio: '2026-11-27', fim: '2026-12-04', anterior: { inicio: '2026-11-20', fim: '2026-11-27' } });
+  assert.deepEqual(doc.periodo, { inicio: '2026-11-27', fim: '2026-12-04', dias: 7, anterior: { inicio: '2026-11-20', fim: '2026-11-27' } });
   assert.equal(doc.esquema, 2);
   assert.deepEqual(doc.projetos, [{ id: 'teste', nome: 'teste' }]);
   assert.deepEqual(Object.keys(doc.escopos).sort(), ['geral', 'teste']);
@@ -117,7 +117,7 @@ test('listas de um projeto', () => {
   assert.equal(prs[7].estado, 'prova-pendente');
   assert.equal(prs[8].estado, 'em-revisao');
   assert.equal(e.agentes.find((a) => a.agente === 'orquestrador').estado, 'esperando-ci');
-  assert.deepEqual(e.issues, [{ projeto: 'teste', pronto: 0, emAndamento: 0, revisao: 0, aguardandoMerge: 0, bloqueada: 1 }]);
+  assert.deepEqual(e.issues, [{ projeto: 'teste', pronto: 0, emAndamento: 0, revisao: 0, aguardandoMerge: 0, bloqueada: 1, paradaHa: { bloqueada: 6 } }]);
 });
 
 test('bloqueada sem motivo vira aviso e sai de "o que quebrou"', () => {
@@ -345,4 +345,58 @@ test('ajustes do revisor de plano contam pela data do comentário, mesmo com a m
   p.issues[0] = issue(2, MAE, { aberta: false, criada: 1, fechada: 3 });
   const { doc } = montar([p], [], FIM, FIM, 'airbruno');
   assert.equal(metrica(doc, 'teste', null, 'ajustes-revisor-de-plano').valor, 1);
+});
+
+test('amostra, itens e funil: cada número diz de quantos itens saiu e quais são', () => {
+  const p = projeto();
+  p.prs.push({ ...pr(9, 'Closes #2', 'main', { mesclado: 4 }), criado: dt(3, 12) });
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  assert.deepEqual(validar(doc), []);
+  const m = (id) => metrica(doc, 'teste', null, id);
+  assert.equal(m('ciclo-tarefa').n, 1);
+  assert.equal(m('rodadas-por-pr').n, 1);
+  assert.deepEqual(m('rodadas-por-pr').itens, [{ rotulo: 'PR #6 PR 6', link: 'https://github.com/airbruno/x/pull/6' }]);
+  assert.deepEqual(m('tarefas-bloqueadas').itens.map((i) => i.link), ['https://github.com/airbruno/x/issues/4']);
+  assert.deepEqual(m('ciclo-feature').itens.map((i) => i.rotulo), ['PR #9 PR 9']);
+  // funil: plano = da mãe (1/12) à primeira tarefa (2/12); revisão = do PR (2/12) ao merge (3/12)
+  assert.equal(m('etapa-plano').valor, 24);
+  assert.equal(m('etapa-implementacao').valor, 0);
+  assert.equal(m('etapa-revisao').valor, 24);
+  assert.equal(m('etapa-prova').valor, 24);
+  assert.equal(m('etapa-merge').valor, 0);
+  assert.deepEqual(m('rodadas-extras').detalhe, [{ rotulo: 'revisor', valor: 1 }]);
+  assert.deepEqual(m('bloqueios-no-periodo').detalhe, [{ rotulo: '2', valor: 1 }]);
+  assert.equal(m('execucoes-por-feature-entregue').valor, 3);
+  assert.equal(m('merge-automatico').valor, 0);
+});
+
+test('incidentes resolvidos, sinais de travamento, batimentos, idades e previsão', () => {
+  const p = projeto();
+  p.issues.push({ ...issue(10, TAREFA, { aberta: false, criada: 1, fechada: 3 }) });
+  p.comentarios[10] = [{ corpo: 'Motivo: 1', criado: dt(2) }];
+  p.prs.push({ ...pr(11, 'Closes #5\n\n## Prova de verificação\n- ok', 'feature/2-x', { aberto: true }), criado: dt(3) }); // sem veredito há mais de 6 h
+  p.runs = [{ id: 1, nome: 'CI', estado: 'in_progress', conclusao: null, sha: 'z', ramo: 'feature/2-x', pr: 11, criado: dt(4, 10), atualizado: dt(4, 10), link: 'https://github.com/airbruno/x/actions/runs/1', evento: 'pull_request', tentativa: 1 }];
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  assert.deepEqual(validar(doc), []);
+  const e = doc.escopos.teste;
+  assert.deepEqual(e.incidentes.map((i) => [i.tipo, i.inicio, i.fim]), [['tarefa-bloqueada', '2026-12-02T12:00:00Z', '2026-12-03T12:00:00Z']]);
+  assert.deepEqual(e.atencao.map((a) => a.tipo).sort(), ['ci-demorado', 'revisao-sem-veredito', 'revisao-sem-veredito']);
+  assert.deepEqual(e.batimentos, [{ agente: 'revisor-de-plano', execucoes: 1, ultima: null }, { agente: 'implementador', execucoes: 1, ultima: '2026-12-02T12:00:00Z' },
+    { agente: 'bibliotecario-de-consulta', execucoes: 1, ultima: null }]);
+  assert.equal(e.quebrou.find((q) => q.tipo === 'tarefa-bloqueada').desde, '2026-12-03T12:00:00Z');
+  assert.equal(e.features[0].atividade, '2026-12-04T12:00:00Z');
+  assert.deepEqual(e.features[0].previsao, { p50: 24, p90: 24 }); // falta 1 tarefa; ciclo de tarefa de 24 h
+  assert.equal(e.prs[0].aberto, '2026-12-02T12:00:00Z');
+  assert.deepEqual(doc.escopos.geral.incidentes, e.incidentes);
+});
+
+test('agente ativo sem atividade há mais de 6 h aparece como inativo; feature sem atividade há mais de 24 h vira sinal', () => {
+  const p = projeto();
+  p.issues = [issue(2, MAE.replace(/- Fazer merge.*\n/, 'Nada pendente.\n'), { criada: 1 }), issue(3, TAREFA, { criada: 2, etiquetas: ['agente:em-andamento'] })];
+  p.prs = []; p.comentarios = {}; p.eventos = {}; p.checks = {};
+  for (const i of p.issues) i.atualizada = dt(2);
+  const { doc } = montar([p], notas, FIM, FIM, 'airbruno');
+  assert.deepEqual(validar(doc), []);
+  assert.deepEqual(doc.escopos.teste.agentes.map((a) => a.estado), ['inativo', 'inativo']);
+  assert.deepEqual(doc.escopos.teste.atencao.map((a) => a.tipo), ['sem-atividade']);
 });

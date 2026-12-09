@@ -7,21 +7,25 @@
     "anterior": {
       "inicio": "2026-11-21",
       "fim": "2026-11-27"
-    }
+    },
+    "dias": 7
   },
   "exemplo": true,
   "projetos": [
     {
       "id": "logbook",
-      "nome": "logbook"
+      "nome": "logbook",
+      "versao": "v6"
     },
     {
       "id": "pronto-pra-linha",
-      "nome": "pronto-pra-linha"
+      "nome": "pronto-pra-linha",
+      "versao": "v6"
     },
     {
       "id": "yield-maker",
-      "nome": "yield-maker"
+      "nome": "yield-maker",
+      "versao": "v5"
     }
   ],
   "escopos": {
@@ -33,7 +37,8 @@
           "titulo": "Prova da feature falhou no PR final #18",
           "detalhe": "Tarefa de correção aberta",
           "tentativa": 1,
-          "link": "https://github.com/airbruno/yield-maker/pull/18"
+          "link": "https://github.com/airbruno/yield-maker/pull/18",
+          "desde": "2026-12-04T04:00:00Z"
         },
         {
           "tipo": "tarefa-bloqueada",
@@ -41,14 +46,16 @@
           "titulo": "Tarefa #23 bloqueada",
           "detalhe": "Bloqueada há 7 h",
           "motivo": 3,
-          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23",
+          "desde": "2026-12-04T02:00:00Z"
         },
         {
           "tipo": "feature-parada",
           "projeto": "logbook",
           "titulo": "Feature #52 parada",
           "detalhe": "Issue mãe sem atualização há 13 h",
-          "link": "https://github.com/airbruno/logbook/issues/52"
+          "link": "https://github.com/airbruno/logbook/issues/52",
+          "desde": "2026-12-03T20:00:00Z"
         }
       ],
       "metricas": {
@@ -97,7 +104,8 @@
               5.27,
               4.72,
               3.06
-            ]
+            ],
+            "n": 21
           },
           {
             "id": "ciclo-feature",
@@ -113,6 +121,13 @@
               61.37,
               92.39,
               52.09
+            ],
+            "n": 5,
+            "itens": [
+              {
+                "rotulo": "PR #55 Exemplo: exportar o diário em PDF",
+                "link": "https://github.com/airbruno/logbook/pull/55"
+              }
             ]
           }
         ],
@@ -120,7 +135,8 @@
           {
             "id": "autonomia",
             "valor": 0.58,
-            "nota": "features sem intervenção além de aprovar o plano e fazer o merge"
+            "nota": "features sem intervenção além de aprovar o plano e fazer o merge",
+            "n": 12
           },
           {
             "id": "intervencoes-nao-previstas",
@@ -156,12 +172,44 @@
               9.04,
               5.9,
               5.59
-            ]
+            ],
+            "n": 5
           },
           {
             "id": "chamadas-por-feature",
             "valor": 2.9,
-            "nota": "vezes em que você foi marcado como responsável, por feature"
+            "nota": "vezes em que você foi marcado como responsável, por feature",
+            "n": 12
+          },
+          {
+            "id": "merge-automatico",
+            "valor": 0.4,
+            "nota": "2 de 5 features entregues entraram pelo merge automático",
+            "n": 5,
+            "anterior": 0.2,
+            "serie": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              0,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "baixo",
+                "valor": 2
+              },
+              {
+                "rotulo": "médio",
+                "valor": 1
+              },
+              {
+                "rotulo": "alto",
+                "valor": 2
+              }
+            ]
           },
           {
             "id": "fila-sua-vez",
@@ -210,7 +258,8 @@
               1.49,
               1.09,
               1.56
-            ]
+            ],
+            "n": 21
           },
           {
             "id": "aprovados-de-primeira",
@@ -225,6 +274,21 @@
               0.41,
               0.54,
               0.39
+            ],
+            "n": 21,
+            "detalhe": [
+              {
+                "rotulo": "logbook",
+                "valor": 0.6
+              },
+              {
+                "rotulo": "pronto-pra-linha",
+                "valor": 0.5
+              },
+              {
+                "rotulo": "yield-maker",
+                "valor": 0.4
+              }
             ]
           },
           {
@@ -241,17 +305,59 @@
               6.57,
               3.66,
               3.96
+            ],
+            "n": 10
+          },
+          {
+            "id": "rodadas-extras",
+            "valor": 11,
+            "nota": "vereditos de rodada 2 ou 3 em PRs de tarefa, por quem devolveu",
+            "anterior": 13,
+            "serie": [
+              2,
+              1,
+              3,
+              0,
+              2,
+              1,
+              2
+            ],
+            "detalhe": [
+              {
+                "rotulo": "revisor",
+                "valor": 8
+              },
+              {
+                "rotulo": "seguranca",
+                "valor": 2
+              },
+              {
+                "rotulo": "juridico",
+                "valor": 1
+              }
             ]
           },
           {
             "id": "taxa-de-correcao",
             "valor": 0.12,
-            "nota": "tarefas de correção sobre o total de tarefas"
+            "nota": "tarefas de correção sobre o total de tarefas",
+            "n": 34
           },
           {
             "id": "features-com-retrabalho",
             "valor": 0.4,
-            "nota": "features com correção ou mais de 1 rodada"
+            "nota": "features com correção ou mais de 1 rodada",
+            "n": 10,
+            "itens": [
+              {
+                "rotulo": "#57 Exemplo: relatório mensal de horas",
+                "link": "https://github.com/airbruno/logbook/issues/57"
+              },
+              {
+                "rotulo": "#52 Exemplo: busca por matrícula",
+                "link": "https://github.com/airbruno/logbook/issues/52"
+              }
+            ]
           },
           {
             "id": "ajustes-revisor-de-plano",
@@ -296,7 +402,8 @@
               1.1,
               1.66,
               1.79
-            ]
+            ],
+            "n": 21
           }
         ],
         "confiabilidade": [
@@ -313,6 +420,13 @@
               0.15,
               0.27,
               0.09
+            ],
+            "n": 5,
+            "itens": [
+              {
+                "rotulo": "#15 Exemplo: resumo de rendimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/15"
+              }
             ]
           },
           {
@@ -329,7 +443,8 @@
               12.61,
               7.93,
               10.94
-            ]
+            ],
+            "n": 5
           },
           {
             "id": "tarefas-bloqueadas",
@@ -338,6 +453,36 @@
             "detalhe": [
               {
                 "rotulo": "3",
+                "valor": 1
+              }
+            ],
+            "n": 34
+          },
+          {
+            "id": "bloqueios-no-periodo",
+            "valor": 6,
+            "nota": "comentários de bloqueio (linha Motivo:) na janela, por motivo",
+            "anterior": 8,
+            "serie": [
+              1,
+              0,
+              2,
+              1,
+              0,
+              1,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 3
+              },
+              {
+                "rotulo": "1",
+                "valor": 2
+              },
+              {
+                "rotulo": "5",
                 "valor": 1
               }
             ]
@@ -384,7 +529,8 @@
               0.16,
               0.08,
               0.14
-            ]
+            ],
+            "n": 75
           },
           {
             "id": "prs-com-falha-de-ci",
@@ -399,6 +545,20 @@
               5.37,
               6.89,
               7.14
+            ],
+            "itens": [
+              {
+                "rotulo": "PR #45 Exemplo: ajuste 45",
+                "link": "https://github.com/airbruno/logbook/pull/45"
+              },
+              {
+                "rotulo": "PR #46 Exemplo: ajuste 46",
+                "link": "https://github.com/airbruno/logbook/pull/46"
+              },
+              {
+                "rotulo": "PR #60 Exemplo: ajuste 60",
+                "link": "https://github.com/airbruno/logbook/pull/60"
+              }
             ]
           },
           {
@@ -415,7 +575,8 @@
           {
             "id": "execucoes-por-feature",
             "valor": 10.5,
-            "nota": "linhas Execução: na issue mãe"
+            "nota": "linhas Execução: na issue mãe",
+            "n": 10
           },
           {
             "id": "execucoes-por-projeto",
@@ -434,6 +595,54 @@
                 "rotulo": "yield-maker",
                 "valor": 11
               }
+            ]
+          },
+          {
+            "id": "execucoes-por-feature-entregue",
+            "valor": 12.4,
+            "nota": "execuções de agente por feature entregue na janela: o custo de uma entrega",
+            "n": 5,
+            "anterior": 13.8,
+            "serie": [
+              14,
+              12,
+              11,
+              13,
+              12,
+              13,
+              12
+            ]
+          },
+          {
+            "id": "execucoes-por-tarefa",
+            "valor": 3.1,
+            "nota": "execuções de agente por tarefa, nas features entregues",
+            "n": 20,
+            "anterior": 3.4,
+            "serie": [
+              3.5,
+              3,
+              2.9,
+              3.3,
+              3.1,
+              3.2,
+              3
+            ]
+          },
+          {
+            "id": "ci-por-pr",
+            "valor": 0.3,
+            "nota": "tempo de CI (do início ao fim de cada execução) por PR com execução na janela",
+            "n": 26,
+            "anterior": 0.34,
+            "serie": [
+              0.3,
+              0.36,
+              0.28,
+              0.31,
+              0.29,
+              0.33,
+              0.3
             ]
           }
         ],
@@ -463,6 +672,93 @@
             "valor": null,
             "nota": "sem fonte ainda"
           }
+        ],
+        "funil": [
+          {
+            "id": "etapa-plano",
+            "valor": 3.2,
+            "nota": "da criação da issue mãe à primeira tarefa criada, nas features entregues",
+            "p90": 8.3,
+            "n": 5,
+            "anterior": 3.68,
+            "serie": [
+              3.01,
+              3.94,
+              2.56,
+              3.97,
+              3.62,
+              3.04,
+              3.33
+            ]
+          },
+          {
+            "id": "etapa-implementacao",
+            "valor": 2.1,
+            "nota": "da criação da tarefa à abertura do PR dela",
+            "p90": 5.5,
+            "n": 21,
+            "anterior": 2.42,
+            "serie": [
+              2.06,
+              2.42,
+              1.76,
+              2.69,
+              2.21,
+              2.08,
+              2.27
+            ]
+          },
+          {
+            "id": "etapa-revisao",
+            "valor": 2.8,
+            "nota": "da abertura do PR de tarefa ao merge na branch da feature",
+            "p90": 7.3,
+            "n": 21,
+            "anterior": 3.22,
+            "serie": [
+              2.52,
+              3.33,
+              2.46,
+              3.36,
+              3.05,
+              2.88,
+              2.8
+            ]
+          },
+          {
+            "id": "etapa-prova",
+            "valor": 4.5,
+            "nota": "da abertura do PR final ao pedido de merge (ou ao merge, quando automático)",
+            "p90": 11.7,
+            "n": 5,
+            "anterior": 5.18,
+            "serie": [
+              4.23,
+              5.54,
+              3.6,
+              5.58,
+              5.09,
+              4.27,
+              4.68
+            ]
+          },
+          {
+            "id": "etapa-merge",
+            "valor": 7.5,
+            "nota": "do pedido de merge ao merge do PR final; 0 quando ninguém foi marcado",
+            "p90": 19.5,
+            "n": 5,
+            "anterior": 8.63,
+            "serie": [
+              7.35,
+              8.63,
+              6.3,
+              9.6,
+              7.88,
+              7.43,
+              8.1
+            ]
+          }
         ]
       },
       "features": [
@@ -473,7 +769,12 @@
           "link": "https://github.com/airbruno/logbook/issues/57",
           "feitas": 2,
           "total": 4,
-          "estado": "em-andamento"
+          "estado": "em-andamento",
+          "atividade": "2026-12-04T08:36:00Z",
+          "previsao": {
+            "p50": 9.8,
+            "p90": 26.6
+          }
         },
         {
           "projeto": "logbook",
@@ -482,7 +783,12 @@
           "link": "https://github.com/airbruno/logbook/issues/52",
           "feitas": 1,
           "total": 3,
-          "estado": "em-andamento"
+          "estado": "em-andamento",
+          "atividade": "2026-12-03T20:00:00Z",
+          "previsao": {
+            "p50": 9.8,
+            "p90": 26.6
+          }
         },
         {
           "projeto": "logbook",
@@ -492,7 +798,8 @@
           "feitas": 3,
           "total": 3,
           "estado": "mesclado-automaticamente",
-          "detalhe": "PR final #55"
+          "detalhe": "PR final #55",
+          "atividade": "2026-12-03T03:00:00Z"
         },
         {
           "projeto": "pronto-pra-linha",
@@ -502,7 +809,12 @@
           "feitas": 1,
           "total": 5,
           "estado": "bloqueada",
-          "detalhe": "Requisito ambíguo"
+          "detalhe": "Requisito ambíguo",
+          "atividade": "2026-12-03T14:00:00Z",
+          "previsao": {
+            "p50": 19.6,
+            "p90": 53.2
+          }
         },
         {
           "projeto": "yield-maker",
@@ -512,7 +824,8 @@
           "feitas": 3,
           "total": 3,
           "estado": "prova-falhou",
-          "detalhe": "Tentativa 1 de 2"
+          "detalhe": "Tentativa 1 de 2",
+          "atividade": "2026-12-04T04:00:00Z"
         },
         {
           "projeto": "yield-maker",
@@ -521,7 +834,12 @@
           "link": "https://github.com/airbruno/yield-maker/issues/19",
           "feitas": 0,
           "total": 3,
-          "estado": "aguardando-plano"
+          "estado": "aguardando-plano",
+          "atividade": "2026-12-04T06:00:00Z",
+          "previsao": {
+            "p50": 14.700000000000001,
+            "p90": 39.900000000000006
+          }
         }
       ],
       "suaVez": [
@@ -571,37 +889,43 @@
           "projeto": "logbook",
           "agente": "orquestrador",
           "alvo": "feature #57",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:48:00Z"
         },
         {
           "projeto": "logbook",
           "agente": "implementador",
           "alvo": "tarefa #59",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:24:00Z"
         },
         {
           "projeto": "logbook",
           "agente": "orquestrador",
           "alvo": "feature #52",
-          "estado": "parado"
+          "estado": "parado",
+          "atividade": "2026-12-03T20:00:00Z"
         },
         {
           "projeto": "pronto-pra-linha",
           "agente": "orquestrador",
           "alvo": "tarefa #23 bloqueada",
-          "estado": "esperando-voce"
+          "estado": "esperando-voce",
+          "atividade": "2026-12-03T14:00:00Z"
         },
         {
           "projeto": "yield-maker",
           "agente": "orquestrador",
           "alvo": "PR final #18",
-          "estado": "esperando-ci"
+          "estado": "esperando-ci",
+          "atividade": "2026-12-04T07:30:00Z"
         },
         {
           "projeto": "todos",
           "agente": "mantenedor-diario",
           "alvo": "execução diária",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T07:00:00Z"
         }
       ],
       "prs": [
@@ -613,7 +937,9 @@
           "tipo": "tarefa",
           "estado": "em-revisao",
           "rodada": 1,
-          "prova": "Lint e testes ok; compilação não verificada"
+          "prova": "Lint e testes ok; compilação não verificada",
+          "aberto": "2026-12-04T00:00:00Z",
+          "atividade": "2026-12-04T08:00:00Z"
         },
         {
           "projeto": "pronto-pra-linha",
@@ -623,7 +949,9 @@
           "tipo": "tarefa",
           "estado": "aprovado",
           "rodada": 2,
-          "prova": "Lint e testes ok"
+          "prova": "Lint e testes ok",
+          "aberto": "2026-12-03T02:00:00Z",
+          "atividade": "2026-12-04T03:00:00Z"
         },
         {
           "projeto": "yield-maker",
@@ -632,7 +960,9 @@
           "link": "https://github.com/airbruno/yield-maker/pull/18",
           "tipo": "final",
           "estado": "prova-falhou",
-          "prova": "Prova da feature falhou; tentativa 1 de 2"
+          "prova": "Prova da feature falhou; tentativa 1 de 2",
+          "aberto": "2026-12-02T05:00:00Z",
+          "atividade": "2026-12-03T13:00:00Z"
         }
       ],
       "issues": [
@@ -642,7 +972,11 @@
           "emAndamento": 2,
           "revisao": 1,
           "aguardandoMerge": 0,
-          "bloqueada": 0
+          "bloqueada": 0,
+          "paradaHa": {
+            "emAndamento": 2,
+            "pronto": 20
+          }
         },
         {
           "projeto": "pronto-pra-linha",
@@ -650,7 +984,11 @@
           "emAndamento": 0,
           "revisao": 0,
           "aguardandoMerge": 1,
-          "bloqueada": 1
+          "bloqueada": 1,
+          "paradaHa": {
+            "emAndamento": 9,
+            "pronto": 31
+          }
         },
         {
           "projeto": "yield-maker",
@@ -658,7 +996,90 @@
           "emAndamento": 1,
           "revisao": 0,
           "aguardandoMerge": 0,
-          "bloqueada": 0
+          "bloqueada": 0,
+          "paradaHa": {
+            "emAndamento": 4,
+            "pronto": 12
+          }
+        }
+      ],
+      "incidentes": [
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "logbook",
+          "titulo": "Tarefa #51 bloqueada",
+          "detalhe": "Exemplo: fuso do relatório",
+          "link": "https://github.com/airbruno/logbook/issues/51",
+          "inicio": "2026-12-01T19:00:00Z",
+          "fim": "2026-12-02T02:00:00Z"
+        },
+        {
+          "tipo": "prova-falhou",
+          "projeto": "yield-maker",
+          "titulo": "Prova da feature falhou: Exemplo: taxa do mês",
+          "detalhe": "Tarefa de correção #14",
+          "link": "https://github.com/airbruno/yield-maker/issues/14",
+          "inicio": "2026-11-29T09:00:00Z",
+          "fim": "2026-11-29T21:00:00Z"
+        },
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "pronto-pra-linha",
+          "titulo": "Tarefa #21 bloqueada",
+          "detalhe": "Exemplo: leitor de PDF",
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/21",
+          "inicio": "2026-11-28T03:00:00Z",
+          "fim": "2026-11-28T05:30:00Z"
+        }
+      ],
+      "atencao": [
+        {
+          "tipo": "revisao-sem-veredito",
+          "projeto": "logbook",
+          "titulo": "PR #60 sem veredito",
+          "detalhe": "Exemplo: totais por mês",
+          "link": "https://github.com/airbruno/logbook/pull/60",
+          "desde": "2026-12-04T00:00:00Z"
+        },
+        {
+          "tipo": "ci-demorado",
+          "projeto": "yield-maker",
+          "titulo": "CI \"Testes\" em curso além do normal",
+          "detalhe": "feature/15-resumo · PR #18",
+          "link": "https://github.com/airbruno/yield-maker/actions/runs/9001",
+          "desde": "2026-12-04T07:36:00Z"
+        }
+      ],
+      "batimentos": [
+        {
+          "agente": "orquestrador",
+          "execucoes": 9,
+          "ultima": "2026-12-04T07:36:00Z"
+        },
+        {
+          "agente": "revisor-de-plano",
+          "execucoes": 6,
+          "ultima": "2026-12-03T06:00:00Z"
+        },
+        {
+          "agente": "implementador",
+          "execucoes": 21,
+          "ultima": "2026-12-04T07:24:00Z"
+        },
+        {
+          "agente": "revisor",
+          "execucoes": 24,
+          "ultima": "2026-12-04T06:54:00Z"
+        },
+        {
+          "agente": "seguranca",
+          "execucoes": 5,
+          "ultima": "2026-12-03T02:00:00Z"
+        },
+        {
+          "agente": "bibliotecario-de-registro",
+          "execucoes": 4,
+          "ultima": "2026-12-02T04:00:00Z"
         }
       ]
     },
@@ -669,7 +1090,8 @@
           "projeto": "logbook",
           "titulo": "Feature #52 parada",
           "detalhe": "Issue mãe sem atualização há 13 h",
-          "link": "https://github.com/airbruno/logbook/issues/52"
+          "link": "https://github.com/airbruno/logbook/issues/52",
+          "desde": "2026-12-04T04:00:00Z"
         }
       ],
       "metricas": {
@@ -718,7 +1140,8 @@
               5.71,
               5.16,
               3.32
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "ciclo-feature",
@@ -734,6 +1157,13 @@
               38.38,
               46.98,
               55.58
+            ],
+            "n": 2,
+            "itens": [
+              {
+                "rotulo": "PR #55 Exemplo: exportar o diário em PDF",
+                "link": "https://github.com/airbruno/logbook/pull/55"
+              }
             ]
           }
         ],
@@ -741,7 +1171,8 @@
           {
             "id": "autonomia",
             "valor": 0.55,
-            "nota": "features sem intervenção além de aprovar o plano e fazer o merge"
+            "nota": "features sem intervenção além de aprovar o plano e fazer o merge",
+            "n": 5
           },
           {
             "id": "intervencoes-nao-previstas",
@@ -777,12 +1208,44 @@
               6.84,
               9.17,
               7.42
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "chamadas-por-feature",
             "valor": 2.76,
-            "nota": "vezes em que você foi marcado como responsável, por feature"
+            "nota": "vezes em que você foi marcado como responsável, por feature",
+            "n": 5
+          },
+          {
+            "id": "merge-automatico",
+            "valor": 0.4,
+            "nota": "2 de 5 features entregues entraram pelo merge automático",
+            "n": 5,
+            "anterior": 0.2,
+            "serie": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              0,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "baixo",
+                "valor": 2
+              },
+              {
+                "rotulo": "médio",
+                "valor": 1
+              },
+              {
+                "rotulo": "alto",
+                "valor": 2
+              }
+            ]
           },
           {
             "id": "fila-sua-vez",
@@ -823,7 +1286,8 @@
               1.46,
               1.68,
               1.73
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "aprovados-de-primeira",
@@ -838,7 +1302,8 @@
               0.65,
               0.5,
               0.36
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "tempo-em-retrabalho",
@@ -854,17 +1319,59 @@
               5.41,
               5.35,
               4.02
+            ],
+            "n": 4
+          },
+          {
+            "id": "rodadas-extras",
+            "valor": 5,
+            "nota": "vereditos de rodada 2 ou 3 em PRs de tarefa, por quem devolveu",
+            "anterior": 6,
+            "serie": [
+              2,
+              1,
+              3,
+              0,
+              2,
+              1,
+              2
+            ],
+            "detalhe": [
+              {
+                "rotulo": "revisor",
+                "valor": 4
+              },
+              {
+                "rotulo": "seguranca",
+                "valor": 1
+              },
+              {
+                "rotulo": "juridico",
+                "valor": 1
+              }
             ]
           },
           {
             "id": "taxa-de-correcao",
             "valor": 0.11,
-            "nota": "tarefas de correção sobre o total de tarefas"
+            "nota": "tarefas de correção sobre o total de tarefas",
+            "n": 14
           },
           {
             "id": "features-com-retrabalho",
             "valor": 0.38,
-            "nota": "features com correção ou mais de 1 rodada"
+            "nota": "features com correção ou mais de 1 rodada",
+            "n": 4,
+            "itens": [
+              {
+                "rotulo": "#57 Exemplo: relatório mensal de horas",
+                "link": "https://github.com/airbruno/logbook/issues/57"
+              },
+              {
+                "rotulo": "#52 Exemplo: busca por matrícula",
+                "link": "https://github.com/airbruno/logbook/issues/52"
+              }
+            ]
           },
           {
             "id": "ajustes-revisor-de-plano",
@@ -909,7 +1416,8 @@
               1.61,
               1.36,
               2.16
-            ]
+            ],
+            "n": 9
           }
         ],
         "confiabilidade": [
@@ -926,6 +1434,13 @@
               0.2,
               0.16,
               0.22
+            ],
+            "n": 2,
+            "itens": [
+              {
+                "rotulo": "#15 Exemplo: resumo de rendimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/15"
+              }
             ]
           },
           {
@@ -942,13 +1457,44 @@
               8.73,
               4.67,
               4.93
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "tarefas-bloqueadas",
-            "valor": 0.0,
+            "valor": 0,
             "nota": "tarefas bloqueadas sobre o total",
-            "detalhe": []
+            "detalhe": [],
+            "n": 14
+          },
+          {
+            "id": "bloqueios-no-periodo",
+            "valor": 3,
+            "nota": "comentários de bloqueio (linha Motivo:) na janela, por motivo",
+            "anterior": 4,
+            "serie": [
+              1,
+              0,
+              2,
+              1,
+              0,
+              1,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 2
+              },
+              {
+                "rotulo": "1",
+                "valor": 1
+              },
+              {
+                "rotulo": "5",
+                "valor": 1
+              }
+            ]
           },
           {
             "id": "execucoes-ci-com-falha",
@@ -984,7 +1530,8 @@
               0.07,
               0.09,
               0.07
-            ]
+            ],
+            "n": 30
           },
           {
             "id": "prs-com-falha-de-ci",
@@ -999,6 +1546,20 @@
               2.71,
               1.31,
               2.31
+            ],
+            "itens": [
+              {
+                "rotulo": "PR #45 Exemplo: ajuste 45",
+                "link": "https://github.com/airbruno/logbook/pull/45"
+              },
+              {
+                "rotulo": "PR #46 Exemplo: ajuste 46",
+                "link": "https://github.com/airbruno/logbook/pull/46"
+              },
+              {
+                "rotulo": "PR #60 Exemplo: ajuste 60",
+                "link": "https://github.com/airbruno/logbook/pull/60"
+              }
             ]
           },
           {
@@ -1015,7 +1576,8 @@
           {
             "id": "execucoes-por-feature",
             "valor": 9.98,
-            "nota": "linhas Execução: na issue mãe"
+            "nota": "linhas Execução: na issue mãe",
+            "n": 4
           },
           {
             "id": "execucoes-por-projeto",
@@ -1026,6 +1588,54 @@
                 "rotulo": "logbook",
                 "valor": 26
               }
+            ]
+          },
+          {
+            "id": "execucoes-por-feature-entregue",
+            "valor": 12.4,
+            "nota": "execuções de agente por feature entregue na janela: o custo de uma entrega",
+            "n": 2,
+            "anterior": 13.8,
+            "serie": [
+              14,
+              12,
+              11,
+              13,
+              12,
+              13,
+              12
+            ]
+          },
+          {
+            "id": "execucoes-por-tarefa",
+            "valor": 3.1,
+            "nota": "execuções de agente por tarefa, nas features entregues",
+            "n": 8,
+            "anterior": 3.4,
+            "serie": [
+              3.5,
+              3,
+              2.9,
+              3.3,
+              3.1,
+              3.2,
+              3
+            ]
+          },
+          {
+            "id": "ci-por-pr",
+            "valor": 0.3,
+            "nota": "tempo de CI (do início ao fim de cada execução) por PR com execução na janela",
+            "n": 11,
+            "anterior": 0.34,
+            "serie": [
+              0.3,
+              0.36,
+              0.28,
+              0.31,
+              0.29,
+              0.33,
+              0.3
             ]
           }
         ],
@@ -1055,6 +1665,93 @@
             "valor": null,
             "nota": "sem fonte ainda"
           }
+        ],
+        "funil": [
+          {
+            "id": "etapa-plano",
+            "valor": 3.2,
+            "nota": "da criação da issue mãe à primeira tarefa criada, nas features entregues",
+            "p90": 8.3,
+            "n": 2,
+            "anterior": 3.68,
+            "serie": [
+              3.14,
+              3.68,
+              2.69,
+              4.1,
+              3.36,
+              3.17,
+              3.46
+            ]
+          },
+          {
+            "id": "etapa-implementacao",
+            "valor": 2.1,
+            "nota": "da criação da tarefa à abertura do PR dela",
+            "p90": 5.5,
+            "n": 9,
+            "anterior": 2.42,
+            "serie": [
+              1.89,
+              2.5,
+              1.85,
+              2.52,
+              2.29,
+              2.16,
+              2.1
+            ]
+          },
+          {
+            "id": "etapa-revisao",
+            "valor": 2.8,
+            "nota": "da abertura do PR de tarefa ao merge na branch da feature",
+            "p90": 7.3,
+            "n": 9,
+            "anterior": 3.22,
+            "serie": [
+              2.63,
+              3.44,
+              2.24,
+              3.47,
+              3.16,
+              2.66,
+              2.91
+            ]
+          },
+          {
+            "id": "etapa-prova",
+            "valor": 4.5,
+            "nota": "da abertura do PR final ao pedido de merge (ou ao merge, quando automático)",
+            "p90": 11.7,
+            "n": 2,
+            "anterior": 5.18,
+            "serie": [
+              4.41,
+              5.18,
+              3.78,
+              5.76,
+              4.73,
+              4.46,
+              4.86
+            ]
+          },
+          {
+            "id": "etapa-merge",
+            "valor": 8,
+            "nota": "do pedido de merge ao merge do PR final; 0 quando ninguém foi marcado",
+            "p90": 20.8,
+            "n": 2,
+            "anterior": 9.2,
+            "serie": [
+              7.2,
+              9.52,
+              7.04,
+              9.6,
+              8.72,
+              8.24,
+              8
+            ]
+          }
         ]
       },
       "features": [
@@ -1065,7 +1762,12 @@
           "link": "https://github.com/airbruno/logbook/issues/57",
           "feitas": 2,
           "total": 4,
-          "estado": "em-andamento"
+          "estado": "em-andamento",
+          "atividade": "2026-12-04T08:36:00Z",
+          "previsao": {
+            "p50": 9.8,
+            "p90": 26.6
+          }
         },
         {
           "projeto": "logbook",
@@ -1074,7 +1776,12 @@
           "link": "https://github.com/airbruno/logbook/issues/52",
           "feitas": 1,
           "total": 3,
-          "estado": "em-andamento"
+          "estado": "em-andamento",
+          "atividade": "2026-12-03T20:00:00Z",
+          "previsao": {
+            "p50": 9.8,
+            "p90": 26.6
+          }
         },
         {
           "projeto": "logbook",
@@ -1084,7 +1791,8 @@
           "feitas": 3,
           "total": 3,
           "estado": "mesclado-automaticamente",
-          "detalhe": "PR final #55"
+          "detalhe": "PR final #55",
+          "atividade": "2026-12-03T03:00:00Z"
         }
       ],
       "suaVez": [
@@ -1118,25 +1826,29 @@
           "projeto": "logbook",
           "agente": "orquestrador",
           "alvo": "feature #57",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:48:00Z"
         },
         {
           "projeto": "logbook",
           "agente": "implementador",
           "alvo": "tarefa #59",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:24:00Z"
         },
         {
           "projeto": "logbook",
           "agente": "orquestrador",
           "alvo": "feature #52",
-          "estado": "parado"
+          "estado": "parado",
+          "atividade": "2026-12-03T20:00:00Z"
         },
         {
           "projeto": "todos",
           "agente": "mantenedor-diario",
           "alvo": "execução diária",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-03T14:00:00Z"
         }
       ],
       "prs": [
@@ -1148,7 +1860,9 @@
           "tipo": "tarefa",
           "estado": "em-revisao",
           "rodada": 1,
-          "prova": "Lint e testes ok; compilação não verificada"
+          "prova": "Lint e testes ok; compilação não verificada",
+          "aberto": "2026-12-04T00:00:00Z",
+          "atividade": "2026-12-04T08:00:00Z"
         }
       ],
       "issues": [
@@ -1158,7 +1872,64 @@
           "emAndamento": 2,
           "revisao": 1,
           "aguardandoMerge": 0,
-          "bloqueada": 0
+          "bloqueada": 0,
+          "paradaHa": {
+            "emAndamento": 2,
+            "pronto": 20
+          }
+        }
+      ],
+      "incidentes": [
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "logbook",
+          "titulo": "Tarefa #51 bloqueada",
+          "detalhe": "Exemplo: fuso do relatório",
+          "link": "https://github.com/airbruno/logbook/issues/51",
+          "inicio": "2026-12-01T19:00:00Z",
+          "fim": "2026-12-02T02:00:00Z"
+        }
+      ],
+      "atencao": [
+        {
+          "tipo": "revisao-sem-veredito",
+          "projeto": "logbook",
+          "titulo": "PR #60 sem veredito",
+          "detalhe": "Exemplo: totais por mês",
+          "link": "https://github.com/airbruno/logbook/pull/60",
+          "desde": "2026-12-04T00:00:00Z"
+        }
+      ],
+      "batimentos": [
+        {
+          "agente": "orquestrador",
+          "execucoes": 4,
+          "ultima": "2026-12-04T06:36:00Z"
+        },
+        {
+          "agente": "revisor-de-plano",
+          "execucoes": 3,
+          "ultima": "2026-12-03T05:00:00Z"
+        },
+        {
+          "agente": "implementador",
+          "execucoes": 9,
+          "ultima": "2026-12-04T06:24:00Z"
+        },
+        {
+          "agente": "revisor",
+          "execucoes": 10,
+          "ultima": "2026-12-04T05:54:00Z"
+        },
+        {
+          "agente": "seguranca",
+          "execucoes": 2,
+          "ultima": "2026-12-03T01:00:00Z"
+        },
+        {
+          "agente": "bibliotecario-de-registro",
+          "execucoes": 2,
+          "ultima": "2026-12-02T03:00:00Z"
         }
       ]
     },
@@ -1170,7 +1941,8 @@
           "titulo": "Tarefa #23 bloqueada",
           "detalhe": "Bloqueada há 7 h",
           "motivo": 3,
-          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23"
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/23",
+          "desde": "2026-12-04T04:00:00Z"
         }
       ],
       "metricas": {
@@ -1219,19 +1991,27 @@
               7.3,
               6.62,
               4.06
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "ciclo-feature",
             "valor": null,
-            "nota": "mediana (lead time), da criação da issue mãe ao merge na principal"
+            "nota": "mediana (lead time), da criação da issue mãe ao merge na principal",
+            "itens": [
+              {
+                "rotulo": "PR #55 Exemplo: exportar o diário em PDF",
+                "link": "https://github.com/airbruno/logbook/pull/55"
+              }
+            ]
           }
         ],
         "dependencia": [
           {
             "id": "autonomia",
             "valor": 0.67,
-            "nota": "features sem intervenção além de aprovar o plano e fazer o merge"
+            "nota": "features sem intervenção além de aprovar o plano e fazer o merge",
+            "n": 5
           },
           {
             "id": "intervencoes-nao-previstas",
@@ -1267,12 +2047,44 @@
               5.5,
               6.99,
               10.88
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "chamadas-por-feature",
             "valor": 3.33,
-            "nota": "vezes em que você foi marcado como responsável, por feature"
+            "nota": "vezes em que você foi marcado como responsável, por feature",
+            "n": 5
+          },
+          {
+            "id": "merge-automatico",
+            "valor": 0.4,
+            "nota": "2 de 5 features entregues entraram pelo merge automático",
+            "n": 5,
+            "anterior": 0.2,
+            "serie": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              0,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "baixo",
+                "valor": 2
+              },
+              {
+                "rotulo": "médio",
+                "valor": 1
+              },
+              {
+                "rotulo": "alto",
+                "valor": 2
+              }
+            ]
           },
           {
             "id": "fila-sua-vez",
@@ -1305,7 +2117,8 @@
               1.67,
               1.01,
               2.26
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "aprovados-de-primeira",
@@ -1320,7 +2133,8 @@
               0.54,
               0.57,
               0.93
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "tempo-em-retrabalho",
@@ -1336,17 +2150,55 @@
               5.11,
               3.37,
               4.77
+            ],
+            "n": 4
+          },
+          {
+            "id": "rodadas-extras",
+            "valor": 5,
+            "nota": "vereditos de rodada 2 ou 3 em PRs de tarefa, por quem devolveu",
+            "anterior": 6,
+            "serie": [
+              2,
+              1,
+              3,
+              0,
+              2,
+              1,
+              2
+            ],
+            "detalhe": [
+              {
+                "rotulo": "revisor",
+                "valor": 4
+              },
+              {
+                "rotulo": "seguranca",
+                "valor": 1
+              },
+              {
+                "rotulo": "juridico",
+                "valor": 1
+              }
             ]
           },
           {
             "id": "taxa-de-correcao",
             "valor": 0.14,
-            "nota": "tarefas de correção sobre o total de tarefas"
+            "nota": "tarefas de correção sobre o total de tarefas",
+            "n": 14
           },
           {
             "id": "features-com-retrabalho",
             "valor": 0.46,
-            "nota": "features com correção ou mais de 1 rodada"
+            "nota": "features com correção ou mais de 1 rodada",
+            "n": 4,
+            "itens": [
+              {
+                "rotulo": "#20 Exemplo: importar escala do mês",
+                "link": "https://github.com/airbruno/pronto-pra-linha/issues/20"
+              }
+            ]
           },
           {
             "id": "ajustes-revisor-de-plano",
@@ -1391,7 +2243,8 @@
               2.47,
               3.09,
               3.02
-            ]
+            ],
+            "n": 9
           }
         ],
         "confiabilidade": [
@@ -1408,6 +2261,13 @@
               0.29,
               0.26,
               0.22
+            ],
+            "n": 2,
+            "itens": [
+              {
+                "rotulo": "#15 Exemplo: resumo de rendimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/15"
+              }
             ]
           },
           {
@@ -1424,7 +2284,8 @@
               5.86,
               10.74,
               7.9
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "tarefas-bloqueadas",
@@ -1433,6 +2294,36 @@
             "detalhe": [
               {
                 "rotulo": "3",
+                "valor": 1
+              }
+            ],
+            "n": 14
+          },
+          {
+            "id": "bloqueios-no-periodo",
+            "valor": 3,
+            "nota": "comentários de bloqueio (linha Motivo:) na janela, por motivo",
+            "anterior": 4,
+            "serie": [
+              1,
+              0,
+              2,
+              1,
+              0,
+              1,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 2
+              },
+              {
+                "rotulo": "1",
+                "valor": 1
+              },
+              {
+                "rotulo": "5",
                 "valor": 1
               }
             ]
@@ -1471,7 +2362,8 @@
               0.1,
               0.13,
               0.13
-            ]
+            ],
+            "n": 30
           },
           {
             "id": "prs-com-falha-de-ci",
@@ -1486,6 +2378,20 @@
               1.33,
               1.52,
               1.6
+            ],
+            "itens": [
+              {
+                "rotulo": "PR #45 Exemplo: ajuste 45",
+                "link": "https://github.com/airbruno/pronto-pra-linha/pull/45"
+              },
+              {
+                "rotulo": "PR #46 Exemplo: ajuste 46",
+                "link": "https://github.com/airbruno/pronto-pra-linha/pull/46"
+              },
+              {
+                "rotulo": "PR #60 Exemplo: ajuste 60",
+                "link": "https://github.com/airbruno/pronto-pra-linha/pull/60"
+              }
             ]
           },
           {
@@ -1502,7 +2408,8 @@
           {
             "id": "execucoes-por-feature",
             "valor": 12.08,
-            "nota": "linhas Execução: na issue mãe"
+            "nota": "linhas Execução: na issue mãe",
+            "n": 4
           },
           {
             "id": "execucoes-por-projeto",
@@ -1513,6 +2420,54 @@
                 "rotulo": "pronto-pra-linha",
                 "valor": 14
               }
+            ]
+          },
+          {
+            "id": "execucoes-por-feature-entregue",
+            "valor": 12.4,
+            "nota": "execuções de agente por feature entregue na janela: o custo de uma entrega",
+            "n": 2,
+            "anterior": 13.8,
+            "serie": [
+              14,
+              12,
+              11,
+              13,
+              12,
+              13,
+              12
+            ]
+          },
+          {
+            "id": "execucoes-por-tarefa",
+            "valor": 3.1,
+            "nota": "execuções de agente por tarefa, nas features entregues",
+            "n": 8,
+            "anterior": 3.4,
+            "serie": [
+              3.5,
+              3,
+              2.9,
+              3.3,
+              3.1,
+              3.2,
+              3
+            ]
+          },
+          {
+            "id": "ci-por-pr",
+            "valor": 0.3,
+            "nota": "tempo de CI (do início ao fim de cada execução) por PR com execução na janela",
+            "n": 11,
+            "anterior": 0.34,
+            "serie": [
+              0.3,
+              0.36,
+              0.28,
+              0.31,
+              0.29,
+              0.33,
+              0.3
             ]
           }
         ],
@@ -1542,6 +2497,93 @@
             "valor": null,
             "nota": "sem fonte ainda"
           }
+        ],
+        "funil": [
+          {
+            "id": "etapa-plano",
+            "valor": 3.2,
+            "nota": "da criação da issue mãe à primeira tarefa criada, nas features entregues",
+            "p90": 8.3,
+            "n": 2,
+            "anterior": 3.68,
+            "serie": [
+              2.88,
+              3.81,
+              2.82,
+              3.84,
+              3.49,
+              3.3,
+              3.2
+            ]
+          },
+          {
+            "id": "etapa-implementacao",
+            "valor": 2.1,
+            "nota": "da criação da tarefa à abertura do PR dela",
+            "p90": 5.5,
+            "n": 9,
+            "anterior": 2.42,
+            "serie": [
+              1.97,
+              2.58,
+              1.68,
+              2.6,
+              2.37,
+              2,
+              2.18
+            ]
+          },
+          {
+            "id": "etapa-revisao",
+            "valor": 2.8,
+            "nota": "da abertura do PR de tarefa ao merge na branch da feature",
+            "p90": 7.3,
+            "n": 9,
+            "anterior": 3.22,
+            "serie": [
+              2.74,
+              3.22,
+              2.35,
+              3.58,
+              2.94,
+              2.77,
+              3.02
+            ]
+          },
+          {
+            "id": "etapa-prova",
+            "valor": 4.5,
+            "nota": "da abertura do PR final ao pedido de merge (ou ao merge, quando automático)",
+            "p90": 11.7,
+            "n": 2,
+            "anterior": 5.18,
+            "serie": [
+              4.05,
+              5.36,
+              3.96,
+              5.4,
+              4.91,
+              4.64,
+              4.5
+            ]
+          },
+          {
+            "id": "etapa-merge",
+            "valor": 9,
+            "nota": "do pedido de merge ao merge do PR final; 0 quando ninguém foi marcado",
+            "p90": 23.4,
+            "n": 2,
+            "anterior": 10.35,
+            "serie": [
+              8.46,
+              11.07,
+              7.2,
+              11.16,
+              10.17,
+              8.55,
+              9.36
+            ]
+          }
         ]
       },
       "features": [
@@ -1553,7 +2595,12 @@
           "feitas": 1,
           "total": 5,
           "estado": "bloqueada",
-          "detalhe": "Requisito ambíguo"
+          "detalhe": "Requisito ambíguo",
+          "atividade": "2026-12-04T08:36:00Z",
+          "previsao": {
+            "p50": 19.6,
+            "p90": 53.2
+          }
         }
       ],
       "suaVez": [
@@ -1571,13 +2618,15 @@
           "projeto": "pronto-pra-linha",
           "agente": "orquestrador",
           "alvo": "tarefa #23 bloqueada",
-          "estado": "esperando-voce"
+          "estado": "esperando-voce",
+          "atividade": "2026-12-04T08:48:00Z"
         },
         {
           "projeto": "todos",
           "agente": "mantenedor-diario",
           "alvo": "execução diária",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:24:00Z"
         }
       ],
       "prs": [
@@ -1589,7 +2638,9 @@
           "tipo": "tarefa",
           "estado": "aprovado",
           "rodada": 2,
-          "prova": "Lint e testes ok"
+          "prova": "Lint e testes ok",
+          "aberto": "2026-12-04T00:00:00Z",
+          "atividade": "2026-12-04T08:00:00Z"
         }
       ],
       "issues": [
@@ -1599,7 +2650,55 @@
           "emAndamento": 0,
           "revisao": 0,
           "aguardandoMerge": 1,
-          "bloqueada": 1
+          "bloqueada": 1,
+          "paradaHa": {
+            "emAndamento": 2,
+            "pronto": 20
+          }
+        }
+      ],
+      "incidentes": [
+        {
+          "tipo": "tarefa-bloqueada",
+          "projeto": "pronto-pra-linha",
+          "titulo": "Tarefa #21 bloqueada",
+          "detalhe": "Exemplo: leitor de PDF",
+          "link": "https://github.com/airbruno/pronto-pra-linha/issues/21",
+          "inicio": "2026-11-28T03:00:00Z",
+          "fim": "2026-11-28T05:30:00Z"
+        }
+      ],
+      "atencao": [],
+      "batimentos": [
+        {
+          "agente": "orquestrador",
+          "execucoes": 4,
+          "ultima": "2026-12-04T05:36:00Z"
+        },
+        {
+          "agente": "revisor-de-plano",
+          "execucoes": 3,
+          "ultima": "2026-12-03T04:00:00Z"
+        },
+        {
+          "agente": "implementador",
+          "execucoes": 9,
+          "ultima": "2026-12-04T05:24:00Z"
+        },
+        {
+          "agente": "revisor",
+          "execucoes": 10,
+          "ultima": "2026-12-04T04:54:00Z"
+        },
+        {
+          "agente": "seguranca",
+          "execucoes": 2,
+          "ultima": "2026-12-03T00:00:00Z"
+        },
+        {
+          "agente": "bibliotecario-de-registro",
+          "execucoes": 2,
+          "ultima": "2026-12-02T02:00:00Z"
         }
       ]
     },
@@ -1611,7 +2710,8 @@
           "titulo": "Prova da feature falhou no PR final #18",
           "detalhe": "Tarefa de correção aberta",
           "tentativa": 1,
-          "link": "https://github.com/airbruno/yield-maker/pull/18"
+          "link": "https://github.com/airbruno/yield-maker/pull/18",
+          "desde": "2026-12-04T04:00:00Z"
         }
       ],
       "metricas": {
@@ -1660,7 +2760,8 @@
               6.62,
               5.97,
               3.34
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "ciclo-feature",
@@ -1676,6 +2777,13 @@
               42.32,
               64.31,
               60.25
+            ],
+            "n": 2,
+            "itens": [
+              {
+                "rotulo": "PR #55 Exemplo: exportar o diário em PDF",
+                "link": "https://github.com/airbruno/logbook/pull/55"
+              }
             ]
           }
         ],
@@ -1683,7 +2791,8 @@
           {
             "id": "autonomia",
             "valor": 0.61,
-            "nota": "features sem intervenção além de aprovar o plano e fazer o merge"
+            "nota": "features sem intervenção além de aprovar o plano e fazer o merge",
+            "n": 5
           },
           {
             "id": "intervencoes-nao-previstas",
@@ -1719,12 +2828,44 @@
               8.99,
               9.13,
               3.98
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "chamadas-por-feature",
             "valor": 3.05,
-            "nota": "vezes em que você foi marcado como responsável, por feature"
+            "nota": "vezes em que você foi marcado como responsável, por feature",
+            "n": 5
+          },
+          {
+            "id": "merge-automatico",
+            "valor": 0.4,
+            "nota": "2 de 5 features entregues entraram pelo merge automático",
+            "n": 5,
+            "anterior": 0.2,
+            "serie": [
+              0,
+              0,
+              1,
+              0,
+              0.5,
+              0,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "baixo",
+                "valor": 2
+              },
+              {
+                "rotulo": "médio",
+                "valor": 1
+              },
+              {
+                "rotulo": "alto",
+                "valor": 2
+              }
+            ]
           },
           {
             "id": "fila-sua-vez",
@@ -1757,7 +2898,8 @@
               1.31,
               1.37,
               2.09
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "aprovados-de-primeira",
@@ -1772,7 +2914,8 @@
               0.72,
               0.43,
               0.76
-            ]
+            ],
+            "n": 9
           },
           {
             "id": "tempo-em-retrabalho",
@@ -1788,17 +2931,59 @@
               2.99,
               4.4,
               3.89
+            ],
+            "n": 4
+          },
+          {
+            "id": "rodadas-extras",
+            "valor": 5,
+            "nota": "vereditos de rodada 2 ou 3 em PRs de tarefa, por quem devolveu",
+            "anterior": 6,
+            "serie": [
+              2,
+              1,
+              3,
+              0,
+              2,
+              1,
+              2
+            ],
+            "detalhe": [
+              {
+                "rotulo": "revisor",
+                "valor": 4
+              },
+              {
+                "rotulo": "seguranca",
+                "valor": 1
+              },
+              {
+                "rotulo": "juridico",
+                "valor": 1
+              }
             ]
           },
           {
             "id": "taxa-de-correcao",
             "valor": 0.13,
-            "nota": "tarefas de correção sobre o total de tarefas"
+            "nota": "tarefas de correção sobre o total de tarefas",
+            "n": 14
           },
           {
             "id": "features-com-retrabalho",
             "valor": 0.42,
-            "nota": "features com correção ou mais de 1 rodada"
+            "nota": "features com correção ou mais de 1 rodada",
+            "n": 4,
+            "itens": [
+              {
+                "rotulo": "#15 Exemplo: resumo de rendimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/15"
+              },
+              {
+                "rotulo": "#19 Exemplo: alerta de vencimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/19"
+              }
+            ]
           },
           {
             "id": "ajustes-revisor-de-plano",
@@ -1843,7 +3028,8 @@
               2.59,
               2.3,
               1.28
-            ]
+            ],
+            "n": 9
           }
         ],
         "confiabilidade": [
@@ -1860,6 +3046,13 @@
               0.11,
               0.1,
               0.13
+            ],
+            "n": 2,
+            "itens": [
+              {
+                "rotulo": "#15 Exemplo: resumo de rendimento",
+                "link": "https://github.com/airbruno/yield-maker/issues/15"
+              }
             ]
           },
           {
@@ -1876,13 +3069,44 @@
               8.85,
               5.23,
               8.27
-            ]
+            ],
+            "n": 2
           },
           {
             "id": "tarefas-bloqueadas",
-            "valor": 0.0,
+            "valor": 0,
             "nota": "tarefas bloqueadas sobre o total",
-            "detalhe": []
+            "detalhe": [],
+            "n": 14
+          },
+          {
+            "id": "bloqueios-no-periodo",
+            "valor": 3,
+            "nota": "comentários de bloqueio (linha Motivo:) na janela, por motivo",
+            "anterior": 4,
+            "serie": [
+              1,
+              0,
+              2,
+              1,
+              0,
+              1,
+              1
+            ],
+            "detalhe": [
+              {
+                "rotulo": "3",
+                "valor": 2
+              },
+              {
+                "rotulo": "1",
+                "valor": 1
+              },
+              {
+                "rotulo": "5",
+                "valor": 1
+              }
+            ]
           },
           {
             "id": "execucoes-ci-com-falha",
@@ -1918,7 +3142,8 @@
               0.1,
               0.12,
               0.14
-            ]
+            ],
+            "n": 30
           },
           {
             "id": "prs-com-falha-de-ci",
@@ -1933,6 +3158,20 @@
               0.8,
               0.79,
               1.28
+            ],
+            "itens": [
+              {
+                "rotulo": "PR #45 Exemplo: ajuste 45",
+                "link": "https://github.com/airbruno/yield-maker/pull/45"
+              },
+              {
+                "rotulo": "PR #46 Exemplo: ajuste 46",
+                "link": "https://github.com/airbruno/yield-maker/pull/46"
+              },
+              {
+                "rotulo": "PR #60 Exemplo: ajuste 60",
+                "link": "https://github.com/airbruno/yield-maker/pull/60"
+              }
             ]
           },
           {
@@ -1949,7 +3188,8 @@
           {
             "id": "execucoes-por-feature",
             "valor": 11.03,
-            "nota": "linhas Execução: na issue mãe"
+            "nota": "linhas Execução: na issue mãe",
+            "n": 4
           },
           {
             "id": "execucoes-por-projeto",
@@ -1960,6 +3200,54 @@
                 "rotulo": "yield-maker",
                 "valor": 11
               }
+            ]
+          },
+          {
+            "id": "execucoes-por-feature-entregue",
+            "valor": 12.4,
+            "nota": "execuções de agente por feature entregue na janela: o custo de uma entrega",
+            "n": 2,
+            "anterior": 13.8,
+            "serie": [
+              14,
+              12,
+              11,
+              13,
+              12,
+              13,
+              12
+            ]
+          },
+          {
+            "id": "execucoes-por-tarefa",
+            "valor": 3.1,
+            "nota": "execuções de agente por tarefa, nas features entregues",
+            "n": 8,
+            "anterior": 3.4,
+            "serie": [
+              3.5,
+              3,
+              2.9,
+              3.3,
+              3.1,
+              3.2,
+              3
+            ]
+          },
+          {
+            "id": "ci-por-pr",
+            "valor": 0.3,
+            "nota": "tempo de CI (do início ao fim de cada execução) por PR com execução na janela",
+            "n": 11,
+            "anterior": 0.34,
+            "serie": [
+              0.3,
+              0.36,
+              0.28,
+              0.31,
+              0.29,
+              0.33,
+              0.3
             ]
           }
         ],
@@ -1989,6 +3277,93 @@
             "valor": null,
             "nota": "sem fonte ainda"
           }
+        ],
+        "funil": [
+          {
+            "id": "etapa-plano",
+            "valor": 3.2,
+            "nota": "da criação da issue mãe à primeira tarefa criada, nas features entregues",
+            "p90": 8.3,
+            "n": 2,
+            "anterior": 3.68,
+            "serie": [
+              3.01,
+              3.94,
+              2.56,
+              3.97,
+              3.62,
+              3.04,
+              3.33
+            ]
+          },
+          {
+            "id": "etapa-implementacao",
+            "valor": 2.1,
+            "nota": "da criação da tarefa à abertura do PR dela",
+            "p90": 5.5,
+            "n": 9,
+            "anterior": 2.42,
+            "serie": [
+              2.06,
+              2.42,
+              1.76,
+              2.69,
+              2.21,
+              2.08,
+              2.27
+            ]
+          },
+          {
+            "id": "etapa-revisao",
+            "valor": 2.8,
+            "nota": "da abertura do PR de tarefa ao merge na branch da feature",
+            "p90": 7.3,
+            "n": 9,
+            "anterior": 3.22,
+            "serie": [
+              2.52,
+              3.33,
+              2.46,
+              3.36,
+              3.05,
+              2.88,
+              2.8
+            ]
+          },
+          {
+            "id": "etapa-prova",
+            "valor": 4.5,
+            "nota": "da abertura do PR final ao pedido de merge (ou ao merge, quando automático)",
+            "p90": 11.7,
+            "n": 2,
+            "anterior": 5.18,
+            "serie": [
+              4.23,
+              5.54,
+              3.6,
+              5.58,
+              5.09,
+              4.27,
+              4.68
+            ]
+          },
+          {
+            "id": "etapa-merge",
+            "valor": 10,
+            "nota": "do pedido de merge ao merge do PR final; 0 quando ninguém foi marcado",
+            "p90": 26,
+            "n": 2,
+            "anterior": 11.5,
+            "serie": [
+              9.8,
+              11.5,
+              8.4,
+              12.8,
+              10.5,
+              9.9,
+              10.8
+            ]
+          }
         ]
       },
       "features": [
@@ -2000,7 +3375,8 @@
           "feitas": 3,
           "total": 3,
           "estado": "prova-falhou",
-          "detalhe": "Tentativa 1 de 2"
+          "detalhe": "Tentativa 1 de 2",
+          "atividade": "2026-12-04T08:36:00Z"
         },
         {
           "projeto": "yield-maker",
@@ -2009,7 +3385,12 @@
           "link": "https://github.com/airbruno/yield-maker/issues/19",
           "feitas": 0,
           "total": 3,
-          "estado": "aguardando-plano"
+          "estado": "aguardando-plano",
+          "atividade": "2026-12-03T20:00:00Z",
+          "previsao": {
+            "p50": 14.700000000000001,
+            "p90": 39.900000000000006
+          }
         }
       ],
       "suaVez": [
@@ -2027,13 +3408,15 @@
           "projeto": "yield-maker",
           "agente": "orquestrador",
           "alvo": "PR final #18",
-          "estado": "esperando-ci"
+          "estado": "esperando-ci",
+          "atividade": "2026-12-04T08:48:00Z"
         },
         {
           "projeto": "todos",
           "agente": "mantenedor-diario",
           "alvo": "execução diária",
-          "estado": "ativo"
+          "estado": "ativo",
+          "atividade": "2026-12-04T08:24:00Z"
         }
       ],
       "prs": [
@@ -2044,7 +3427,9 @@
           "link": "https://github.com/airbruno/yield-maker/pull/18",
           "tipo": "final",
           "estado": "prova-falhou",
-          "prova": "Prova da feature falhou; tentativa 1 de 2"
+          "prova": "Prova da feature falhou; tentativa 1 de 2",
+          "aberto": "2026-12-04T00:00:00Z",
+          "atividade": "2026-12-04T08:00:00Z"
         }
       ],
       "issues": [
@@ -2054,7 +3439,64 @@
           "emAndamento": 1,
           "revisao": 0,
           "aguardandoMerge": 0,
-          "bloqueada": 0
+          "bloqueada": 0,
+          "paradaHa": {
+            "emAndamento": 2,
+            "pronto": 20
+          }
+        }
+      ],
+      "incidentes": [
+        {
+          "tipo": "prova-falhou",
+          "projeto": "yield-maker",
+          "titulo": "Prova da feature falhou: Exemplo: taxa do mês",
+          "detalhe": "Tarefa de correção #14",
+          "link": "https://github.com/airbruno/yield-maker/issues/14",
+          "inicio": "2026-11-29T09:00:00Z",
+          "fim": "2026-11-29T21:00:00Z"
+        }
+      ],
+      "atencao": [
+        {
+          "tipo": "ci-demorado",
+          "projeto": "yield-maker",
+          "titulo": "CI \"Testes\" em curso além do normal",
+          "detalhe": "feature/15-resumo · PR #18",
+          "link": "https://github.com/airbruno/yield-maker/actions/runs/9001",
+          "desde": "2026-12-04T07:36:00Z"
+        }
+      ],
+      "batimentos": [
+        {
+          "agente": "orquestrador",
+          "execucoes": 4,
+          "ultima": "2026-12-04T04:36:00Z"
+        },
+        {
+          "agente": "revisor-de-plano",
+          "execucoes": 3,
+          "ultima": "2026-12-03T03:00:00Z"
+        },
+        {
+          "agente": "implementador",
+          "execucoes": 9,
+          "ultima": "2026-12-04T04:24:00Z"
+        },
+        {
+          "agente": "revisor",
+          "execucoes": 10,
+          "ultima": "2026-12-04T03:54:00Z"
+        },
+        {
+          "agente": "seguranca",
+          "execucoes": 2,
+          "ultima": "2026-12-02T23:00:00Z"
+        },
+        {
+          "agente": "bibliotecario-de-registro",
+          "execucoes": 2,
+          "ultima": "2026-12-02T01:00:00Z"
         }
       ]
     }

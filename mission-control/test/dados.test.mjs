@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GRUPOS, RESUMO, validar, montarEscopo, listarEscopos, formatarValor, formatarIdade, calcularTendencia, lerExemplo } from '../src/dados.mjs';
+import { GRUPOS, RESUMO, validar, montarEscopo, listarEscopos, formatarValor, formatarIdade, calcularTendencia, lerExemplo, lerMetas, metasEmTexto, avaliarMeta, METAS, exportarMarkdown, resumoDoDia, juntarHistorico, serieDoHistorico } from '../src/dados.mjs';
 
 const caminhoExemplo = fileURLToPath(new URL('../exemplo/metricas.json', import.meta.url));
 const exemplo = () => JSON.parse(readFileSync(caminhoExemplo, 'utf8'));
@@ -266,4 +266,90 @@ test('montarEscopo: no escopo de um projeto, o detalhe por projeto fica de fora'
   assert.equal(cartao(montarEscopo(exemplo(), 'geral'), 'execucoes-por-projeto').detalhe.length, 3);
   assert.deepEqual(cartao(montarEscopo(exemplo(), 'logbook'), 'execucoes-por-projeto').detalhe, []);
   assert.deepEqual(cartao(montarEscopo(exemplo(), 'logbook'), 'execucoes-ci-com-falha').detalhe, []);
+});
+
+test('metas: leitura do texto, avaliação e orçamento de erro', () => {
+  const { metas, erros } = lerMetas('autonomia = 90%\ntaxa-falha-ci: 0,2; ciclo-feature = 48\nxyz = 1\nci-externo-por-feature = 2');
+  assert.equal(metas.autonomia, 0.9);
+  assert.equal(metas['taxa-falha-ci'], 0.2);
+  assert.equal(metas['ciclo-feature'], 48);
+  assert.equal(metas['tempo-de-recuperacao'], METAS['tempo-de-recuperacao']);
+  assert.deepEqual(erros, ['xyz = 1', 'ci-externo-por-feature = 2']); // id desconhecido e métrica sem direção
+  assert.deepEqual({ ...lerMetas(metasEmTexto(METAS)).metas }, { ...METAS });
+  const def = (id) => GRUPOS.flatMap((g) => g.metricas).find((m) => m.id === id);
+  assert.deepEqual(avaliarMeta(def('taxa-falha-ci'), 0.05, 0.1), { tom: 'ok', texto: 'meta máxima 10%', orcamento: '50% do orçamento de erro usado', dentro: true });
+  assert.equal(avaliarMeta(def('taxa-falha-ci'), 0.12, 0.1).tom, 'atencao');
+  assert.equal(avaliarMeta(def('taxa-falha-ci'), 0.2, 0.1).tom, 'erro');
+  assert.equal(avaliarMeta(def('autonomia'), 0.58, 0.8).orcamento, '210% do orçamento de erro usado');
+  assert.equal(avaliarMeta(def('features-paradas'), 1, 0).tom, 'erro');
+  assert.equal(avaliarMeta(def('ciclo-feature'), null, 72), null);
+});
+
+test('visão: meta, amostra pequena sem cor, itens, funil, comparação e ocultas sem dados', () => {
+  const doc = exemplo();
+  const v = montarEscopo(doc, 'geral');
+  const cartao = (id, w = v) => w.grupos.flatMap((g) => g.cartoes).find((c) => c.id === id);
+  assert.equal(cartao('autonomia').meta.tom, 'erro');
+  assert.equal(cartao('autonomia').amostra, 'n = 12');
+  assert.equal(cartao('prs-com-falha-de-ci').itens.length, 3);
+  assert.equal(cartao('skills-criadas'), undefined);
+  assert.equal(v.funil.etapas.length, 5);
+  assert.equal(v.funil.etapas.filter((e) => e.gargalo).map((e) => e.id).join(), 'etapa-merge');
+  assert.deepEqual(v.comparacao.linhas.map((l) => l.versao), ['v6', 'v6', 'v5']);
+  assert.equal(montarEscopo(doc, 'logbook').comparacao, null);
+  assert.equal(v.incidentes[0].duracao, '7 h 00');
+  assert.equal(v.batimentos[0].nome, 'Orquestrador');
+  // amostra abaixo de 5: a variação perde a cor
+  doc.escopos.geral.metricas.confiabilidade.find((m) => m.id === 'taxa-falha-de-mudanca').n = 3;
+  const pequena = cartao('taxa-falha-de-mudanca', montarEscopo(doc, 'geral'));
+  assert.equal(pequena.amostraPequena, true);
+  assert.equal(pequena.tendencia.tom, 'neutro');
+  // metas do aparelho valem por cima das padrão
+  assert.equal(cartao('autonomia', montarEscopo(doc, 'geral', { metas: lerMetas('autonomia = 50%').metas })).meta.tom, 'ok');
+  // janela de 30 dias: o texto fala em período anterior
+  assert.equal(calcularTendencia(8, 10, 'menor', 30).texto, '▼ 20% vs período anterior');
+});
+
+test('documento antigo, sem os campos novos, continua válido e desenhável', () => {
+  const doc = exemplo();
+  delete doc.periodo.dias;
+  for (const e of Object.values(doc.escopos)) { delete e.incidentes; delete e.atencao; delete e.batimentos; delete e.metricas.funil; }
+  assert.deepEqual(validar(doc), []);
+  const v = montarEscopo(doc, 'geral');
+  assert.equal(v.funil, null);
+  assert.deepEqual([v.incidentes, v.atencao, v.batimentos], [[], [], []]);
+});
+
+test('exportação em Markdown: seções, tabela de métricas e links só do GitHub', () => {
+  const doc = exemplo();
+  doc.escopos.geral.quebrou[0].link = 'javascript:alert(1)';
+  doc.escopos.geral.quebrou[0].titulo = 'Com | barra';
+  const md = exportarMarkdown(doc, 'geral');
+  assert.match(md, /^# Mission Control: Todos os projetos/);
+  assert.match(md, /## Sua vez\n\n- \[Revisar o PR #46\]\(https:\/\/github\.com\//);
+  assert.match(md, /\| Autonomia \| 58% \(n = 12\) \|  \|  \| meta mínima 80%: fora \|/);
+  assert.ok(md.includes('- Com \\| barra:'));
+  assert.ok(!md.includes('javascript:'));
+});
+
+test('histórico local: um resumo por dia, no máximo 90, e as séries por escopo', () => {
+  const doc = exemplo();
+  const hoje = resumoDoDia(doc);
+  assert.equal(hoje.dia, '2026-12-04');
+  assert.deepEqual(hoje.escopos.geral.i, [6, 3, 1, 1, 1]);
+  assert.equal(hoje.escopos.geral.m.autonomia, 0.58);
+  assert.deepEqual(hoje.versoes, { logbook: 'v6', 'pronto-pra-linha': 'v6', 'yield-maker': 'v5' });
+  const ontem = { ...hoje, dia: '2026-12-03', versoes: { ...hoje.versoes, logbook: 'v5' } };
+  let h = juntarHistorico([ontem, { lixo: true }, { ...hoje, escopos: {} }], hoje);
+  assert.deepEqual(h.map((x) => x.dia), ['2026-12-03', '2026-12-04']);
+  assert.equal(h[1], hoje); // o resumo novo do mesmo dia vence
+  const s = serieDoHistorico(h, 'logbook');
+  assert.deepEqual(s.dias, ['03/12/2026', '04/12/2026']);
+  assert.deepEqual(s.trocas, ['', 'v6']);
+  assert.equal(s.issues[0].valores.length, 2);
+  for (let k = 0; k < 120; k += 1) h = juntarHistorico(h, { ...hoje, dia: `2027-${String(1 + Math.floor(k / 28)).padStart(2, '0')}-${String(1 + (k % 28)).padStart(2, '0')}` });
+  assert.equal(h.length, 90);
+  // janela de 30 dias: os indicadores não entram no histórico
+  doc.periodo.dias = 30;
+  assert.deepEqual(resumoDoDia(doc).escopos.geral.m, {});
 });

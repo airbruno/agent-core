@@ -152,6 +152,7 @@ test('fonte ao vivo: mudança no GitHub aparece na leitura seguinte', async () =
   const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') });
   assert.equal((await fonte.ler()).doc.escopos.demo.prs.length, 1);
   rotas['/repos/airbruno/demo/pulls'] = [];
+  rotas['/repos/airbruno/demo/issues'][0].updated_at = '2026-12-04T11:30:00Z'; // no GitHub, toda mudança mexe no updated_at: é o que a sonda vê
   assert.equal((await fonte.ler()).doc.escopos.demo.prs.length, 0);
 });
 
@@ -296,4 +297,93 @@ test('PR aberto antigo continua aparecendo; tarefa antiga citada pela mãe é li
   assert.equal(r.ok, true, r.mensagem);
   assert.ok(r.doc.escopos.demo.prs.some((p) => p.numero === 5));
   assert.equal(r.doc.escopos.demo.features[0].feitas, 1);
+});
+
+test('github: pedido que não responde vira erro de rede pelo tempo limite; abortar larga os pedidos', async () => {
+  const preso = (url, op) => new Promise((_, falha) => { op.signal.addEventListener('abort', () => falha(new DOMException('abortado', 'AbortError'))); });
+  const e = await criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 20 }).get('/x').catch((x) => x);
+  assert.equal(e.codigo, 'rede');
+  assert.match(e.message, /demorou/);
+  const gh = criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 60_000 });
+  const pedido = gh.get('/x').catch((x) => x);
+  gh.abortar();
+  assert.equal((await pedido).codigo, 'rede');
+});
+
+test('github: 401 marca o token como recusado; 403 não', async () => {
+  const com = (status) => criarGitHub({ token: 't', fetchFn: async () => resp(status, {}) }).get('/x').catch((e) => e);
+  assert.equal((await com(401)).recusado, true);
+  assert.equal((await com(403)).recusado, false);
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: async () => resp(401, {}) }).ler();
+  assert.equal(r.recusado, true);
+});
+
+test('fonte ao vivo: sem mudança na sonda, o projeto é pulado e o documento do mesmo minuto é reaproveitado', async () => {
+  const { fetchFn, pedidos, rotas } = githubFalso();
+  let agora = new Date('2026-12-04T12:00:00Z');
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora: () => agora });
+  const r1 = await fonte.ler();
+  assert.equal(r1.uso.ciclo.lidos, 1);
+  const antes = pedidos.length;
+  const r2 = await fonte.ler();
+  assert.equal(r2.igual, true);
+  assert.equal(r2.doc, r1.doc);
+  assert.deepEqual([r2.uso.ciclo.lidos, r2.uso.ciclo.pulados], [0, 1]);
+  assert.equal(pedidos.length - antes, 2, 'só as duas sondas'); // issues e actions/runs
+  // outro minuto: recalcula (as idades andam), ainda sem reler o projeto
+  agora = new Date('2026-12-04T12:01:10Z');
+  const r3 = await fonte.ler();
+  assert.equal(r3.igual, undefined);
+  assert.equal(r3.uso.ciclo.pulados, 1);
+  assert.notEqual(r3.doc.geradoEm, r1.doc.geradoEm);
+  // mudou no GitHub: a sonda vê e o projeto é relido, com os ETags antigos ainda valendo
+  rotas['/repos/airbruno/demo/issues'][0].updated_at = '2026-12-04T12:01:30Z';
+  const r4 = await fonte.ler();
+  assert.equal(r4.uso.ciclo.lidos, 1);
+  assert.ok(r4.uso.ciclo.semCusto > 0);
+  // "Atualizar" relê tudo mesmo sem mudança; depois de 5 minutos também
+  assert.equal((await fonte.ler({ completo: true })).uso.ciclo.lidos, 1);
+  agora = new Date('2026-12-04T12:08:00Z');
+  assert.equal((await fonte.ler()).uso.ciclo.lidos, 1);
+});
+
+test('fonte ao vivo: janela de 30 dias muda o período e a série', async () => {
+  const { fetchFn } = githubFalso();
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, dias: 30, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.equal(r.doc.periodo.dias, 30);
+  assert.equal(r.doc.periodo.inicio, '2026-11-04');
+  assert.equal(r.doc.escopos.demo.metricas.vazao[0].serie.length, 10);
+  assert.equal(r.doc.projetos[0].versao, 'v5');
+});
+
+test('token sem Contents: com a lista de repositórios, o projeto usa a branch padrão e as configurações do aparelho', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo'] = { ...rotas['/repos/airbruno/demo'], default_branch: 'main' };
+  const semContents = async (url, op) => (new URL(url).pathname.endsWith('/contents/config.md') ? resp(403, { message: 'Resource not accessible by personal access token' }, { 'x-ratelimit-remaining': '4000' }) : fetchFn(url, op));
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: semContents, ciExterno: ['Demo'], agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.equal(r.doc.projetos[0].id, 'demo');
+  assert.equal(r.doc.projetos[0].versao, undefined);
+  assert.ok(r.avisos.some((a) => a.includes('config.md')));
+  assert.equal(r.doc.escopos.demo.prs[0].tipo, 'final');
+  // sem a lista, a descoberta precisa do config.md: o erro de acesso aparece
+  rotas['/user/repos'] = [rotas['/repos/airbruno/demo']];
+  const s = await criarFonte({ token: 't', dono: 'airbruno', repos: [], fetchFn: semContents }).ler();
+  assert.equal(s.erro, 'token');
+});
+
+test('repositório público: com a lista de bots, só os bots listados contam', async () => {
+  const leitura = async (bots) => {
+    const { fetchFn, rotas, comentario } = githubFalso();
+    rotas['/repos/airbruno/demo'] = { ...rotas['/repos/airbruno/demo'], private: false };
+    rotas['/repos/airbruno/demo/issues'] = rotas['/repos/airbruno/demo/issues'].map((i) => ({ ...i, user: { login: 'airbruno' }, author_association: 'OWNER' }));
+    rotas['/repos/airbruno/demo/pulls'] = rotas['/repos/airbruno/demo/pulls'].map((p) => ({ ...p, user: { login: 'airbruno' }, author_association: 'OWNER' }));
+    rotas['/repos/airbruno/demo/issues/comments'] = [{ ...comentario(2, 'Execução: revisor'), user: { login: 'estranho[bot]' }, author_association: 'NONE' }];
+    const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, bots, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+    return r.doc.escopos.demo.batimentos.map((b) => b.agente);
+  };
+  assert.deepEqual(await leitura([]), ['revisor']);
+  assert.deepEqual(await leitura(['agentes[bot]']), []);
+  assert.deepEqual(await leitura(['Estranho[bot]']), ['revisor']);
 });
