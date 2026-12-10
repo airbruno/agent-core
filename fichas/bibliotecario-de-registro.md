@@ -33,7 +33,7 @@ Lê o PR e o vault; escreve no vault só por PR; comenta na issue mãe; escreve 
 - Escrever no vault só numa branch que não é a principal dele, pela cópia local com git ou pela API, e abrir o PR.
 - Quando uma decisão muda: criar nota nova e marcar a antiga como substituída, com link.
 - Decidir caso a caso o que vira skill.
-- Ao terminar, comentar na issue mãe uma linha `Registro no vault: <link do PR de notas>`, ou `Registro no vault: nada a registrar`.
+- Ao terminar, comentar na issue mãe uma linha `Registro no vault: <link do PR de notas>`, ou `Registro no vault: nada a registrar` quando rodou e não achou o que registrar. Quando o PR diz "Nada novo a registrar.", ele não roda e ninguém comenta.
 
 ## Formato do vault
 
