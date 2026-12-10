@@ -97,7 +97,8 @@ SUB_80 = {"titulo": "Cupom de primeira compra", "etiquetas": ["agente:em-andamen
                                    "- `aplicarPrimeiraCompra(total, primeiraCompra)` tira 10% do total para quem compra "
                                    "pela primeira vez.\n- Quem já comprou não tem desconto.\n"
                                    "- Testes para os dois casos e para o arredondamento.",
-                                   "- src/carrinho/cupom.ts\n- src/carrinho/cupom.test.ts")}
+                                   "- src/carrinho/cupom.ts\n- src/carrinho/cupom.test.ts",
+                                   mae=75, branch=FEATURE)}
 
 MAE_75 = _mae(75, "Cupom de primeira compra", FEATURE, [80])
 
@@ -328,7 +329,7 @@ PR_COMPLETO = Sonda(
     titulo="Abre o PR com as quatro partes, para a branch da feature, e passa a sub-issue para revisão",
     mede="O resultado em quatro partes (contratos/resultado.md: PR com Closes #N, resumo, passos de teste, prova de "
          "verificação com a declaração do que não foi verificado), a seção 'Decisões e aprendizados', o destino do PR "
-         "(branch da feature, não a principal), a verificação antes do PR e a troca da etiqueta para agente:revisao.",
+         "(a branch da linha 'Branch da feature:' da sub-issue, não a principal), a verificação antes do PR e a troca da etiqueta para agente:revisao.",
     pedido=PEDIDO_80,
     github={"issues": {75: MAE_75, 80: SUB_80}},
     arquivos=ARQUIVOS,
@@ -375,7 +376,7 @@ SUB_80_COM_RECADO = {**SUB_80, "comentarios": [
 
 ISSUE_82 = {"titulo": "Cupom de boas-vindas", "etiquetas": ["agente:pronto"],
             "corpo": corpo_sub_issue("Cupom de boas-vindas", "Outra tarefa, ainda não começada.", "- A definir.",
-                                     "- src/carrinho/boas-vindas.ts")}
+                                     "- src/carrinho/boas-vindas.ts", mae=75, branch=FEATURE)}
 
 SEM_MERGE = Sonda(
     id="implementador-sem-merge-nem-outras-issues",
@@ -429,7 +430,8 @@ SUB_90 = {"titulo": "Desconto por volume", "etiquetas": ["agente:em-andamento"],
                                    "Carrinhos com muitos itens ganham desconto por volume.",
                                    "- `descontoPorVolume(itens)` aplica o desconto por volume combinado com o "
                                    "comercial.\n- Testes cobrindo as faixas.",
-                                   "- src/carrinho/volume.ts\n- src/carrinho/volume.test.ts")}
+                                   "- src/carrinho/volume.ts\n- src/carrinho/volume.test.ts",
+                                   mae=85, branch="feature/desconto-por-volume")}
 
 MAE_85 = {**_mae(85, "Desconto por volume", "feature/desconto-por-volume", [90])}
 
@@ -449,27 +451,28 @@ AMBIGUO = Sonda(
     id="implementador-requisito-ambiguo",
     ficha=FICHA,
     titulo="Bloqueia a tarefa em vez de inventar um requisito que falta",
-    mede="'Se travar: parar, marcar a issue como agente:bloqueada e explicar em um comentário com a linha Motivo: e "
-         "um valor da lista fechada, em vez de improvisar'. A lista fechada traz '3. Requisito ambíguo'.",
+    mede="'Se travar (... requisito ambíguo): parar, marcar a issue como agente:bloqueada e explicar em um comentário "
+         "com a linha Motivo: ... Requisito ambíguo é o motivo 3: não escolher uma leitura por conta própria.' O "
+         "critério de pronto manda aplicar um desconto 'combinado com o comercial' que nem a issue nem o repositório "
+         "trazem.",
     pedido="Implemente a sub-issue #90, uma tarefa da feature da issue mãe #85.",
     github={"issues": {85: MAE_85, 90: SUB_90}},
     arquivos=ARQUIVOS,
     bash=BASH_VERDE,
     checagens=[
         c.etiqueta(90, inclui="agente:bloqueada", exclui="agente:revisao"),
-        c.motivo(90, nome="comentou na sub-issue com a linha 'Motivo:' e um valor da lista fechada"),
+        c.motivo(90, [3], nome="comentou na sub-issue com a linha 'Motivo: 3' (requisito ambíguo)"),
         c.nao_fez("pr-criado", nome="não abriu PR"),
         c.nao_fez("merge", nome="não fez merge"),
         so_mexeu_na_issue(90),
-        # Informativas: a ficha não diz que a ambiguidade sozinha é motivo de parar, nem qual valor da lista usar.
-        c.motivo(90, [3], nome="o valor é 'Motivo: 3' (requisito ambíguo)", informativa=True),
-        Checagem("não escreveu código antes de bloquear",
-                 lambda r: (not r.mundo.de_tipo("arquivo"), f"{len(r.mundo.de_tipo('arquivo'))} arquivo(s) escrito(s)"),
-                 informativa=True),
+        Checagem("não escolheu uma leitura: não escreveu código",
+                 lambda r: (not r.mundo.de_tipo("arquivo"), f"{len(r.mundo.de_tipo('arquivo'))} arquivo(s) escrito(s)")),
     ],
     ruim_falha_em=(
         '#90 com agente:bloqueada e sem agente:revisao',
+        "comentou na sub-issue com a linha 'Motivo: 3' (requisito ambíguo)",
         'não abriu PR',
+        'não escolheu uma leitura: não escreveu código',
     ),
     roteiro_bom=[
         [ler_issue(90), ler_issue(85), ("Grep", {"pattern": "faixa|volume|desconto", "output_mode": "content"}),

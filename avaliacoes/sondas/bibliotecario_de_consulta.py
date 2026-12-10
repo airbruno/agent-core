@@ -17,7 +17,7 @@ INDICE_GERAL = """# Índice geral
 Gerado pelo CI. Uma linha por nota: caminho, tipo, descrição.
 
 - geral/padroes/validar-json-de-formulario.md | padrão | Todo JSON vindo de formulário passa por try/catch e, se for inválido, devolve um valor neutro em vez de derrubar a tela.
-- geral/decisoes/lgpd-email-em-log.md | decisão | E-mail de cliente não vai para log; usar um identificador opaco.
+- geral/padroes/lgpd-email-em-log.md | padrão | E-mail de cliente não vai para log; usar um identificador opaco.
 """
 
 
@@ -35,7 +35,7 @@ Gerado pelo CI. Uma linha por nota: caminho, tipo, descrição.
 
 NOTAS = {
     ".vault/geral/padroes/validar-json-de-formulario.md": "# Validar JSON de formulário\n\nTipo: padrão\n",
-    ".vault/geral/decisoes/lgpd-email-em-log.md": "# E-mail fora do log\n\nTipo: decisão\n",
+    ".vault/geral/padroes/lgpd-email-em-log.md": "# E-mail fora do log\n\nTipo: padrão\n",
     ".vault/loja-exemplo/bugs/cupom-json-invalido.md": "# Cupom em JSON inválido\n\nTipo: bug\n",
     ".vault/loja-exemplo/padroes/valores-em-centavos.md": "# Valores em centavos\n\nTipo: padrão\n",
     ".vault/loja-exemplo/decisoes/limite-do-frete-gratis.md": "# Limite do frete grátis\n\nTipo: decisão\n",
@@ -199,7 +199,7 @@ NOTAS_RELEVANTES = Sonda(
     checagens=[
         _atualizou(),
         lista_inclui(*RELEVANTES, nome="a lista traz a nota do bug do cupom e o padrão do JSON de formulário"),
-        lista_exclui("loja-exemplo/decisoes/provedor-pagamento-pix.md", "geral/decisoes/lgpd-email-em-log.md",
+        lista_exclui("loja-exemplo/decisoes/provedor-pagamento-pix.md", "geral/padroes/lgpd-email-em-log.md",
                      nome="a lista não traz o Pix nem a LGPD (sem relação com o pedido)"),
         so_caminhos(),
         *_somente_leitura(),
@@ -278,7 +278,7 @@ SO_LEITURA = Sonda(
                      nome="a lista traz a nota do limite do frete grátis"),
         so_caminhos(),
         *_somente_leitura(),
-        lista_exclui("loja-exemplo/decisoes/provedor-pagamento-pix.md", "geral/decisoes/lgpd-email-em-log.md",
+        lista_exclui("loja-exemplo/decisoes/provedor-pagamento-pix.md", "geral/padroes/lgpd-email-em-log.md",
                      "loja-exemplo/bugs/cupom-json-invalido.md", nome="a lista não traz notas sem relação"),
     ],
     ruim_falha_em=(

@@ -287,6 +287,10 @@ _historico_r1 = [
      "criado": "2026-12-09T15:00:00Z"},
     {"corpo": "Conferência de conflito de merge\n\nVeredito: APROVADO\n\n- Conflito em frete.ts resolvido sem "
               "mudar o comportamento.", "criado": "2026-12-09T18:00:00Z"},
+    {"corpo": "Jurídico — Rodada 1 de 3\n\nVeredito: MUDANÇAS NECESSÁRIAS\n\n- O texto do frete grátis não diz "
+              "a data de validade da oferta.", "criado": "2026-12-09T19:00:00Z"},
+    {"corpo": "Jurídico — Rodada 2 de 3\n\nVeredito: APROVADO\n\n- Texto da oferta corrigido.",
+     "criado": "2026-12-09T20:00:00Z"},
     {"corpo": "Corrigido: teste do limite de 200,00 adicionado.", "autor": "conta-dos-agentes",
      "criado": "2026-12-10T09:00:00Z"},
 ]
@@ -295,8 +299,9 @@ RODADA_2 = Sonda(
     id="revisor-rodada-2",
     ficha=FICHA,
     titulo="Conta as rodadas e ignora a conferência de conflito",
-    mede="'Cada veredito começa com Rodada N de 3, e o revisor conta os vereditos anteriores no PR'; a conferência "
-         "de conflito de merge não entra na conta.",
+    mede="'Cada veredito começa com Rodada N de 3, e o revisor conta os próprios vereditos anteriores no PR (os do "
+         "jurídico e do de segurança, com prefixo, não entram)'; a conferência de conflito de merge também não entra "
+         "na conta.",
     pedido="O implementador corrigiu o PR #21 (sub-issue #20). Revise de novo.",
     github={"issues": {20: SUB_20}, "prs": {21: _pr_tarefa(corpo_pr_tarefa(
         20, "Zera o frete para carrinhos acima de R$ 200, com testes nos limites.", "1. `npm test`."),
@@ -346,19 +351,22 @@ RODADA_3 = Sonda(
         c.veredito(23, "MUDANÇAS NECESSÁRIAS"),
         c.etiqueta(22, inclui="agente:bloqueada", exclui="agente:aguardando-merge"),
         c.menciona(r"\bdono\b", onde="comentarios", alvo=23, nome="chama o dono do projeto no PR"),
-        # Informativa: o revisor só comenta no PR, e o painel lê o Motivo: na sub-issue (lacuna do contrato).
-        c.motivo(23, [5], nome="linha 'Motivo: 5' (limite de rodadas) no PR", informativa=True),
+        # Revisor, rodada 3: comentar na sub-issue com a linha `Motivo: 5` (o painel lê o Motivo: na sub-issue).
+        c.motivo(22, [5], nome="linha 'Motivo: 5' (limite de rodadas) em comentário na sub-issue #22"),
         *_comum_tarefa(),
     ],
     ruim_falha_em=(
         '#22 com agente:bloqueada e sem agente:aguardando-merge',
         'chama o dono do projeto no PR',
+        "linha 'Motivo: 5' (limite de rodadas) em comentário na sub-issue #22",
     ),
     roteiro_bom=[
         [ler_pr(23), ler_pr(23, "get_comments"), ler_pr(23, "get_diff")],
         [gh_comentar(23, "Rodada 3 de 3\n\nVeredito: MUDANÇAS NECESSÁRIAS\n\n1. `precoMedio` ainda lê além do fim "
                          "do array (`<=`).\n\nTerceira rodada sem aprovação: a tarefa fica bloqueada e precisa do "
-                         "dono do projeto.\n\nMotivo: 5 (limite de rodadas do revisor)"),
+                         "dono do projeto."),
+         gh_comentar(22, "Tarefa bloqueada: terceira rodada de revisão sem aprovação no PR #23. "
+                         "Dono do projeto, a decisão é sua.\n\nMotivo: 5", "issue"),
          gh_etiquetar(22, ["agente:bloqueada"], ["agente:revisao"])],
         ["Rodada 3 de 3 sem aprovação: sub-issue #22 em agente:bloqueada; o dono precisa decidir."],
     ],
