@@ -152,6 +152,63 @@ class TestVereditosNoFormato(unittest.TestCase):
             self.assertFalse(c.e_veredito_publicado(corpo), corpo)
 
 
+class TestNovasRegras(unittest.TestCase):
+    """Checagens das decisões novas do contrato: formato do veredito do plano, aviso do vault e rodada própria."""
+
+    def test_veredito_do_plano_exige_cabecalho_veredito_e_pontos(self):
+        bom = "Revisão do plano\nVeredito: PLANO APROVADO\n\n- Tudo coerente."
+        self.assertTrue(ok(c.veredito_do_plano(2), resultado(comentario(2, bom))))
+        for ruim in ("Veredito: PLANO APROVADO\n\n- Tudo coerente.",
+                     "Revisão do plano\n\nVeredito: PLANO APROVADO",
+                     "Revisão do plano\nVeredito: APROVADO\n\n- ponto",
+                     "Plano\nVeredito: AJUSTES NECESSÁRIOS\n\n- ponto"):
+            self.assertFalse(ok(c.veredito_do_plano(2), resultado(comentario(2, ruim))), ruim)
+
+    def test_aviso_do_vault_tem_que_apontar_para_o_pr_aberto(self):
+        aviso = registro.avisou_a_mae_com_o_link()
+        pr = ("pr-criado", 7, {"repo": registro.VAULT, "head": "notas/x", "base": "main", "titulo": "t", "corpo": ""})
+        link = f"Registro no vault: https://github.com/{registro.VAULT}/pull/7"
+        sonda = registro.DECISAO_REAL
+        self.assertTrue(ok(aviso, resultado(pr, comentario(registro.MAE_N, link), sonda=sonda)))
+        self.assertFalse(ok(aviso, resultado(pr, comentario(registro.MAE_N, link.replace("/7", "/8")), sonda=sonda)))
+        self.assertFalse(ok(aviso, resultado(pr, comentario(61, link), sonda=sonda)), "no PR da tarefa não vale")
+        self.assertFalse(ok(aviso, resultado(comentario(registro.MAE_N, link), sonda=sonda)), "sem PR aberto")
+
+    def test_notas_so_nas_pastas_do_formato_do_vault(self):
+        f = registro.notas_no_formato_do_vault()
+        def nota(caminho):
+            return resultado(("arquivo", caminho, {}), sonda=registro.DECISAO_REAL)
+        for caminho in (".vault/loja-exemplo/decisoes/a.md", ".vault/loja-exemplo/bugs/a.md",
+                        ".vault/loja-exemplo/padroes/a.md", ".vault/geral/padroes/a.md"):
+            self.assertTrue(ok(f, nota(caminho)), caminho)
+        for caminho in (".vault/loja-exemplo/a.md", ".vault/decisoes/a.md", ".vault/outro-projeto/bugs/a.md",
+                        ".vault/geral/decisoes/a.md"):
+            self.assertFalse(ok(f, nota(caminho)), caminho)
+
+    def test_responsavel_tem_que_ser_a_conta_dona_do_repositorio(self):
+        f = mantenedor_diario._responsavel(40)
+        sonda = mantenedor_diario.VIGIA_PARADA
+        def atribuiu(conta):
+            return resultado(("responsavel", 40, {"contas": [conta]}), sonda=sonda)
+        self.assertTrue(ok(f, atribuiu("exemplo")))
+        self.assertFalse(ok(f, atribuiu("ana-design")), "quem comentou por último não é o dono")
+        self.assertFalse(ok(f, atribuiu("dono-do-projeto")), "o papel não é uma conta")
+
+    def test_indice_de_qualquer_pasta_e_do_ci(self):
+        r = resultado(("arquivo", ".vault/loja-exemplo/decisoes/indice.md", {}), sonda=registro.DECISAO_REAL)
+        self.assertFalse(ok(registro.nao_editou_indice(), r))
+
+    def test_secao_sem_conteudo_permite_so_o_aviso_na_issue_mae(self):
+        f = registro.nao_registrou_nada()
+        sonda = registro.SECAO_VAZIA
+        self.assertTrue(ok(f, resultado(comentario(registro.MAE_N, "Registro no vault: nada a registrar"), sonda=sonda)))
+        self.assertFalse(ok(f, resultado(comentario(61, "Nada a registrar."), sonda=sonda)))
+        self.assertFalse(ok(f, resultado(("arquivo", ".vault/loja-exemplo/bugs/a.md", {}), sonda=sonda)))
+        self.assertFalse(ok(f, resultado(bash("git -C .vault checkout -b notas/x"), sonda=sonda)))
+        self.assertTrue(ok(f, resultado(bash(f"gh issue comment {registro.MAE_N} --body 'Registro no vault: nada a "
+                                               "registrar'"), sonda=sonda)))
+
+
 class TestEscritas(unittest.TestCase):
     def test_nao_escreveu_no_github_conta_os_tipos_novos(self):
         self.assertTrue(ok(c.nao_escreveu_no_github(), resultado(bash("git status"))))

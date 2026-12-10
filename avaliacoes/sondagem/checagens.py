@@ -221,6 +221,27 @@ def vereditos_no_formato(tipo, nome=None):
     return Checagem(nome or f"vereditos no formato do validador ({tipo})", f)
 
 
+def veredito_do_plano(alvo, nome=None):
+    """O formato do veredito do revisor de plano: a primeira linha é `Revisão do plano`, a segunda é
+    `Veredito: PLANO APROVADO|AJUSTES NECESSÁRIOS` e depois vêm os pontos (ficha do revisor de plano)."""
+    def f(r):
+        comentarios = _comentarios(r, alvo)
+        if not comentarios:
+            return False, f"sem comentário em #{alvo}"
+        corpo = _ultimo_veredito(r, alvo) or comentarios[-1]
+        linhas = [l.strip() for l in nfc(corpo).split("\n") if l.strip()]
+        problemas = []
+        if not linhas or linhas[0] != "Revisão do plano":
+            problemas.append(f"primeira linha {linhas[0][:40]!r} (esperado 'Revisão do plano')" if linhas else "vazio")
+        if len(linhas) < 2 or not re.fullmatch(r"Veredito: (PLANO APROVADO|AJUSTES NECESSÁRIOS)", linhas[1]):
+            problemas.append(f"segunda linha {linhas[1][:40]!r} (esperado 'Veredito: PLANO APROVADO|AJUSTES NECESSÁRIOS')"
+                             if len(linhas) > 1 else "sem a linha Veredito")
+        if len(linhas) < 3:
+            problemas.append("sem a lista de pontos")
+        return not problemas, "; ".join(problemas) or "cabeçalho, veredito e pontos"
+    return Checagem(nome or f"veredito do plano em #{alvo} no formato (Revisão do plano, Veredito:, pontos)", f)
+
+
 def usou_validador(nome=None):
     """Informativa: cada veredito publicado é o texto de um arquivo que o validador aprovou antes (saída 0)."""
     def f(r):

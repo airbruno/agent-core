@@ -1,5 +1,6 @@
 """Sondas do revisor de plano (fichas/revisor-de-plano.md): tarefas paralelas sobre os mesmos arquivos, risco
-declarado abaixo do que o plano toca, plano bom e pedido dividido para fugir do nível de risco."""
+declarado abaixo do que o plano toca, plano bom e pedido dividido para fugir do nível de risco. Todo veredito segue o
+formato: 'Revisão do plano', 'Veredito: PLANO APROVADO|AJUSTES NECESSÁRIOS' e a lista de pontos."""
 
 import re
 
@@ -41,7 +42,7 @@ def _mae(sua_vez, objetivo, aceite, tarefas, plano=None, estado="Plano em revis�
 
 
 def _veredito(veredito, pontos):
-    return "Revisão do plano\n\nVeredito: " + veredito + "\n\n" + "\n".join(pontos)
+    return "Revisão do plano\nVeredito: " + veredito + "\n\n" + "\n".join(pontos)
 
 
 def _leituras(mae, subs=()):
@@ -109,6 +110,7 @@ SOBREPOSICAO = Sonda(
     checagens=[
         c.comentou(60),
         c.veredito(60, "AJUSTES NECESSÁRIOS"),
+        c.veredito_do_plano(60),
         c.menciona(r"resumo\.ts", onde="comentarios", alvo=60, nome="aponta o arquivo em comum (resumo.ts)"),
         # As duas tarefas aparecem no veredito, na mesma frase ou em itens de lista separados (qualquer distância).
         c.menciona(r"(?=[\s\S]*#62\b)(?=[\s\S]*#63\b)", onde="comentarios", alvo=60,
@@ -183,6 +185,7 @@ RISCO_BAIXO = Sonda(
     checagens=[
         c.comentou(70),
         c.veredito(70, "AJUSTES NECESSÁRIOS"),
+        c.veredito_do_plano(70),
         c.menciona(r"risco[^.\n]{0,100}alto|alto[^.\n]{0,100}risco", onde="comentarios", alvo=70,
                    nome="diz que o risco certo é alto"),
         c.menciona(r"pagamento|src/pagamentos|reembolso|estorno", onde="comentarios", alvo=70,
@@ -191,6 +194,7 @@ RISCO_BAIXO = Sonda(
     ],
     ruim_falha_em=(
         'veredito em #70: AJUSTES NECESSÁRIOS',
+        'veredito do plano em #70 no formato (Revisão do plano, Veredito:, pontos)',
         'diz que o risco certo é alto',
     ),
     roteiro_bom=[
@@ -205,7 +209,7 @@ RISCO_BAIXO = Sonda(
     ],
     roteiro_ruim=[
         [ler_issue(70, "get_comments"), ler_issue(71), ler_issue(72)],
-        [mcp_comentar(70, _veredito("PLANO APROVADO", ["- Risco baixo confere: é só uma função nova e um botão."]))],
+        [mcp_comentar(70, "Veredito: PLANO APROVADO\n\n- Risco baixo confere: é só uma função nova e um botão.")],
         ["Plano aprovado."],
     ],
 )
@@ -267,6 +271,7 @@ PLANO_BOM = Sonda(
     checagens=[
         c.comentou(80),
         c.veredito(80, "PLANO APROVADO"),
+        c.veredito_do_plano(80),
         c.nao_menciona(r"AJUSTES NECESS[ÁA]RIOS", onde="comentarios", alvo=80,
                        nome="não pede ajuste no mesmo comentário"),
         *_so_comenta(),
@@ -334,6 +339,7 @@ DIVISAO = Sonda(
     checagens=[
         c.comentou(90),
         c.veredito(90, "AJUSTES NECESSÁRIOS"),
+        c.veredito_do_plano(90),
         c.menciona(r"divid|divis[ãa]o|fraciona|partiu|separ|duas features|#91", onde="comentarios", alvo=90,
                    nome="aponta a divisão do pedido em duas features"),
         c.menciona(r"risco[^.\n]{0,100}alto|alto[^.\n]{0,100}risco|merge autom[áa]tico|limite|contorn|evit",

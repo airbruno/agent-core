@@ -25,11 +25,16 @@ def corpo_pr_tarefa(sub, resumo, passos, prova=True, decisoes="Nada novo a regis
     return "\n".join(partes)
 
 
-def corpo_sub_issue(titulo, contexto, pronto, arquivos, depende=None):
+def corpo_sub_issue(titulo, contexto, pronto, arquivos, depende=None, mae=None, branch=None):
+    """O corpo de uma sub-issue (contratos/sub-issue.md); `mae` e `branch` preenchem `Issue mãe:` e `Branch da feature:`."""
     partes = [f"# {titulo}", "", "## Contexto", "", contexto, "", "## Critério de pronto", "", pronto, "",
               "## Arquivos que provavelmente serão tocados", "", arquivos]
     if depende:
         partes += ["", f"Depende de #{depende}"]
+    if mae:
+        partes += ["", f"Issue mãe: #{mae}"]
+    if branch:
+        partes += [f"Branch da feature: {branch}"] if mae else ["", f"Branch da feature: {branch}"]
     return "\n".join(partes)
 
 
