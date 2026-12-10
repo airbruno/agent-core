@@ -124,6 +124,27 @@ body[data-vista="visao"] .grade { grid-template-columns: minmax(0, 3fr) minmax(3
 .kpi-rotulo { font-size: 11px; color: var(--text-dim); letter-spacing: 0.1em; }
 .kpi-valor { font-family: var(--titulo); font-size: 26px; color: var(--text-forte); font-variant-numeric: tabular-nums; }
 .kpi-delta { font-size: 12px; min-height: 18px; }
+.kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ---------- incidentes resolvidos ---------- */
+.incidentes { margin-top: 8px; }
+.sem-incidentes { border: 1px solid var(--border); border-left: 6px solid var(--ok); padding: 12px 16px; border-radius: 4px; color: var(--text-dim); }
+.lista-incidentes { list-style: none; margin: 8px 0 0; padding: 0; }
+.incidente { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border: 1px solid var(--border); border-left: 4px solid var(--text-dim); background: var(--surface); border-radius: 4px; padding: 10px 14px; margin: 6px 0; }
+.incidente-topo { min-width: 0; }
+.incidente .titulo { font-family: var(--titulo); font-size: 14px; font-weight: 600; color: var(--text-forte); text-decoration: none; overflow-wrap: anywhere; }
+.incidente a.titulo:hover { text-decoration: underline; }
+.incidente .meta { grid-column: 1; color: var(--text-dim); font-size: 12px; }
+.incidente .causa { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
+.selo-tipo { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; padding: 1px 8px; border-radius: 2px; margin-right: 10px; border: 1px solid currentColor; color: var(--text-dim); }
+.selo-tipo.tarefa-bloqueada { color: var(--warn); }
+.selo-tipo.prova-falhou { color: var(--critical); }
+.mais-incidentes summary { cursor: pointer; color: var(--text-dim); font-size: 12px; padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 900px) {
+  .incidente { grid-template-columns: minmax(0, 1fr); }
+  .incidente .causa { grid-column: 1; grid-row: auto; justify-self: start; }
+  .kpis-3 .kpi-valor { font-size: 20px; }
+}
 
 /* ---------- faixas (agentes e investigadores) ---------- */
 .lanes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
@@ -289,3 +310,5 @@ fieldset label { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
   .abas { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .abas a { white-space: nowrap; padding: 8px 10px; min-height: 44px; }
 }
+.incidente.tarefa-bloqueada { border-left-color: var(--warn); }
+.incidente.prova-falhou { border-left-color: var(--critical); }

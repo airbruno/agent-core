@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { separarSSE, criarMontagem, paraEcoar, chamar, montarPedido, ErroClaude, custo, somarUso, chaveValida, API_CLAUDE } from '../sre/src/claude.mjs';
 import { rodarAgente, delegar, validarEntrada, acrescentarUsuario } from '../sre/src/agente.mjs';
-import { paginasAbertas, estadoDosProjetos, repoDoProjeto, eventosDoPainel, filtrarEventos, executarFerramenta, FERRAMENTAS_COMANDANTE,
+import { paginasAbertas, incidentesResolvidos, perguntaDoIncidente, estadoDosProjetos, repoDoProjeto, eventosDoPainel, filtrarEventos, executarFerramenta, FERRAMENTAS_COMANDANTE,
   FERRAMENTAS_INVESTIGADOR, nomeDeArquivo, caminhoDoCadernoValido, decodificarConteudo, mergesDeExemplo, diffDoPr } from '../sre/src/ferramentas.mjs';
 import { analisarMarkdown, trechos } from '../sre/src/markdown.mjs';
 
@@ -339,4 +339,38 @@ test('Markdown: tabela, lista, código, citação e link só para o GitHub', () 
   assert.deepEqual(ult.find((t) => t.t === 'link'), { t: 'link', v: 'PR', href: 'https://github.com/a/b/pull/1' });
   assert.ok(!ult.some((t) => String(t.href ?? '').startsWith('javascript')));
   assert.deepEqual(trechos('a *b* c'), [{ t: 'texto', v: 'a ' }, { t: 'enfase', v: 'b' }, { t: 'texto', v: ' c' }]);
+});
+
+test('incidentes resolvidos: ordem, duração, MTTR, o mais longo e contagens', () => {
+  const d = { periodo: { dias: 7 }, escopos: { geral: { incidentes: [
+    { tipo: 'tarefa-bloqueada', projeto: 'a', titulo: 'T1', link: 'https://github.com/x/a/issues/5', inicio: '2026-12-01T00:00:00Z', fim: '2026-12-01T02:00:00Z' },
+    { tipo: 'prova-falhou', projeto: 'b', titulo: 'T2', link: 'https://github.com/x/b/issues/9', inicio: '2026-12-02T00:00:00Z', fim: '2026-12-02T10:00:00Z' },
+    { tipo: 'tarefa-bloqueada', projeto: 'a', titulo: 'T3', link: 'https://github.com/x/a/issues/7', inicio: '2026-12-03T00:00:00Z', fim: '2026-12-03T04:00:00Z' },
+    { tipo: 'tarefa-bloqueada', projeto: 'a', titulo: 'ruim', link: '', inicio: 'x', fim: '2026-11-30T00:00:00Z' },
+  ] } } };
+  const { itens, resumo } = incidentesResolvidos(d);
+  assert.deepEqual(itens.map((i) => i.titulo), ['T3', 'T2', 'T1', 'ruim']);
+  assert.deepEqual(itens.map((i) => i.horas), [4, 10, 2, null]);
+  assert.equal(resumo.total, 4);
+  assert.equal(resumo.mttrHoras, 4);
+  assert.equal(resumo.maisLongoHoras, 10);
+  assert.deepEqual(resumo.porProjeto, [{ id: 'a', n: 3 }, { id: 'b', n: 1 }]);
+  assert.deepEqual(resumo.porTipo, [{ id: 'tarefa-bloqueada', n: 3 }, { id: 'prova-falhou', n: 1 }]);
+  assert.equal(resumo.dias, 7);
+  assert.match(perguntaDoIncidente(itens[0]), /incidente a#7 \(tarefa-bloqueada: T3\)/);
+  const vazio = incidentesResolvidos({ escopos: { geral: {} } });
+  assert.equal(vazio.resumo.total, 0);
+  assert.equal(vazio.resumo.mttrHoras, null);
+});
+
+test('a ferramenta listar_incidentes devolve o resumo e filtra por projeto', async () => {
+  const ctx = { doc, sessoes: [], dono: null, gh: null, agora: () => Date.parse(doc.geradoEm) };
+  assert.ok(FERRAMENTAS_INVESTIGADOR.some((f) => f.name === 'listar_incidentes'));
+  const tudo = JSON.parse(await executarFerramenta('listar_incidentes', {}, ctx));
+  assert.equal(tudo.resumo.total, doc.escopos.geral.incidentes.length);
+  assert.ok(tudo.incidentes.every((i) => typeof i.horas === 'number'));
+  const projeto = doc.escopos.geral.incidentes[0].projeto;
+  const so = JSON.parse(await executarFerramenta('listar_incidentes', { projeto }, ctx));
+  assert.ok(so.incidentes.length >= 1 && so.incidentes.every((i) => i.projeto === projeto));
+  assert.match(await executarFerramenta('listar_incidentes', { projeto: 'nada' }, ctx), /Projeto desconhecido/);
 });
