@@ -1,0 +1,20 @@
+{
+  "fichas/revisor.md": [
+    [
+      "  contratos:\n    - contratos/resultado.md\n    - contratos/sub-issue.md\n    - contratos/issue-mae.md\n",
+      "  contratos:\n    - contratos/resultado.md\n    - contratos/sub-issue.md\n"
+    ]
+  ],
+  "fichas/juridico.md": [
+    [
+      "  contratos:\n    - contratos/resultado.md\n    - contratos/sub-issue.md\n    - contratos/issue-mae.md\n",
+      "  contratos:\n    - contratos/resultado.md\n"
+    ]
+  ],
+  "fichas/seguranca.md": [
+    [
+      "  contratos:\n    - contratos/resultado.md\n    - contratos/sub-issue.md\n    - contratos/issue-mae.md\n",
+      "  contratos:\n    - contratos/resultado.md\n"
+    ]
+  ]
+}
