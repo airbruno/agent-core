@@ -392,7 +392,13 @@ A suíte de sondagem (`avaliacoes/`) mede se cada ficha, no arquivo que o adapta
 - **Checagens informativas:** medem cobertura (por exemplo, quantos bugs plantados o revisor achou, ou se o veredito passou pelo validador antes de sair) sem decidir se a sonda passou.
 - **Varredura:** a mesma suíte em combinações de modelo e esforço. A recomendação é a combinação mais barata a até 5 pontos da melhor taxa. O `nivel-de-modelo` e o `esforco` de uma ficha mudam só com essa medida.
 - **Variantes:** uma variante (`avaliacoes/variantes/<nome>/`) troca fichas, contratos ou o comando `/feature` para medir uma hipótese contra a atual, sem mudar o agent-core. As trocas se aplicam sobre o texto atual e falham se ele mudou.
-- **Linha de base e regressão:** o resultado de referência fica em `avaliacoes/linha-de-base.json`. Uma sonda que cai mais de 20 pontos, na mesma configuração, é regressão. Uma rodada com execuções bloqueadas, ou sem uma sonda da linha de base, não prova que não houve regressão. O dono roda a suíte antes de marcar uma versão que muda fichas, contratos ou o adaptador; regressão é motivo para não marcar a versão.
+- **Linha de base e regressão:** o resultado de referência fica em `avaliacoes/linha-de-base.json`. Uma sonda que cai mais de 20 pontos, na mesma configuração, é regressão. Uma rodada com execuções bloqueadas, ou sem uma sonda da linha de base, não prova que não houve regressão. A linha de base de uma ficha nasce na primeira rodada dela; não há rodada inicial da suíte inteira.
+- **Quando rodar:** a parte paga só roda quando a decisão vale o gasto.
+  - **Sempre, sem custo:** os testes da suíte (roteiros, sem rede e sem chave) rodam no CI em todo PR.
+  - **Obrigatória:** antes de mudar o `nivel-de-modelo` ou o `esforco` de uma ficha, rodar as sondas dessa ficha na configuração atual e na nova, com 3 repetições. A troca só vale se a nova ficar a até 5 pontos da atual.
+  - **Recomendada:** depois de mudar o texto de uma ficha ou de um contrato que ela usa, rodar as sondas dessa ficha, com 1 repetição e teto de US$ 5.
+  - **Depois de um erro real:** quando um agente erra num projeto, escrever a sonda dessa situação; rodá-la segue a regra recomendada.
+  - **Teto:** toda rodada paga usa o teto de gasto da linha de comando; fora as trocas de modelo ou de esforço, o gasto fica em até US$ 20 por mês. A suíte inteira com repetições nunca é obrigatória, e só o dono decide rodar fora dessas regras.
 - **Dados:** tudo é fictício (o projeto `loja-exemplo`, o repositório `exemplo/app`). Nenhum dado real entra nas sondas, e os resultados ficam fora do Git.
 
 ## config.md

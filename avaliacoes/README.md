@@ -51,7 +51,18 @@ ANTHROPIC_API_KEY=... python3 avaliacoes/rodar.py --repeticoes 5 --comparar
 - `--comparar` sai com 1 se alguma sonda cair mais de 20 pontos na mesma configuração, e com 2 se alguma execução ficou BLOQUEADA (API fora do ar não é aprovação). Sonda da base que não rodou agora, na mesma ficha e configuração, aparece como "ausente da rodada". Com menos de 5 repetições, uma só falha move a taxa em mais que a tolerância de 20 pontos, e a saída avisa.
 - `--comparar ARQUIVO` aceita também o `resumo.json` de outra rodada.
 
-A linha de base ainda não existe: precisa da primeira rodada com chave.
+A linha de base nasce por ficha, na primeira rodada dela; não há rodada inicial da suíte inteira.
+
+### Quando rodar (contrato, "Avaliação das fichas")
+
+| Situação | Comando | Custo estimado |
+| --- | --- | --- |
+| Todo PR (CI) | testes da suíte, sem chave | grátis |
+| Antes de trocar modelo ou esforço de uma ficha (obrigatória) | `--ficha F --repeticoes 3 --varrer --modelos opus,sonnet --orcamento 20` (os modelos atual e novo) | US$ 2 a 16 (o revisor, com 9 sondas, é o mais caro) |
+| Depois de mudar o texto de uma ficha (recomendada) | `--ficha F --repeticoes 1 --orcamento 5` | US$ 1 a 4 |
+| Erro real de um agente | escrever a sonda; rodar como a linha acima | US$ 1 a 4 |
+
+Fora as trocas de modelo ou de esforço, o teto é de US$ 20 por mês. Rode sempre o `--seco` antes, para ver a estimativa.
 
 ### Variantes
 
