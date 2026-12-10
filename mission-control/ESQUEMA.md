@@ -227,3 +227,7 @@ Calculados no aparelho a partir do documento, sem campo próprio nele:
 
 - Ao vivo: o painel lê o GitHub (repositórios dos projetos e `knowledge-vault`) com o token do aparelho e monta o documento. Não existe arquivo real, nem repositório de dados.
 - Exemplo: `mission-control/exemplo/metricas.json`, publicado junto com o painel e mostrado sem token. Só dados inventados.
+
+## Canal ao vivo (fora do documento)
+
+A seção "Agentes agora" não vem deste documento: o painel lê, a cada 10 segundos, os comentários da issue `agent-core:ao-vivo` de cada projeto, no formato do `docs/CONTRATO.md`, seção "Canal ao vivo", e os valida campo a campo em `src/aovivo.mjs` (sessão fora do formato é ignorada; campo fora do formato vira vazio). A situação mostrada é o `estado` publicado, mais `sem-sinal`, deduzida pelo painel quando uma sessão "rodando" não publica há mais de 10 minutos. O que vem do canal não entra nas métricas, no histórico nem na última leitura guardada no aparelho.

@@ -6,8 +6,9 @@
 // abre dentro de outra (frame) e só registra o próprio service worker.
 
 import { validar, listarEscopos, montarEscopo, lerExemplo, formatarData, formatarPeriodo, lerMetas, metasEmTexto, exportarMarkdown,
-  resumoDoDia, juntarHistorico, serieDoHistorico, METAS } from './dados.mjs';
+  resumoDoDia, juntarHistorico, serieDoHistorico, METAS, nomeDoAgente } from './dados.mjs';
 import { criarFonte, listaDeRepos, PERIODOS } from './vivo.mjs';
+import { exemploAoVivo, contarSessoes, formatarDecorrido, faixasDaSessao, posicaoDaBarra } from './aovivo.mjs';
 
 // A CSP por <meta> não aceita frame-ancestors: a página se recusa a rodar emoldurada.
 if (window.top !== window.self) {
@@ -180,6 +181,10 @@ function novaFonte() {
   ultimoUso = null;
   falhas = 0;
   quebradosVistos = null;
+  clearTimeout(temporizadorAoVivo);
+  temporizadorAoVivo = null;
+  aoVivo = { sessoes: [], lidoEm: null, canais: null, erro: null, exemplo: false };
+  esperandoVistas = null;
 }
 
 // Validade do token: a que o dono informou, ou a que o GitHub devolveu (quando o navegador deixa ler).
@@ -267,11 +272,8 @@ function depoisDeLer(doc) {
 // Selo no ícone do app instalado (fila + o que quebrou) e aviso local do que quebrou de novo.
 function sinalizar(doc) {
   const g = doc.escopos.geral;
-  const n = g.suaVez.length + g.quebrou.length;
-  try {
-    if (n > 0) navigator.setAppBadge?.(n)?.catch?.(() => {});
-    else navigator.clearAppBadge?.()?.catch?.(() => {});
-  } catch { /* sem selo neste navegador */ }
+  seloBase = g.suaVez.length + g.quebrou.length;
+  aplicarSelo();
   const links = new Set(g.quebrou.map((q) => q.link));
   if (quebradosVistos && guardado(CHAVES.notificar) === '1' && globalThis.Notification?.permission === 'granted') {
     for (const q of g.quebrou.filter((x) => !quebradosVistos.has(x.link))) {
@@ -309,6 +311,95 @@ async function ciclo(opcoes) {
   temporizador = null;
   await atualizar(opcoes);
   agendar();
+  if (!temporizadorAoVivo && !aoVivoLendo) cicloAoVivo();
+}
+
+// ---------- Agentes agora (canal ao vivo) ----------
+// Laço próprio, mais rápido que a leitura completa: só a issue do canal de cada projeto, com ETag
+// (304 não gasta limite). 10 s com alguma sessão ativa, 30 s sem nenhuma. Os tempos andam no aparelho.
+
+const AO_VIVO_RAPIDO_MS = 10_000;
+const AO_VIVO_CALMO_MS = 30_000;
+let aoVivo = { sessoes: [], lidoEm: null, canais: null, erro: null, exemplo: false };
+let temporizadorAoVivo = null;
+let aoVivoLendo = false;
+let relogio = null;
+let esperandoVistas = null;
+let seloBase = 0;
+
+async function lerAoVivo() {
+  if (!fonte) {
+    aoVivo = { sessoes: exemploAoVivo(Date.now()), lidoEm: Date.now(), canais: 1, erro: null, exemplo: true };
+    desenharAoVivo();
+    return;
+  }
+  const minha = geracao;
+  aoVivoLendo = true;
+  const r = await fonte.lerAoVivo().finally(() => { aoVivoLendo = false; });
+  if (minha !== geracao || r.pendente) return;
+  if (r.ok) {
+    aoVivo = { sessoes: r.sessoes, lidoEm: r.lidoEm, canais: r.canais, erro: null, exemplo: false };
+    avisarEsperando(r.sessoes);
+  } else {
+    aoVivo = { ...aoVivo, erro: r.mensagem };
+  }
+  desenharAoVivo();
+}
+
+function agendarAoVivo() {
+  clearTimeout(temporizadorAoVivo);
+  temporizadorAoVivo = null;
+  if (document.visibilityState !== 'visible' || !fonte || ['parado', 'limite'].includes(estado.situacao)) return;
+  const ativo = aoVivo.sessoes.some((s) => s.situacao === 'rodando' || s.situacao === 'esperando-voce');
+  temporizadorAoVivo = setTimeout(cicloAoVivo, ativo ? AO_VIVO_RAPIDO_MS : AO_VIVO_CALMO_MS);
+}
+
+async function cicloAoVivo() {
+  clearTimeout(temporizadorAoVivo);
+  temporizadorAoVivo = null;
+  if (aoVivoLendo) return;
+  await lerAoVivo();
+  agendarAoVivo();
+  ligarRelogio();
+}
+
+// Relógio de 1 s: cronômetros, "há N s" e barras que ainda crescem. Não pede nada ao GitHub.
+function ligarRelogio() {
+  if (relogio || document.visibilityState !== 'visible') return;
+  relogio = setInterval(tique, 1000);
+}
+function desligarRelogio() {
+  clearInterval(relogio);
+  relogio = null;
+}
+function tique() {
+  const agora = Date.now();
+  const no = $('s-ao-vivo');
+  for (const x of no.querySelectorAll('[data-desde]')) x.textContent = `${x.dataset.prefixo ?? ''}${formatarDecorrido(agora - Number(x.dataset.desde))}`;
+  for (const linha of no.querySelectorAll('.linha-tempo')) posicionarLinha(linha, agora);
+  $('ao-vivo-lido').textContent = aoVivo.lidoEm && !aoVivo.exemplo ? `lido há ${formatarDecorrido(agora - aoVivo.lidoEm)}` : aoVivo.exemplo ? 'exemplo' : '';
+}
+
+// Uma sessão que passou a esperar você: aviso local (se ligado) e o selo do ícone conta junto.
+function avisarEsperando(sessoes) {
+  const esperando = sessoes.filter((s) => s.situacao === 'esperando-voce');
+  const chaves = new Set(esperando.map((s) => `${s.projeto}/${s.sessao}@${s.atualizado}`));
+  if (esperandoVistas && guardado(CHAVES.notificar) === '1' && globalThis.Notification?.permission === 'granted') {
+    for (const s of esperando.filter((x) => !esperandoVistas.has(`${x.projeto}/${x.sessao}@${x.atualizado}`))) {
+      navigator.serviceWorker?.ready
+        .then((reg) => reg.showNotification('Mission Control: um agente espera você', { body: `${s.motivo ?? 'Sessão parada esperando você'} (${s.projeto})`, tag: `ao-vivo-${s.sessao}`, icon: 'icones/icone-192.png' }))
+        .catch(() => { /* sem aviso neste navegador */ });
+    }
+  }
+  esperandoVistas = chaves;
+  aplicarSelo(esperando.length);
+}
+function aplicarSelo(esperando = aoVivo.sessoes.filter((s) => s.situacao === 'esperando-voce').length) {
+  const n = seloBase + esperando;
+  try {
+    if (n > 0) navigator.setAppBadge?.(n)?.catch?.(() => {});
+    else navigator.clearAppBadge?.()?.catch?.(() => {});
+  } catch { /* sem selo neste navegador */ }
 }
 
 function aoMudarVisibilidade() {
@@ -317,6 +408,9 @@ function aoMudarVisibilidade() {
   } else {
     clearTimeout(temporizador);
     temporizador = null;
+    clearTimeout(temporizadorAoVivo);
+    temporizadorAoVivo = null;
+    desligarRelogio();
     // Larga a leitura em curso: ao voltar, começa outra em vez de esperar um pedido que o sistema suspendeu.
     if (estado.carregando) { geracao += 1; estado.carregando = false; fonte?.abortar(); }
     if (fonte && estado.situacao === 'ao-vivo') estado.situacao = 'pausado';
@@ -358,6 +452,8 @@ function desenhar() {
   conteudo.hidden = false;
   $('escopo-nome').textContent = v.nome;
   desenharQuebrou(v);
+  escopoVisivel = v.id;
+  desenharAoVivo();
   desenharResumo(v);
   desenharDependencia(v);
   desenharFunil(v.funil);
@@ -913,6 +1009,162 @@ function desenharAgentes(v) {
       listaDetalhe(v.batimentos.map((b) => ({ rotulo: b.nome, valor: [b.ultima || 'sem horário', b.onde && `em ${b.onde}`, `${b.execucoes} ${b.execucoes === 1 ? 'execução' : 'execuções'}`].filter(Boolean).join(' · ') }))),
       ...(v.batimentos.some((b) => b.aproximada) ? [el('p', 'apoio', '≈: a linha está no corpo da issue mãe, que não guarda horário; vale a última edição dela.')] : []));
   });
+}
+
+const SITUACOES = {
+  rodando: ['Rodando', 'ok'], 'esperando-voce': ['Esperando você', 'atencao'], 'sem-sinal': ['Sem sinal', 'erro'],
+  ocioso: ['Ocioso', 'neutro'], encerrada: ['Encerrada', 'neutro'],
+};
+const ESTADOS_EXECUCAO = { rodando: 'rodando', concluido: 'concluído', falhou: 'falhou', interrompido: 'interrompido' };
+const numeroCurto = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} mi` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n));
+
+// Texto que anda sozinho no relógio de 1 s.
+function decorrido(prefixo, desdeIso, classe = 'decorrido') {
+  const ms = Date.parse(desdeIso);
+  const no = el('span', classe, `${prefixo}${formatarDecorrido(Date.now() - ms)}`);
+  no.dataset.desde = String(ms);
+  no.dataset.prefixo = prefixo;
+  return no;
+}
+
+function posicionarLinha(linha, agora) {
+  const de = Number(linha.dataset.de);
+  const ate = linha.dataset.ate === 'agora' ? agora : Number(linha.dataset.ate);
+  for (const b of linha.querySelectorAll('.barra')) {
+    const { esquerda, largura } = posicaoDaBarra(Number(b.dataset.ini), b.dataset.fim ? Number(b.dataset.fim) : null, de, ate);
+    b.style.left = `${esquerda}%`;
+    b.style.width = `${largura}%`;
+  }
+}
+
+function linhaDoTempo(s) {
+  const ativa = s.situacao === 'rodando' || s.situacao === 'esperando-voce';
+  const de = Math.min(Date.parse(s.inicio), ...s.agentes.map((a) => Date.parse(a.inicio)));
+  const linha = el('div', 'linha-tempo');
+  linha.dataset.de = String(de);
+  linha.dataset.ate = ativa ? 'agora' : String(Date.parse(s.atualizado));
+  linha.setAttribute('role', 'img');
+  linha.setAttribute('aria-label', `Linha do tempo da sessão: ${s.agentes.length} execuções de agente`);
+  for (const f of faixasDaSessao(s.agentes)) {
+    const faixa = el('div', 'faixa');
+    const trilho = el('div', 'faixa-trilho');
+    for (const a of f.execucoes) {
+      const b = el('span', `barra barra-${a.estado}`);
+      b.dataset.ini = String(Date.parse(a.inicio));
+      if (a.fim) b.dataset.fim = String(Date.parse(a.fim));
+      else if (a.estado !== 'rodando') b.dataset.fim = String(Date.parse(s.atualizado));
+      b.title = [nomeDoAgente(a.agente), a.alvo, ESTADOS_EXECUCAO[a.estado]].filter(Boolean).join(' · ');
+      trilho.append(b);
+    }
+    faixa.append(el('span', 'faixa-nome', nomeDoAgente(f.agente)), trilho);
+    linha.append(faixa);
+  }
+  posicionarLinha(linha, Date.now());
+  return linha;
+}
+
+function cartaoDaSessao(s, geral) {
+  const [rotulo, tom] = SITUACOES[s.situacao];
+  const li = el('li', `sessao sessao-${s.situacao}`);
+  const topo = el('div', 'sessao-topo');
+  const selo = el('span', 'selo-vivo', rotulo);
+  selo.dataset.tom = tom;
+  topo.append(selo, el('strong', 'sessao-papel', s.papel === 'orquestrador' ? 'Orquestrador' : 'Sessão'));
+  if (geral) topo.append(el('span', 'apoio', s.projeto));
+  if (s.feature) topo.append(textoOuLink(`feature #${s.feature}`, s.linkFeature, 'sessao-feature'));
+  topo.append(el('span', 'apoio', s.maquina === 'nuvem' ? 'na nuvem' : 'local'));
+  const id = textoOuLink(`sessão ${s.sessao}`, s.link, 'sessao-id');
+  id.classList.add('apoio');
+  topo.append(id);
+  li.append(topo);
+
+  const linhaInfo = el('p', 'apoio sessao-info');
+  linhaInfo.append(decorrido('começou há ', s.inicio), document.createTextNode(' · '), decorrido('última atividade há ', s.ultima?.quando ?? s.atualizado));
+  if (s.ultima && (s.situacao === 'rodando' || s.situacao === 'esperando-voce')) {
+    linhaInfo.append(document.createTextNode(` · ${s.ultima.ferramenta}${s.ultima.agente ? ` (${nomeDoAgente(s.ultima.agente)})` : ''}`));
+  }
+  li.append(linhaInfo);
+  if (s.situacao === 'esperando-voce') li.append(el('p', 'sessao-motivo', s.motivo ?? 'A sessão está parada esperando você.'));
+  if (s.situacao === 'sem-sinal') li.append(el('p', 'sessao-motivo', 'Sem publicar há mais de 10 minutos: a sessão pode ter caído ou perdido a rede.'));
+
+  const rodando = s.agentes.filter((a) => a.estado === 'rodando');
+  if (rodando.length) {
+    const lista = el('ul', 'execucoes-agora');
+    for (const a of rodando) {
+      const item = el('li', 'execucao-agora');
+      const nome = el('span', 'execucao-nome', nomeDoAgente(a.agente));
+      const detalhe = el('span', 'apoio', [a.alvo, a.descricao && a.descricao !== a.alvo ? a.descricao : null].filter(Boolean).join(' · '));
+      const extra = el('span', 'apoio', [a.ultimaFerramenta, a.ferramentas ? `${a.ferramentas} ferramentas` : null].filter(Boolean).join(' · '));
+      item.append(nome, detalhe, decorrido('', a.inicio, 'cronometro'), extra);
+      lista.append(item);
+    }
+    li.append(lista);
+  } else if (s.situacao === 'rodando') {
+    li.append(el('p', 'apoio', 'Sessão principal trabalhando, sem subagente no momento.'));
+  }
+  if (s.agentes.length) li.append(linhaDoTempo(s));
+
+  const total = s.ferramentas.reduce((t, [, n]) => t + n, 0);
+  const det = el('details', 'sessao-detalhe');
+  det.dataset.chave = `ao-vivo-${s.projeto}-${s.sessao}`;
+  const resumo = [`${s.agentes.length} ${s.agentes.length === 1 ? 'execução' : 'execuções'}`, `${total} ferramentas`];
+  if (s.falhas) resumo.push(`${s.falhas} ${s.falhas === 1 ? 'falha' : 'falhas'}`);
+  if (s.tokens) resumo.push(`${numeroCurto(s.tokens.entrada + s.tokens.saida)} tokens`);
+  det.append(el('summary', null, `Detalhes: ${resumo.join(' · ')}`));
+  if (s.ferramentas.length) {
+    const chips = el('ul', 'chips');
+    for (const [nome, n] of s.ferramentas) chips.append(el('li', 'chip', `${nome} ${n}`));
+    det.append(el('h3', 'mini-titulo', 'Ferramentas'), chips);
+  }
+  if (s.tokens) {
+    det.append(el('h3', 'mini-titulo', 'Tokens da sessão principal'), listaDetalhe([
+      { rotulo: 'Entrada', valor: numeroCurto(s.tokens.entrada) }, { rotulo: 'Saída', valor: numeroCurto(s.tokens.saida) },
+      { rotulo: 'Cache', valor: numeroCurto(s.tokens.cache) }]));
+  }
+  if (s.agentes.length) {
+    det.append(el('h3', 'mini-titulo', 'Execuções'));
+    const lista = el('ul', 'lista-linhas execucoes');
+    for (const a of [...s.agentes].reverse()) {
+      const fim = a.fim ? Date.parse(a.fim) : null;
+      const duracao = fim ? formatarDecorrido(fim - Date.parse(a.inicio)) : null;
+      const item = el('li', `execucao execucao-${a.estado}`);
+      item.append(el('span', 'execucao-nome', nomeDoAgente(a.agente)),
+        el('span', 'apoio', [a.alvo, ESTADOS_EXECUCAO[a.estado], duracao, a.ferramentas ? `${a.ferramentas} ferramentas` : null, a.tokens ? `${numeroCurto(a.tokens)} tokens` : null].filter(Boolean).join(' · ')));
+      if (!fim && a.estado === 'rodando') item.append(decorrido('', a.inicio, 'cronometro'));
+      lista.append(item);
+    }
+    det.append(lista);
+  }
+  li.append(det);
+  return li;
+}
+
+let escopoVisivel = 'geral';
+function desenharAoVivo() {
+  if (!estado.doc) return;
+  const id = escopoVisivel;
+  const geral = id === 'geral';
+  const sessoes = aoVivo.sessoes.filter((s) => geral || s.projeto === id);
+  const n = contarSessoes(sessoes);
+  const conta = $('ao-vivo-conta');
+  conta.hidden = !(n.agentes || n['esperando-voce']);
+  conta.textContent = String(n.agentes + n['esperando-voce']);
+  conta.setAttribute('aria-label', `${n.agentes} agentes rodando, ${n['esperando-voce']} sessões esperando você`);
+  // A chave não leva os tempos: o relógio cuida deles sem redesenhar.
+  secao('ao-vivo', { id, sessoes, canais: aoVivo.canais, erro: aoVivo.erro, exemplo: aoVivo.exemplo, lido: Boolean(aoVivo.lidoEm) }, (no) => {
+    if (aoVivo.exemplo) no.append(el('p', 'apoio', 'Exemplo: sessões inventadas. Com token e o canal ao vivo ligado, aparecem as suas.'));
+    if (aoVivo.erro) no.append(el('p', 'apoio sessao-motivo', `Canal ao vivo: ${aoVivo.erro}`));
+    if (!aoVivo.lidoEm) { semItens(no, 'Lendo o canal ao vivo…'); return; }
+    if (aoVivo.canais === 0) {
+      semItens(no, 'Nenhum projeto com o canal ao vivo ligado. Ponha "ao-vivo: sim" no config.md do projeto (agent-core v7 ou mais novo).');
+      return;
+    }
+    if (!sessoes.length) { semItens(no, 'Nenhuma sessão de agentes nas últimas 24 horas.', 'ok'); return; }
+    const lista = el('ul', 'sessoes');
+    for (const s of sessoes) lista.append(cartaoDaSessao(s, geral));
+    no.append(lista);
+  });
+  tique();
 }
 
 // Tabela com papéis ARIA explícitos: no iPhone o CSS empilha as linhas (display),

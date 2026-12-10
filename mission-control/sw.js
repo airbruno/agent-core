@@ -14,6 +14,7 @@ const ARQUIVOS = [
   'src/coletar.mjs',
   'src/calcular.mjs',
   'src/github.mjs',
+  'src/aovivo.mjs',
   'manifest.webmanifest',
   'fontes/inter.woff2',
   'fontes/space-grotesk.woff2',

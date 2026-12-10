@@ -6,6 +6,10 @@ import { emParalelo, ErroGitHub } from './github.mjs';
 import { eMae, maeDoFinal, tarefasDaMae } from './calcular.mjs';
 
 export const REPOSITORIO_VAULT = 'knowledge-vault';
+// Canal ao vivo (docs/CONTRATO.md, "Canal ao vivo"): a issue onde as sessões publicam o estado. Não é mãe
+// nem tarefa e nada nela conta como marcador; a coleta e a sonda a deixam de fora.
+export const ETIQUETA_AO_VIVO = 'agent-core:ao-vivo';
+const doCanal = (i) => (i.labels ?? []).some((e) => (typeof e === 'string' ? e : e.name) === ETIQUETA_AO_VIVO);
 const PARALELO = 6;
 const RE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -95,7 +99,7 @@ export function idDoProjeto(projeto, nomeRepo) {
 // quem tem papel no repositório (OWNER, MEMBER, COLLABORATOR), do dono e de bots (os agentes).
 const PAPEIS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 // `bots`: lista das contas de bot dos agentes (configurações); vazia, vale qualquer conta `[bot]`.
-function confiavel(publico, dono, usuario, associacao, bots = []) {
+export function confiavel(publico, dono, usuario, associacao, bots = []) {
   if (!publico) return true; // repositório privado: só quem tem acesso escreve
   const login = (usuario ?? '').toLowerCase();
   if (PAPEIS.includes(associacao) || login === (dono ?? '').toLowerCase()) return true;
@@ -123,7 +127,8 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   const donoMin = minusculo(dono);
 
   const porNumero = new Map();
-  for (const i of [...abertas, ...recentes]) porNumero.set(i.number, i);
+  const canal = new Set();
+  for (const i of [...abertas, ...recentes]) { if (doCanal(i)) canal.add(i.number); else porNumero.set(i.number, i); }
   const issuesBrutas = [...porNumero.values()].filter((i) => !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association, bots));
   const normalizar = (i) => ({
     numero: i.number, titulo: i.title, corpo: i.body ?? '', aberta: i.state === 'open',
@@ -153,6 +158,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   for (const c of brutosComentarios) {
     if (!confiavel(publico, dono, c.user?.login, c.author_association, bots)) continue;
     const numero = Number(c.issue_url.replace(/\/+$/, '').split('/').pop());
+    if (canal.has(numero)) continue;
     // Editado: `updated_at` diferente de `created_at` (sem as datas, conta como editado). Os marcadores do
     // merge automático só valem em comentário intacto.
     const editado = !c.created_at || c.updated_at !== c.created_at;
@@ -240,13 +246,14 @@ export async function coletarVault(gh, dono, desde, repoDoVault = null) {
 // execução mais nova do Actions. Assinatura igual à da leitura anterior = nada mudou no repositório.
 export async function sondarProjeto(gh, projeto) {
   const [itens, runs] = await Promise.all([
-    gh.get(`/repos/${projeto.repo}/issues`, { state: 'all', sort: 'updated', direction: 'desc', per_page: 1 }),
+    // Três, para pular a issue do canal ao vivo, que muda a cada poucos segundos.
+    gh.get(`/repos/${projeto.repo}/issues`, { state: 'all', sort: 'updated', direction: 'desc', per_page: 3 }),
     gh.get(`/repos/${projeto.repo}/actions/runs`, { per_page: 1 }).catch((e) => {
       if (e instanceof ErroGitHub && e.codigo === 'token') return null; // sem a permissão Actions
       throw e;
     }),
   ]);
-  const i = Array.isArray(itens) ? itens[0] : null;
+  const i = Array.isArray(itens) ? itens.find((x) => !doCanal(x)) ?? null : null;
   const r = runs?.workflow_runs?.[0] ?? null;
   return `${i ? `${i.number}@${i.updated_at}` : '-'}|${r ? `${r.id}@${r.status}@${r.updated_at}` : '-'}`;
 }

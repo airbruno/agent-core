@@ -8,6 +8,8 @@ no projeto:
 - .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio, com agent-core-risco.py e
   agent-core-gerar.py, que ele usa para conferir o merge automático do PR final;
 - .claude/hooks/agent-core-vault.py: o gancho que clona o vault, se declarado;
+- .claude/hooks/agent-core-ao-vivo.py: o gancho que publica o estado da sessão para o Mission Control,
+  com `ao-vivo: sim`;
 - .claude/settings.json: os ganchos e as regras de bloqueio, mesclados no que já existe;
 - .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado;
 - .gitignore: as pastas locais do agent-core, quando faltam.
@@ -34,6 +36,21 @@ RAIZ = ADAPTADOR.parent.parent
 MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
 NOME_GANCHO_VAULT = "agent-core-vault.py"
+NOME_GANCHO_AO_VIVO = "agent-core-ao-vivo.py"
+# Canal ao vivo (docs/CONTRATO.md, "Canal ao vivo"): os eventos em que o gancho roda e o matcher de cada um.
+# None = sem matcher (o evento não tem ferramenta). O PreToolUse só vê o início de um subagente; o
+# PostToolUse vê toda ferramenta, para o batimento e a ferramenta atual.
+EVENTOS_AO_VIVO = {
+    "SessionStart": "startup|resume|clear|compact",
+    "UserPromptSubmit": None,
+    "PreToolUse": "Agent|Task",
+    "PostToolUse": "*",
+    "Notification": None,
+    "Stop": None,
+    "SubagentStop": None,
+    "SessionEnd": None,
+}
+TIMEOUT_AO_VIVO = 10
 # Módulos que o gancho carrega no caminho que libera o merge automático (classificação de risco e leitura do
 # config.md). Ficam em .claude/hooks/, protegidos pelo próprio gancho como ele.
 NOME_RISCO = "agent-core-risco.py"
@@ -58,6 +75,7 @@ CAMPOS_CONFIG = [
     "comando-formatar", "comando-lint", "comando-testar",
     "branch-principal", "arquivos-de-risco", "pastas-sem-build",
     "auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos", "auto-merge-horario",
+    "ao-vivo",
 ]
 CONFIG_OBRIGATORIOS = ["projeto", "plataforma", "versao-agent-core", "branch-principal"]
 CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "risco-alto-caminhos", "risco-baixo-caminhos"]
@@ -277,6 +295,8 @@ def ler_config_texto(texto):
     if cfg["plataforma"] != "claude-code":
         raise ErroGerador(f"config.md: plataforma '{cfg['plataforma']}' não é a deste adaptador (claude-code).")
     validar_merge_automatico(cfg)
+    if "ao-vivo" in cfg and cfg["ao-vivo"] not in ("sim", "nao"):
+        raise ErroGerador(f"config.md: ao-vivo deve ser 'sim' ou 'nao', sem acento (veio {cfg['ao-vivo']!r}).")
     return cfg
 
 
@@ -515,7 +535,11 @@ def _trocar_gancho(hooks, evento, nome, grupo_novo):
         hooks.pop(evento, None)
 
 
-def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault=None):
+def comando_gancho_ao_vivo():
+    return f'python3 "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{NOME_GANCHO_AO_VIVO}"'
+
+
+def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault=None, ao_vivo=False):
     hooks = dados.setdefault("hooks", {})
     _trocar_gancho(hooks, "PreToolUse", NOME_GANCHO, {
         "matcher": MATCHER_GANCHO,
@@ -525,6 +549,13 @@ def mesclar_settings(dados, comando, novas_regras, regras_antigas, comando_vault
         "matcher": "startup|resume",
         "hooks": [{"type": "command", "command": comando_vault, "timeout": 120}],
     } if comando_vault else None)
+    for evento, matcher in EVENTOS_AO_VIVO.items():
+        grupo = None
+        if ao_vivo:
+            grupo = {"hooks": [{"type": "command", "command": comando_gancho_ao_vivo(), "timeout": TIMEOUT_AO_VIVO}]}
+            if matcher:
+                grupo = {"matcher": matcher, **grupo}
+        _trocar_gancho(hooks, evento, NOME_GANCHO_AO_VIVO, grupo)
     perm = dados.setdefault("permissions", {})
     deny = [r for r in perm.get("deny", []) if r not in regras_antigas]
     for r in novas_regras:
@@ -590,7 +621,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     settings_caminho = pasta_claude / "settings.json"
     settings = json.loads(settings_caminho.read_text(encoding="utf-8")) if settings_caminho.is_file() else {}
     settings = mesclar_settings(settings, comando, novas_regras, manifesto_antigo.get("regras-deny", []),
-                                comando_gancho_vault(repo_vault) if repo_vault else None)
+                                comando_gancho_vault(repo_vault) if repo_vault else None,
+                                ao_vivo=cfg.get("ao-vivo") == "sim")
 
     gancho = pasta_claude / "hooks" / NOME_GANCHO
     gancho_vault = pasta_claude / "hooks" / NOME_GANCHO_VAULT
@@ -600,6 +632,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
               pasta_claude / "hooks" / NOME_GERAR: adaptador / "gerar.py"}
     if repo_vault:
         copias[gancho_vault] = adaptador / "vault.py"
+    if cfg.get("ao-vivo") == "sim":
+        copias[pasta_claude / "hooks" / NOME_GANCHO_AO_VIVO] = adaptador / "ao-vivo.py"
     manifesto = {
         "aviso": "Gerado pelo agent-core. Não editar à mão.",
         "versao-agent-core": versao,

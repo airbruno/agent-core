@@ -1000,3 +1000,70 @@ code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
   .spark-linha, .spark-ponto { stroke: CanvasText; }
 }
 .tabela-comparacao th { white-space: normal; }
+
+/* ---------- Agentes agora (canal ao vivo) ---------- */
+.selo-vivo[data-tom='neutro'] { --tom: var(--secundario); color: var(--secundario); }
+.sessoes { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.sessao {
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-menor);
+  background: var(--painel-2);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+.sessao-esperando-voce { border-color: var(--alerta-borda); background: var(--alerta-fundo); }
+.sessao-sem-sinal { border-color: var(--erro-borda); }
+.sessao-ocioso, .sessao-encerrada { opacity: 0.82; }
+.sessao-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.sessao-papel { font-family: var(--fonte-titulo); font-size: 15px; }
+.sessao-id { margin-left: auto; }
+.sessao-info { margin: 0; }
+.sessao-motivo { margin: 0; color: var(--alerta); font-size: 14px; font-weight: 500; }
+.sessao-sem-sinal .sessao-motivo { color: var(--erro-texto); }
+.decorrido, .cronometro { font-variant-numeric: tabular-nums; }
+.execucoes-agora { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.execucao-agora {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr auto;
+  grid-template-areas: 'nome detalhe tempo' 'nome extra tempo';
+  gap: 0 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--raio-menor);
+  background: var(--realce);
+  border-left: 3px solid var(--destaque);
+}
+.execucao-agora .execucao-nome { grid-area: nome; font-weight: 600; }
+.execucao-agora > .apoio:nth-of-type(2) { grid-area: detalhe; }
+.execucao-agora > .apoio:last-child { grid-area: extra; font-size: 12px; }
+.execucao-agora .cronometro { grid-area: tempo; font-size: 18px; font-weight: 600; color: var(--destaque); }
+.linha-tempo { display: grid; gap: 4px; padding-top: 2px; }
+.faixa { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; }
+.faixa-nome { font-size: 12px; color: var(--secundario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faixa-trilho { position: relative; height: 12px; border-radius: 6px; background: var(--trilha); overflow: hidden; }
+.barra { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--bom); }
+.barra-rodando { background: var(--destaque); }
+.barra-falhou { background: var(--erro); }
+.barra-interrompido { background: var(--secundario); opacity: 0.7; }
+.sessao-detalhe summary { cursor: pointer; font-size: 13px; color: var(--secundario); min-height: 44px; display: flex; align-items: center; }
+.sessao-detalhe[open] summary { color: var(--texto); }
+.sessao .chips { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sessao .chip { font-size: 12px; padding: 2px 8px; border: 1px solid var(--borda); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.execucoes .execucao { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.execucao-falhou .execucao-nome { color: var(--erro-texto); }
+#ao-vivo-lido { margin-left: auto; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .faixa { grid-template-columns: 96px 1fr; }
+  .execucao-agora { grid-template-columns: 1fr auto; grid-template-areas: 'nome tempo' 'detalhe tempo' 'extra extra'; }
+  .sessao-id { margin-left: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .barra-rodando {
+    background-image: linear-gradient(90deg, transparent 0 40%, rgba(255, 255, 255, 0.28) 50%, transparent 60% 100%);
+    background-size: 200% 100%;
+    animation: correndo 1.6s linear infinite;
+  }
+  .sessao .selo-vivo[data-tom='atencao']::before { animation: pulso 1.2s ease-in-out infinite; }
+  @keyframes correndo { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+}

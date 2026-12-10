@@ -23,6 +23,7 @@
 <link rel="modulepreload" href="src/github.mjs">
 <link rel="modulepreload" href="src/coletar.mjs">
 <link rel="modulepreload" href="src/calcular.mjs">
+<link rel="modulepreload" href="src/aovivo.mjs">
 <link rel="stylesheet" href="estilo.css">
 <script type="module" src="src/app.mjs"></script>
 </head>
@@ -72,6 +73,7 @@
     </div>
   </div>
   <nav id="atalhos" class="atalhos so-completo" aria-label="Seções do painel">
+    <button type="button" class="atalho" data-alvo="s-ao-vivo">Agora</button>
     <button type="button" class="atalho" data-alvo="s-quebrou">O que quebrou</button>
     <button type="button" class="atalho" data-alvo="s-dependencia">Sua vez</button>
     <button type="button" class="atalho" data-alvo="s-funil">Funil</button>
@@ -110,6 +112,16 @@
     </div>
     <div id="quebrou"></div>
     <div id="atencao"></div>
+  </section>
+
+  <!-- 1b. Agentes agora: o que cada sessão está fazendo neste instante (canal ao vivo). -->
+  <section id="s-ao-vivo" class="painel ao-vivo c-12" aria-labelledby="t-ao-vivo" tabindex="-1">
+    <div class="painel-topo">
+      <h2 id="t-ao-vivo">Agentes agora</h2>
+      <span id="ao-vivo-conta" class="contador" hidden></span>
+      <span id="ao-vivo-lido" class="apoio"></span>
+    </div>
+    <div id="ao-vivo"></div>
   </section>
 
   <!-- 2. Resumo: o estado do workflow e os indicadores principais. -->
@@ -172,7 +184,7 @@
   </section>
   <section class="painel c-5 so-completo" aria-labelledby="t-agentes">
     <div class="painel-topo">
-      <h2 id="t-agentes">Agentes</h2>
+      <h2 id="t-agentes">Agentes pelo GitHub</h2>
       <span id="agentes-conta" class="contador" hidden></span>
     </div>
     <div id="agentes"></div>
