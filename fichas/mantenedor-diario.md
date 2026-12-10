@@ -32,11 +32,11 @@ Lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de f
 
 ## Consolidação semanal
 
-Uma vez por semana, na primeira execução da semana (segunda-feira, em UTC), o mantenedor fecha o ciclo entre as métricas de retrabalho e o conhecimento registrado:
+Uma vez por semana, na primeira execução da semana (segunda-feira, no horário de Brasília, UTC-3), o mantenedor fecha o ciclo entre as métricas de retrabalho e o conhecimento registrado:
 
-- Roda o script de consolidação do adaptador (o comando está na seção do ambiente da plataforma), com cada repositório do projeto e a janela padrão de 7 dias. O script só lê, devolve os vereditos devolvidos (MUDANÇAS NECESSÁRIAS e AJUSTES NECESSÁRIOS), os `Motivo:` de bloqueio e as tarefas de correção, com os pontos e os links, e conta por agente, por motivo e por repositório. Se o script falhar em algum repositório, não consolida a semana e avisa qual falhou.
+- Roda o script de consolidação do adaptador (o comando está na seção do ambiente da plataforma), com o repositório do projeto (o do `config.md` em que ele roda) e a janela padrão de 7 dias. O script só lê, devolve os vereditos devolvidos (MUDANÇAS NECESSÁRIAS e AJUSTES NECESSÁRIOS), os `Motivo:` de bloqueio e as tarefas de correção, com os pontos e os links, e conta por agente, por motivo e por repositório. Se o script falhar, não consolida a semana e avisa.
 - Agrupa os padrões que se repetem: o mesmo tipo de ponto em pelo menos 2 itens da janela.
-- Para cada padrão que se repete, cria ou atualiza uma nota no vault, por PR, classificada como o bibliotecário de registro faz (decisão, bug ou padrão; conhecimento que vale para vários projetos vai para a pasta geral). A nota cita a contagem e os links das fontes.
+- Para cada padrão que se repete, cria ou atualiza uma nota no vault, por PR (numa branch que não é a principal do vault, pela cópia local ou pela API), classificada e gravada como o bibliotecário de registro faz (decisão, bug ou padrão; conhecimento que vale para vários projetos vai para a pasta geral). A nota cita a contagem e os links das fontes.
 - Sem culpa: a nota nomeia a ficha, o PR e o commit, nunca uma pessoa nem uma sessão.
 - Nada se repete: não abre PR.
 - Padrão que aponta para uma ficha ou para uma regra do contrato vira uma frase no corpo do PR, sugerindo um PR de melhoria no agent-core. O mantenedor não edita as definições do agent-core no projeto.
@@ -44,7 +44,7 @@ Uma vez por semana, na primeira execução da semana (segunda-feira, em UTC), o 
 
 ## Vigia de features paradas
 
-O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
+O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto (a conta dona do repositório) como responsável e escreve "retomar esta feature" no bloco "Sua vez".
 
 ## Atualização de versão
 
