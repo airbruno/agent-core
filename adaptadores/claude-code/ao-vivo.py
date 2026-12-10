@@ -347,8 +347,19 @@ def issue_do_canal(repo, pasta):
     return numero
 
 
-def publicar(repo, numero, comentario, corpo):
+def comentario_da_sessao(repo, numero, sessao, t=None):
+    """O comentário que esta sessão já publicou (o estado local some quando a máquina da nuvem reinicia)."""
+    desde = agora_iso((t or time.time()) - 24 * 3600)
+    lista = gh([f"repos/{repo}/issues/{numero}/comments?since={desde}&per_page=100"])
+    titulo = f"**Sessão `{sessao}`**"
+    achados = [c for c in (lista or []) if isinstance(c, dict) and MARCADOR in (c.get("body") or "") and titulo in (c.get("body") or "")]
+    return achados[-1].get("id") if achados else None
+
+
+def publicar(repo, numero, comentario, corpo, sessao=None):
     dados = json.dumps({"body": corpo})
+    if not comentario and sessao:
+        comentario = comentario_da_sessao(repo, numero, sessao)
     if comentario:
         r = gh([f"repos/{repo}/issues/comments/{comentario}", "-X", "PATCH", "--input", "-"], dados)
         if r is not None:
@@ -384,7 +395,7 @@ def enviar(caminho):
             if transcricao and estado["estado"] in {"ocioso", "encerrada", "esperando-voce"}:
                 estado["tokens"] = tokens_da_transcricao(transcricao) or estado.get("tokens")
             corpo = corpo_do_comentario(estado)
-        novo = publicar(repo, numero, comentario, corpo)
+        novo = publicar(repo, numero, comentario, corpo, publico(estado)["sessao"])
         with travado(caminho):
             estado = ler_estado(caminho)
             if not estado:

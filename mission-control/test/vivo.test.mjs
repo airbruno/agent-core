@@ -452,6 +452,20 @@ test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositór
   assert.equal(fora[0].link, null);
 });
 
+test('canal ao vivo: ociosa há mais de 30 min some e a sessão reiniciada aparece uma vez só', async () => {
+  const { sessoesDoCanal } = await import('../src/aovivo.mjs');
+  const agora = Date.parse('2026-12-04T12:00:00Z');
+  const c = (estado) => ({ body: corpoAoVivo(estado), user: { login: 'agentes' }, author_association: 'COLLABORATOR', html_url: 'https://github.com/airbruno/demo/issues/9#issuecomment-1' });
+  const lista = [
+    c(sessaoBase({ sessao: 'parada', estado: 'ocioso', atualizado: '2026-12-04T11:00:00Z' })),
+    c(sessaoBase({ sessao: 'pausa', estado: 'ocioso', atualizado: '2026-12-04T11:50:00Z' })),
+    c(sessaoBase({ sessao: 'dupla', estado: 'ocioso', atualizado: '2026-12-04T11:45:00Z' })),
+    c(sessaoBase({ sessao: 'dupla', estado: 'rodando', atualizado: '2026-12-04T11:59:00Z' })),
+  ];
+  const sessoes = sessoesDoCanal(lista, { projeto: 'demo', repo: 'airbruno/demo', agora });
+  assert.deepEqual(sessoes.map((s) => [s.sessao, s.situacao]).sort(), [['dupla', 'rodando'], ['pausa', 'ocioso']]);
+});
+
 test('canal ao vivo: leitura rápida com ETag, e o canal fica fora das métricas e da sonda', async () => {
   const { fetchFn: base, rotas, pedidos } = githubFalso();
   const canal = { number: 9, title: 'Agentes ao vivo (Mission Control)', state: 'open', created_at: '2026-12-04T08:00:00Z', closed_at: null,

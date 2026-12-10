@@ -167,6 +167,8 @@ class TestGancho(unittest.TestCase):
             pedidos.append((args, entrada))
             if "issues?labels=" in args[0]:
                 return [{"number": 7}]
+            if "comments?since=" in args[0]:
+                return []
             return {"id": 555}
 
         originais = (av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S)
@@ -178,11 +180,38 @@ class TestGancho(unittest.TestCase):
         finally:
             av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = originais
         caminhos = [p[0][0] for p in pedidos]
-        self.assertEqual(caminhos, ["repos/airbruno/demo/issues?labels=agent-core:ao-vivo&state=open&sort=created&direction=asc&per_page=1",
-                                    "repos/airbruno/demo/issues/7/comments", "repos/airbruno/demo/issues/comments/555"])
-        self.assertIn("PATCH", pedidos[2][0])
+        self.assertEqual(caminhos[0], "repos/airbruno/demo/issues?labels=agent-core:ao-vivo&state=open&sort=created&direction=asc&per_page=1")
+        self.assertTrue(caminhos[1].startswith("repos/airbruno/demo/issues/7/comments?since="))
+        self.assertEqual(caminhos[2:], ["repos/airbruno/demo/issues/7/comments", "repos/airbruno/demo/issues/comments/555"])
+        self.assertIn("PATCH", pedidos[3][0])
         estado = json.loads(caminho.read_text())
         self.assertEqual((estado["_comentario"], estado["_enviada"], estado["_versao"], estado["_enviando"]), (555, 2, 2, 0))
+
+    def test_reinicio_reaproveita_o_comentario_da_sessao(self):
+        # Na nuvem o estado local some quando a máquina reinicia: o envio acha o comentário da mesma sessão.
+        self.rodar(ev("SessionStart", source="startup"), T0)
+        caminho = self.pasta / "abcdef1234567890.json"
+        pedidos = []
+        outro = {"id": 111, "body": f"{av.MARCADOR}\n**Sessão `zzzzzzzz`** · sessao · ocioso"}
+        meu = {"id": 222, "body": f"{av.MARCADOR}\n**Sessão `abcdef12`** · sessao · ocioso"}
+
+        def gh_falso(args, entrada=None):
+            pedidos.append((args, entrada))
+            if "issues?labels=" in args[0]:
+                return [{"number": 7}]
+            if "comments?since=" in args[0]:
+                return [outro, meu]
+            return {"id": 222}
+
+        originais = (av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S)
+        av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = gh_falso, lambda: "airbruno/demo", lambda _: "/usr/bin/gh", 0
+        try:
+            av.enviar(caminho)
+        finally:
+            av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = originais
+        self.assertEqual(pedidos[-1][0][:3], ["repos/airbruno/demo/issues/comments/222", "-X", "PATCH"])
+        self.assertFalse(any(p[0][0] == "repos/airbruno/demo/issues/7/comments" for p in pedidos))
+        self.assertEqual(json.loads(caminho.read_text())["_comentario"], 222)
 
 
 if __name__ == "__main__":

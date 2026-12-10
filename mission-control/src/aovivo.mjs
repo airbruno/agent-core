@@ -9,6 +9,7 @@ export const MARCADOR_AO_VIVO = '<!-- agent-core:ao-vivo -->';
 export const SEM_SINAL_MS = 10 * 60_000;    // "rodando" sem publicar há mais que isso: sem sinal
 export const ENCERRADA_MS = 2 * 3_600_000;  // sessão encerrada some depois disso
 export const JANELA_MS = 24 * 3_600_000;    // só as sessões atualizadas nas últimas 24 horas
+export const OCIOSA_MS = 30 * 60_000;      // ociosa (a da nuvem não encerra) some depois disso
 const PROCURAR_ISSUE_MS = 2 * 60_000;       // a issue do canal muda raramente
 const ESTADOS = ['rodando', 'esperando-voce', 'ocioso', 'encerrada'];
 const ESTADOS_EXECUCAO = ['rodando', 'concluido', 'falhou', 'interrompido'];
@@ -69,7 +70,7 @@ export function sessoesDoCanal(comentarios, { projeto, repo, publico = false, do
     const s = lerSessao(c.body);
     if (!s) continue;
     const idade = agora - Date.parse(s.atualizado);
-    if (idade > JANELA_MS || (s.estado === 'encerrada' && idade > ENCERRADA_MS)) continue;
+    if (idade > JANELA_MS || (s.estado === 'encerrada' && idade > ENCERRADA_MS) || (s.estado === 'ocioso' && idade > OCIOSA_MS)) continue;
     const situacao = s.estado === 'rodando' && idade > SEM_SINAL_MS ? 'sem-sinal' : s.estado;
     sessoes.push({
       ...s, situacao, projeto,
@@ -77,7 +78,13 @@ export function sessoesDoCanal(comentarios, { projeto, repo, publico = false, do
       linkFeature: s.feature ? `https://github.com/${repo}/issues/${s.feature}` : null,
     });
   }
-  return sessoes;
+  // Uma sessão que reiniciou (na nuvem) pode ter mais de um comentário: fica o mais recente.
+  const porSessao = new Map();
+  for (const s of sessoes) {
+    const atual = porSessao.get(s.sessao);
+    if (!atual || Date.parse(s.atualizado) > Date.parse(atual.atualizado)) porSessao.set(s.sessao, s);
+  }
+  return [...porSessao.values()];
 }
 
 export function ordenarSessoes(sessoes) {
