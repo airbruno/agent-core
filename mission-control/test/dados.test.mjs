@@ -353,3 +353,10 @@ test('histórico local: um resumo por dia, no máximo 90, e as séries por escop
   doc.periodo.dias = 30;
   assert.deepEqual(resumoDoDia(doc).escopos.geral.m, {});
 });
+
+test('agente próprio do projeto passa na validação e ganha rótulo pelo nome', async () => {
+  const { nomeDoAgente } = await import('../src/dados.mjs');
+  assert.equal(nomeDoAgente('regulatorio'), 'Regulatório');
+  assert.equal(nomeDoAgente('revisor-de-plano'), 'Revisor de plano');
+  assert.equal(nomeDoAgente('agente-extra'), 'Agente extra');
+});
