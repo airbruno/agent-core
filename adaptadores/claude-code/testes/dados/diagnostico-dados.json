@@ -1,0 +1,102 @@
+{
+ "repositorio": "exemplo/app",
+ "gerado_em": "2026-12-10T15:00:00Z",
+ "config": {
+  "projeto": "app",
+  "plataforma": "claude-code",
+  "branch-principal": "main",
+  "auto-merge-baixo": "nao",
+  "ao-vivo": "sim"
+ },
+ "branch_principal": "main",
+ "branch_feature": "feature/escala",
+ "conta_dos_agentes": "agentes-bot",
+ "mae": {
+  "numero": 12,
+  "titulo": "Escala em cartões",
+  "estado": "open",
+  "etiquetas": [
+   "agente:em-andamento"
+  ],
+  "responsaveis": [],
+  "criada": "2026-12-09T10:00:00Z",
+  "atualizada": "2026-12-10T14:30:00Z",
+  "corpo": "## Sua vez\nnada pendente de você\n\n## Objetivo\nCartões.\n\n## Tarefas\n- #13\n- #14\n\nBranch da feature: feature/escala\n",
+  "comentarios": [
+   {
+    "autor": "agentes-bot",
+    "corpo": "Execução: implementador (#13)",
+    "criado": "2026-12-10T10:00:00Z",
+    "atualizado": "2026-12-10T10:00:00Z"
+   }
+  ]
+ },
+ "subissues": [
+  {
+   "numero": 13,
+   "titulo": "Modelo de escala",
+   "estado": "open",
+   "etiquetas": [
+    "agente:em-andamento"
+   ],
+   "responsaveis": [],
+   "criada": "2026-12-09T10:00:00Z",
+   "atualizada": "2026-12-10T14:00:00Z",
+   "corpo": "## Critério de pronto\nx\n",
+   "comentarios": []
+  },
+  {
+   "numero": 14,
+   "titulo": "Tela de cartões",
+   "estado": "closed",
+   "etiquetas": [],
+   "responsaveis": [],
+   "criada": "2026-12-09T10:00:00Z",
+   "atualizada": "2026-12-10T12:00:00Z",
+   "corpo": "## Critério de pronto\ny\n",
+   "comentarios": []
+  }
+ ],
+ "prs_tarefa": [
+  {
+   "numero": 16,
+   "titulo": "Tela de cartões",
+   "estado": "closed",
+   "mesclado": true,
+   "rascunho": false,
+   "criado": "2026-12-10T09:00:00Z",
+   "atualizado": "2026-12-10T12:00:00Z",
+   "corpo": "Closes #14\n",
+   "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "comentarios": [
+    {
+     "autor": "agentes-bot",
+     "corpo": "Rodada 1 de 3\nVeredito: APROVADO",
+     "criado": "2026-12-10T11:00:00Z",
+     "atualizado": "2026-12-10T11:00:00Z"
+    }
+   ]
+  }
+ ],
+ "pr_final": null,
+ "ao_vivo": {
+  "consultado": true,
+  "canal": 5,
+  "sessoes": [
+   {
+    "v": 1,
+    "sessao": "abcd1234",
+    "papel": "orquestrador",
+    "estado": "rodando",
+    "motivo": null,
+    "feature": 12,
+    "maquina": "local",
+    "inicio": "2026-12-10T08:00:00Z",
+    "atualizado": "2026-12-10T14:58:00Z"
+   }
+  ]
+ },
+ "lacunas": [],
+ "chamadas": 12,
+ "orcamento_estourado": false
+}

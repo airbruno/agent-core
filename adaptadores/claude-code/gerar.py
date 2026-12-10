@@ -55,6 +55,9 @@ TIMEOUT_AO_VIVO = 10
 # config.md). Ficam em .claude/hooks/, protegidos pelo próprio gancho como ele.
 NOME_RISCO = "agent-core-risco.py"
 NOME_GERAR = "agent-core-gerar.py"
+NOME_VEREDITO = "agent-core-veredito.py"
+NOME_DIAGNOSTICO = "agent-core-diagnostico.py"
+NOME_CONSOLIDAR = "agent-core-consolidar.py"
 # O gancho de bloqueio vê o Bash, as ferramentas de edição (para proteger o próprio gancho, o settings.json
 # e o .git do projeto) e toda ferramenta MCP, com qualquer nome de servidor: merge, escrita de arquivo, troca
 # de base e etiquetas também passam por ferramentas MCP (update_pull_request, push_files...).
@@ -63,10 +66,13 @@ MATCHER_GANCHO = "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*"
 # caminho que libera o merge automático lê a API com prazo próprio de 60 s, que fica sempre abaixo deste teto.
 TIMEOUT_GANCHO = 90
 PASTA_VAULT = ".vault"
-IGNORADOS = [".agent-core/", f"{PASTA_VAULT}/"]
+PASTA_LOCAL = ".agent-core"
+IGNORADOS = [f"{PASTA_LOCAL}/", f"{PASTA_VAULT}/"]
 
-CAMPOS_FICHA = ["agente", "papel", "recebe", "devolve", "nivel-de-modelo", "permissoes"]
+CAMPOS_FICHA = ["agente", "papel", "recebe", "devolve", "nivel-de-modelo", "esforco", "permissoes"]
+CAMPOS_FICHA_OPCIONAIS = {"esforco"}
 NIVEIS = ["rapido", "equilibrado", "forte"]
+ESFORCOS = ["baixo", "medio", "alto", "muito-alto", "maximo"]
 
 CAMPOS_CONFIG = [
     "projeto", "plataforma", "versao-agent-core",
@@ -231,8 +237,10 @@ def ler_ficha(caminho, verbos, alvos, raiz=RAIZ):
     origem = f"fichas/{caminho.name}"
     cabecalho, corpo = separar_frontmatter(caminho.read_text(encoding="utf-8"), origem)
     f = ler_yaml_restrito(cabecalho, origem)
-    if list(f.keys()) != CAMPOS_FICHA:
-        raise ErroGerador(f"{origem}: campos devem ser, nesta ordem: {', '.join(CAMPOS_FICHA)}.")
+    esperados = [c for c in CAMPOS_FICHA if c in f or c not in CAMPOS_FICHA_OPCIONAIS]
+    if list(f.keys()) != esperados:
+        raise ErroGerador(f"{origem}: campos devem ser, nesta ordem: {', '.join(CAMPOS_FICHA)} "
+                          f"(opcional: {', '.join(sorted(CAMPOS_FICHA_OPCIONAIS))}).")
     if f["agente"] != caminho.stem:
         raise ErroGerador(f"{origem}: 'agente' deve ser '{caminho.stem}'.")
     if not isinstance(f["papel"], str):
@@ -246,6 +254,8 @@ def ler_ficha(caminho, verbos, alvos, raiz=RAIZ):
                 raise ErroGerador(f"{origem}: contrato inexistente em '{lado}': {c}.")
     if f["nivel-de-modelo"] not in NIVEIS:
         raise ErroGerador(f"{origem}: 'nivel-de-modelo' deve ser {', '.join(NIVEIS)}.")
+    if "esforco" in f and f["esforco"] not in ESFORCOS:
+        raise ErroGerador(f"{origem}: 'esforco' deve ser {', '.join(ESFORCOS)}.")
     p = f["permissoes"]
     if not isinstance(p, dict) or list(p.keys()) != ["permitido", "negado"]:
         raise ErroGerador(f"{origem}: 'permissoes' tem 'permitido' e 'negado'.")
@@ -434,21 +444,59 @@ def usa_vault(ficha):
     return any(p.split(":")[1] == "vault" for p in ficha["permitido"] + ficha["negado"])
 
 
-def texto_ambiente(cfg):
-    repo = cfg.get("repositorio-de-conhecimento")
-    if not repo:
-        return "- O projeto não declara `repositorio-de-conhecimento` no `config.md`: não há vault configurado."
-    return (f"- A cópia local do vault (`{repo}`) fica em `{PASTA_VAULT}/`, na raiz do projeto. "
-            "O gancho de início de sessão a clona quando ela não existe.\n"
-            f"- Atualizar a cópia: `git -C {PASTA_VAULT} pull --ff-only`.")
+def publica_veredito(ficha):
+    """Quem publica veredito no PR final (revisor, jurídico e segurança) recebe o validador do formato."""
+    return "comentar:pr-final" in ficha["permitido"]
 
 
-def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz=RAIZ, ambiente=None):
+TIPO_DO_VEREDITO = {"revisor": "revisor", "juridico": "juridico", "seguranca": "seguranca"}
+
+
+def texto_ambiente(cfg, ficha=None):
+    """A seção de ambiente do agente: o que é próprio do Claude Code (caminhos, comandos). Sem nada, None."""
+    partes = []
+    if ficha is None or usa_vault(ficha):
+        repo = cfg.get("repositorio-de-conhecimento")
+        if not repo:
+            partes.append("- O projeto não declara `repositorio-de-conhecimento` no `config.md`: não há vault "
+                          "configurado.")
+        else:
+            partes.append(f"- A cópia local do vault (`{repo}`) fica em `{PASTA_VAULT}/`, na raiz do projeto. "
+                          "O gancho de início de sessão a clona quando ela não existe.\n"
+                          f"- Atualizar a cópia: `git -C {PASTA_VAULT} pull --ff-only`.")
+    if ficha is not None and publica_veredito(ficha):
+        tipo = TIPO_DO_VEREDITO.get(ficha["agente"], ficha["agente"])
+        # Com o número do PR no nome: duas revisões ao mesmo tempo não gravam no mesmo arquivo.
+        arquivo = f'"$CLAUDE_PROJECT_DIR/{PASTA_LOCAL}/veredito-{tipo}-<n>.md"'
+        script = f'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{NOME_VEREDITO}" {tipo}'
+        partes.append(
+            "- Antes de publicar um veredito, confira o formato com o validador, que usa o mesmo leitor do gate "
+            "(`<n>` é o número do PR):\n"
+            f"  1. Grave o texto num arquivo, com heredoc de delimitador entre aspas: `mkdir -p "
+            f"\"$CLAUDE_PROJECT_DIR/{PASTA_LOCAL}\" && cat > {arquivo} <<'EOF'` ... `EOF`.\n"
+            f"  2. Confira: no PR de tarefa, `{script} --rodada <N> {arquivo}`; no PR final, "
+            f"`{script} --pr-final --sha <commit atual do PR> {arquivo}`.\n"
+            "  3. Saída 1: corrija o que ele lista e confira de novo. Saída 0: publique esse mesmo arquivo, com "
+            f"`gh pr comment <n> --body-file {arquivo}`.")
+    if ficha is not None and ficha["agente"] == "mantenedor-diario":
+        partes.append(
+            f'- Script de consolidação semanal: `python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{NOME_CONSOLIDAR}" '
+            "--repositorio <dono>/<repo>` (repita `--repositorio` para cada repositório; `--formato markdown` para "
+            "ler, o padrão é JSON). Só lê o GitHub; sai com 1 se alguma leitura falhar.")
+    return "\n".join(partes) or None
+
+
+def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz=RAIZ, ambiente=None,
+                      esforco=None):
     linhas = [
         "---",
         f"name: {ficha['agente']}",
         f"description: {json.dumps(ficha['papel'], ensure_ascii=False)}",
         f"model: {modelo}",
+    ]
+    if esforco:
+        linhas.append(f"effort: {esforco}")
+    linhas += [
         f"tools: {', '.join(ferramentas)}",
     ]
     if negadas:
@@ -484,10 +532,10 @@ def arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config,
     return "\n".join(linhas).rstrip("\n") + "\n"
 
 
-def arquivo_de_comando(versao, adaptador=ADAPTADOR):
-    marcador = (f"{MARCADOR} {versao} a partir de adaptadores/claude-code/comando-feature.md. "
+def arquivo_de_comando(versao, adaptador=ADAPTADOR, modelo="comando-feature.md"):
+    marcador = (f"{MARCADOR} {versao} a partir de adaptadores/claude-code/{modelo}. "
                 "Não editar à mão. -->")
-    return (adaptador / "comando-feature.md").read_text(encoding="utf-8").replace("{marcador}", marcador)
+    return (adaptador / modelo).read_text(encoding="utf-8").replace("{marcador}", marcador)
 
 
 def garantir_ignorados(caminho):
@@ -593,17 +641,19 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
 
     saidas = {}
     agentes = {}
-    ambiente = texto_ambiente(cfg)
+    esforcos = traducao["esforcos"]
     for ficha in fichas:
         ferramentas, negadas, so_por_regra = traduzir_permissoes(ficha, traducao)
         modelo = modelos[ficha["nivel-de-modelo"]]
         destino = pasta_agentes / f"{ficha['agente']}.md"
         conferir_destino(destino)
+        esforco = esforcos[ficha["esforco"]] if "esforco" in ficha else None
         saidas[destino] = arquivo_de_agente(ficha, modelo, ferramentas, negadas, versao, texto_config, raiz,
-                                            ambiente if usa_vault(ficha) else None)
+                                            texto_ambiente(cfg, ficha), esforco)
         agentes[ficha["agente"]] = {
             "nivel": ficha["nivel-de-modelo"],
             "modelo": modelo,
+            "esforco": esforco,
             "ferramentas": ferramentas,
             "ferramentas-negadas": negadas,
             "negacoes-so-por-regra": so_por_regra,
@@ -612,6 +662,9 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     comando_feature = pasta_claude / "commands" / "feature.md"
     conferir_destino(comando_feature)
     saidas[comando_feature] = arquivo_de_comando(versao, adaptador)
+    comando_diagnostico = pasta_claude / "commands" / "diagnostico.md"
+    conferir_destino(comando_diagnostico)
+    saidas[comando_diagnostico] = arquivo_de_comando(versao, adaptador, "comando-diagnostico.md")
 
     podem_mesclar = [f["agente"] for f in fichas if any(p.startswith("fazer-merge:") for p in f["permitido"])]
     podem_pr_final = [f["agente"] for f in fichas if "fazer-merge-sob-condicao:pr-final" in f["permitido"]]
@@ -629,7 +682,10 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     gitignore = projeto / ".gitignore"
     copias = {gancho: adaptador / "bloqueio-principal.py",
               pasta_claude / "hooks" / NOME_RISCO: adaptador / "risco.py",
-              pasta_claude / "hooks" / NOME_GERAR: adaptador / "gerar.py"}
+              pasta_claude / "hooks" / NOME_GERAR: adaptador / "gerar.py",
+              pasta_claude / "hooks" / NOME_VEREDITO: adaptador / "veredito.py",
+              pasta_claude / "hooks" / NOME_DIAGNOSTICO: adaptador / "diagnostico.py",
+              pasta_claude / "hooks" / NOME_CONSOLIDAR: adaptador / "consolidar.py"}
     if repo_vault:
         copias[gancho_vault] = adaptador / "vault.py"
     if cfg.get("ao-vivo") == "sim":
@@ -660,9 +716,9 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     antigos = set(manifesto_antigo.get("arquivos", [])) - set(manifesto["arquivos"])
     for a in sorted(antigos):
         saida(f"Aviso: {a} era gerado e não é mais. Não foi apagado.")
-    saida(f"agent-core {versao}: {len(saidas)} agentes gerados em {projeto}.")
+    saida(f"agent-core {versao}: {len(agentes)} agentes gerados em {projeto}.")
     for nome, a in agentes.items():
-        saida(f"  {nome}: {a['nivel']} = {a['modelo']}")
+        saida(f"  {nome}: {a['nivel']} = {a['modelo']}" + (f", esforço {a['esforco']}" if a["esforco"] else ""))
     return manifesto
 
 

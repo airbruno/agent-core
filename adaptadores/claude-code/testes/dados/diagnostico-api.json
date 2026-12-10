@@ -1,0 +1,223 @@
+{
+ "repos/{owner}/{repo}": {
+  "full_name": "exemplo/app",
+  "default_branch": "main"
+ },
+ "repos/exemplo/app": {
+  "full_name": "exemplo/app",
+  "default_branch": "main"
+ },
+ "repos/exemplo/app/contents/config.md?ref=main": {
+  "encoding": "base64",
+  "content": "cHJvamV0bzogYXBwCnBsYXRhZm9ybWE6IGNsYXVkZS1jb2RlCnZlcnNhby1hZ2VudC1jb3JlOiB2MQpicmFuY2gtcHJpbmNpcGFsOiBtYWluCmNpLWV4dGVybm86IHhjb2RlLWNsb3VkCmF1dG8tbWVyZ2UtYmFpeG86IHNpbQphdXRvLW1lcmdlLW1lZGlvOiBuYW8KYW8tdml2bzogc2ltCgpDb3JwbyBsaXZyZS4K"
+ },
+ "repos/exemplo/app/issues/12": {
+  "number": 12,
+  "title": "Escala em cartões",
+  "state": "open",
+  "labels": [
+   {
+    "name": "agente:em-andamento"
+   }
+  ],
+  "assignees": [
+   {
+    "login": "dono"
+   }
+  ],
+  "created_at": "2026-12-07T09:00:00Z",
+  "updated_at": "2026-12-08T10:00:00Z",
+  "body": "## Sua vez\n- Fazer o merge do PR final [#20](https://github.com/exemplo/app/pull/20)\n- Destravar a tarefa #15\n\n## Objetivo\nEscala em cartões.\n\n## Critério de aceite\nOk.\n\n## Tarefas\n- #13\n- #14\n- #15\n\n## Estado atual\nEm andamento.\n\nBranch da feature: feature/escala\n"
+ },
+ "user": {
+  "login": "agentes-bot"
+ },
+ "repos/exemplo/app/issues/comments*": {
+  "paginas": [
+   [
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/12",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Execução: implementador (#13)",
+     "created_at": "2026-12-07T11:00:00Z",
+     "updated_at": "2026-12-07T11:00:00Z"
+    },
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/12",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Execução: revisor (#17)",
+     "created_at": "2026-12-09T09:00:00Z",
+     "updated_at": "2026-12-09T09:00:00Z"
+    },
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/13",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Motivo: 2\nA tarefa é maior do que o previsto.",
+     "created_at": "2026-12-08T12:00:00Z",
+     "updated_at": "2026-12-08T12:00:00Z"
+    }
+   ],
+   [
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/17",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Rodada 1 de 3\nVeredito: MUDANÇAS NECESSÁRIAS",
+     "created_at": "2026-12-08T13:00:00Z",
+     "updated_at": "2026-12-08T13:00:00Z"
+    },
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/17",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Rodada 3 de 3\nVeredito: MUDANÇAS NECESSÁRIAS",
+     "created_at": "2026-12-09T13:00:00Z",
+     "updated_at": "2026-12-09T13:00:00Z"
+    },
+    {
+     "issue_url": "https://api.github.com/repos/exemplo/app/issues/20",
+     "user": {
+      "login": "agentes-bot"
+     },
+     "body": "Jurídico — Revisão do PR final\nCommit: a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\nRisco: alto\nVeredito: DONO DECIDE",
+     "created_at": "2026-12-10T07:00:00Z",
+     "updated_at": "2026-12-10T07:00:00Z"
+    }
+   ]
+  ]
+ },
+ "repos/exemplo/app/issues/12/sub_issues*": [
+  {
+   "number": 13,
+   "title": "Modelo de escala",
+   "state": "open",
+   "labels": [
+    {
+     "name": "agente:bloqueada"
+    }
+   ],
+   "assignees": [],
+   "created_at": "2026-12-07T10:00:00Z",
+   "updated_at": "2026-12-08T12:00:00Z",
+   "body": "## Contexto\nx\n\n## Critério de pronto\ny\n"
+  },
+  {
+   "number": 14,
+   "title": "Tela de cartões",
+   "state": "open",
+   "labels": [
+    {
+     "name": "agente:revisao"
+    }
+   ],
+   "assignees": [],
+   "created_at": "2026-12-07T10:00:00Z",
+   "updated_at": "2026-12-09T13:00:00Z",
+   "body": "## Contexto\nx\n\n## Critério de pronto\ny\n"
+  },
+  {
+   "number": 16,
+   "title": "Testes da escala",
+   "state": "closed",
+   "labels": [],
+   "assignees": [],
+   "created_at": "2026-12-07T10:00:00Z",
+   "updated_at": "2026-12-08T18:00:00Z",
+   "body": "## Contexto\nx\n\n## Critério de pronto\ny\n"
+  }
+ ],
+ "repos/exemplo/app/pulls?base=feature%2Fescala*": [
+  {
+   "number": 17,
+   "title": "Tela de cartões",
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "created_at": "2026-12-08T09:00:00Z",
+   "updated_at": "2026-12-09T13:00:00Z",
+   "body": "Closes #14\n",
+   "head": {
+    "sha": "8765432109f8e7d6c5b4a39281706f5e4d3c2b1a"
+   }
+  },
+  {
+   "number": 18,
+   "title": "Testes da escala",
+   "state": "closed",
+   "draft": false,
+   "merged_at": "2026-12-08T18:00:00Z",
+   "created_at": "2026-12-08T09:00:00Z",
+   "updated_at": "2026-12-08T18:00:00Z",
+   "body": "Closes #16\n",
+   "head": {
+    "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+   }
+  }
+ ],
+ "repos/exemplo/app/pulls?base=main&head=exemplo%3Afeature%2Fescala*": [
+  {
+   "number": 20,
+   "title": "Escala em cartões",
+   "state": "open",
+   "draft": false,
+   "merged_at": null,
+   "created_at": "2026-12-10T06:00:00Z",
+   "updated_at": "2026-12-10T08:00:00Z",
+   "body": "Issue mãe: #12\n",
+   "head": {
+    "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+   }
+  }
+ ],
+ "repos/exemplo/app/commits/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/check-runs*": {
+  "check_runs": [
+   {
+    "name": "CI ok",
+    "app": {
+     "slug": "github-actions"
+    },
+    "status": "completed",
+    "conclusion": "failure",
+    "started_at": "2026-12-10T07:00:00Z"
+   },
+   {
+    "name": "Build",
+    "app": {
+     "slug": "xcode-cloud"
+    },
+    "status": "in_progress",
+    "conclusion": null,
+    "started_at": "2026-12-10T14:00:00Z"
+   }
+  ]
+ },
+ "repos/exemplo/app/issues?labels=agent-core%3Aao-vivo*": [
+  {
+   "number": 5,
+   "title": "Agentes ao vivo (Mission Control)",
+   "state": "open"
+  }
+ ],
+ "repos/exemplo/app/issues/5/comments*": [
+  {
+   "body": "<!-- agent-core:ao-vivo -->\nresumo\n\n```json\n{\"v\": 1, \"sessao\": \"abcd1234\", \"papel\": \"orquestrador\", \"estado\": \"rodando\", \"motivo\": null, \"feature\": 12, \"maquina\": \"local\", \"inicio\": \"2026-12-10T08:00:00Z\", \"atualizado\": \"2026-12-10T14:40:00Z\"}\n```\n",
+   "updated_at": "2026-12-10T14:40:00Z"
+  },
+  {
+   "body": "<!-- agent-core:ao-vivo -->\nresumo\n\n```json\n{\"v\": 1, \"sessao\": \"ffff0000\", \"papel\": \"orquestrador\", \"estado\": \"rodando\", \"motivo\": null, \"feature\": 99, \"maquina\": \"local\", \"inicio\": \"2026-12-10T08:00:00Z\", \"atualizado\": \"2026-12-10T14:40:00Z\"}\n```\n",
+   "updated_at": "2026-12-10T14:59:00Z"
+  },
+  {
+   "body": "comentário solto sem marcador",
+   "updated_at": "2026-12-10T14:59:00Z"
+  }
+ ]
+}

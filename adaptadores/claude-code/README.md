@@ -12,8 +12,12 @@ Traduz as fichas neutras para o formato do Claude Code. O que o adaptador faz es
 | `risco.py` | A classificação de risco e os gates do merge automático do PR final: função pura, sem rede, que recebe os dados lidos do GitHub e o `config.md` da principal e devolve o nível e os gates que falham. Usa a leitura do `config.md`, a lista fixa e a normalização do `gerar.py`. O gancho a carrega no caminho que libera o merge automático; o gerador copia os dois para o projeto. |
 | `ao-vivo.py` | O gancho do canal ao vivo, copiado para o projeto quando o `config.md` tem `ao-vivo: sim`: guarda o estado da sessão em `.agent-core/ao-vivo/` e o publica, em segundo plano e pelo `gh`, num comentário por sessão da issue `agent-core:ao-vivo`, que o Mission Control lê. Nunca impede a sessão. |
 | `vault.py` | O gancho de início que clona o vault em `.vault/`, copiado para o projeto quando o `config.md` declara `repositorio-de-conhecimento`. |
+| `veredito.py` | O validador do formato do veredito (de PR de tarefa e de PR final), com o mesmo leitor do gate (`ler_veredito` do `risco.py`). Só lê o arquivo do veredito: não publica nem muda o gate. Uso: `veredito.py <revisor\|juridico\|seguranca> [arquivo\|-] [--rodada N] [--pr-final --sha SHA]`; sai com 0 (no formato), 1 (lista o que corrigir) ou 2 (uso errado). |
+| `diagnostico.py` | O diagnóstico de uma feature parada, que o `/diagnostico` roda: lê o GitHub só por `gh api -X GET` (no máximo 40 chamadas e 60 s) e devolve o estado e os achados por gravidade, com quem age. Sai com 0, 3 (dados incompletos, com o aviso na saída), 1 (erro) ou 2 (uso errado). |
+| `consolidar.py` | Coleta os marcadores de retrabalho da semana (vereditos devolvidos, ajustes de plano, `Motivo:` e `Tentativa N de 2`, só de autor confiável), para a consolidação semanal do vault pelo mantenedor. Só lê; qualquer leitura que falha sai com 1 e nada na saída padrão. |
 | `comando-feature.md` | O modelo do comando `/feature`. |
-| `testes/` | Testes do gerador, do gancho e da classificação de risco, e um `config.md` de exemplo. |
+| `comando-diagnostico.md` | O modelo do comando `/diagnostico <número da issue mãe>`. |
+| `testes/` | Testes do gerador, do gancho, da classificação de risco, do validador, do diagnóstico e da consolidação, um `config.md` de exemplo e os dados falsos do GitHub em `testes/dados/`. |
 
 ## Uso
 
@@ -27,15 +31,21 @@ O gerador recusa rodar se a versão não bater. Também recusa um `config.md` co
 
 ## O que é gravado no projeto
 
-- `.claude/agents/<agente>.md`: um arquivo por ficha, com nome, descrição (o papel), modelo, ferramentas, ferramentas negadas e, no corpo, as regras da ficha, o texto dos contratos que ela usa e o `config.md` do projeto.
+- `.claude/agents/<agente>.md`: um arquivo por ficha, com nome, descrição (o papel), modelo, esforço (`effort:`, só quando a ficha tem `esforco`), ferramentas, ferramentas negadas e, no corpo, as regras da ficha, o texto dos contratos que ela usa, a seção "Ambiente (adaptador do Claude Code)" quando há algo próprio da plataforma, e o `config.md` do projeto.
 - `.claude/commands/feature.md`: o comando `/feature <pedido>`, que faz da sessão principal o orquestrador.
+- `.claude/commands/diagnostico.md`: o comando `/diagnostico <número da issue mãe>`, que roda o `agent-core-diagnostico.py`. Não escreve nada no projeto nem no GitHub.
+- `.claude/hooks/agent-core-veredito.py`, `agent-core-diagnostico.py` e `agent-core-consolidar.py`: o validador de veredito, o diagnóstico e a coleta da consolidação semanal, protegidos pelo gancho como os outros arquivos de `.claude/hooks/`.
 - `.claude/hooks/agent-core-bloqueio-principal.py`: o gancho de bloqueio, com `agent-core-risco.py` e `agent-core-gerar.py`, que ele carrega para conferir o merge automático do PR final.
 - `.claude/hooks/agent-core-vault.py`: o gancho que clona o vault em `.vault/`, só quando há `repositorio-de-conhecimento`.
 - `.claude/hooks/agent-core-ao-vivo.py`: o gancho do canal ao vivo, só com `ao-vivo: sim`, registrado em `SessionStart`, `UserPromptSubmit`, `PreToolUse` (`Agent|Task`), `PostToolUse` (`*`), `Notification`, `Stop`, `SubagentStop` e `SessionEnd`, com `timeout` de 10 s, cada um no seu grupo. Formato e regras: `docs/CONTRATO.md`, seção "Canal ao vivo".
 - `.claude/settings.json`: o gancho de bloqueio (PreToolUse, matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, `timeout` de 90 s), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
 - `.gitignore`: acrescenta `.agent-core/` e `.vault/` quando faltam.
-- Os bibliotecários recebem, no arquivo de agente, onde fica a cópia do vault e como atualizá-la.
+- A seção "Ambiente" do arquivo de agente: os bibliotecários recebem onde fica a cópia do vault e como atualizá-la; o revisor, o jurídico e o segurança, o caminho do validador (gravar o veredito em `.agent-core/veredito-<tipo>-<n>.md`, com o número do PR, com heredoc de delimitador entre aspas, conferir com o `agent-core-veredito.py` e publicar o mesmo arquivo com `gh pr comment <n> --body-file`); o mantenedor diário, o comando da consolidação semanal.
 - `.claude/agent-core.json`: a tabela de modelos aplicada e, por agente, as ferramentas, as negadas e as negações que valem só pela regra escrita.
+
+## Esforço
+
+O campo opcional `esforco` da ficha (`fichas/ESQUEMA.md`) vira a linha `effort:` do arquivo do agente, pela tabela `esforcos` do `traducao.json`: `baixo` = `low`, `medio` = `medium`, `alto` = `high`, `muito-alto` = `xhigh`, `maximo` = `max`. Sem o campo, o arquivo não traz a linha e vale o padrão do Claude Code. O valor sai da varredura da suíte de avaliação (`avaliacoes/README.md`), não de palpite. O `agent-core.json` registra o esforço de cada agente.
 
 ## Tradução das permissões
 

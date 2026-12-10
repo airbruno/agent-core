@@ -5,6 +5,13 @@
     "equilibrado": "sonnet",
     "forte": "opus"
   },
+  "esforcos": {
+    "baixo": "low",
+    "medio": "medium",
+    "alto": "high",
+    "muito-alto": "xhigh",
+    "maximo": "max"
+  },
   "permitido": {
     "ler:repositorio": ["Read", "Grep", "Glob"],
     "ler:codigo": ["Read", "Grep", "Glob"],
