@@ -358,6 +358,42 @@ class TestGeracao(unittest.TestCase):
         self.assertEqual(len(inicio), 2)
         self.assertIn("agent-core-inicio.py", inicio[0]["hooks"][0]["command"])
 
+    def ligar_ao_vivo(self, valor="sim"):
+        cfg = (self.proj / "config.md").read_text().replace("branch-principal: main\n", f"branch-principal: main\nao-vivo: {valor}\n")
+        (self.proj / "config.md").write_text(cfg)
+
+    def test_ao_vivo_registra_o_gancho_em_cada_evento(self):
+        self.rodar()
+        s = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        self.assertFalse([e for e, gs in s["hooks"].items() for g in gs for h in g["hooks"] if gerar.NOME_GANCHO_AO_VIVO in h["command"]])
+        self.ligar_ao_vivo()
+        m = self.rodar()
+        self.rodar()  # idempotente
+        s = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        for evento, matcher in gerar.EVENTOS_AO_VIVO.items():
+            grupos = [g for g in s["hooks"][evento] if any(gerar.NOME_GANCHO_AO_VIVO in h["command"] for h in g["hooks"])]
+            self.assertEqual(len(grupos), 1, evento)
+            self.assertEqual(grupos[0].get("matcher"), matcher, evento)
+            self.assertEqual(grupos[0]["hooks"][0]["timeout"], gerar.TIMEOUT_AO_VIVO)
+        # O gancho de bloqueio continua sozinho no seu grupo do PreToolUse.
+        self.assertEqual(s["hooks"]["PreToolUse"][0]["matcher"], gerar.MATCHER_GANCHO)
+        self.assertRegex("Agent", f"^(?:{gerar.EVENTOS_AO_VIVO['PreToolUse']})$")
+        self.assertRegex("Task", f"^(?:{gerar.EVENTOS_AO_VIVO['PreToolUse']})$")
+        self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO_AO_VIVO).is_file())
+        self.assertIn(f".claude/hooks/{gerar.NOME_GANCHO_AO_VIVO}", m["arquivos"])
+        # Desligado de novo: sai do settings.json; o vault continua.
+        cfg = (self.proj / "config.md").read_text().replace("ao-vivo: sim\n", "ao-vivo: nao\n")
+        (self.proj / "config.md").write_text(cfg)
+        self.rodar()
+        s = json.loads((self.proj / ".claude" / "settings.json").read_text())
+        self.assertNotIn("Stop", s["hooks"])
+        self.assertEqual(len(s["hooks"]["SessionStart"]), 1)
+
+    def test_ao_vivo_so_sim_ou_nao(self):
+        self.ligar_ao_vivo("talvez")
+        with self.assertRaises(gerar.ErroGerador):
+            self.rodar()
+
     def test_nao_sobrescreve_comando_escrito_a_mao(self):
         pasta = self.proj / ".claude" / "commands"
         pasta.mkdir(parents=True)

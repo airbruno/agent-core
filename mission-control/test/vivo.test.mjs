@@ -401,3 +401,107 @@ test('agentes próprios do projeto (.claude/agents/) entram nos batimentos', asy
   assert.deepEqual(await leitura([{ name: 'revisor.md', type: 'file' }, { name: 'regulatorio.md', type: 'file' }, { name: 'LEIA.txt', type: 'file' }]),
     ['revisor', 'juridico', 'regulatorio']);
 });
+
+// ---------- Canal ao vivo ----------
+
+const corpoAoVivo = (estado) => `<!-- agent-core:ao-vivo -->\n**Sessão** · resumo\n\n\`\`\`json\n${JSON.stringify(estado)}\n\`\`\`\n`;
+const sessaoBase = (mudar = {}) => ({
+  v: 1, sessao: 'abcdef12', papel: 'orquestrador', estado: 'rodando', motivo: null, feature: 2, maquina: 'nuvem',
+  inicio: '2026-12-04T11:00:00Z', atualizado: '2026-12-04T11:59:50Z', ferramentas: { Bash: 3, Edit: 9 }, falhas: 0,
+  ultima: { ferramenta: 'Edit', quando: '2026-12-04T11:59:50Z', agente: 'implementador' }, tokens: { entrada: 10, saida: 20, cache: 30 },
+  agentes: [{ agente: 'implementador', descricao: 'Tarefa #3', alvo: '#3', inicio: '2026-12-04T11:50:00Z', fim: null, estado: 'rodando', ferramentas: 9, ultimaFerramenta: 'Edit', tokens: null }],
+  ...mudar,
+});
+
+test('canal ao vivo: valida o comentário campo a campo', async () => {
+  const { lerSessao } = await import('../src/aovivo.mjs');
+  const s = lerSessao(corpoAoVivo(sessaoBase()));
+  assert.equal(s.estado, 'rodando');
+  assert.deepEqual(s.ferramentas, [['Edit', 9], ['Bash', 3]]);
+  assert.equal(s.agentes[0].alvo, '#3');
+  assert.equal(lerSessao('outro comentário'), null);
+  assert.equal(lerSessao(corpoAoVivo(sessaoBase({ v: 2 }))), null);
+  assert.equal(lerSessao(corpoAoVivo(sessaoBase({ estado: 'voando' }))), null);
+  assert.equal(lerSessao(corpoAoVivo(sessaoBase({ sessao: '<img src=x>' }))), null);
+  assert.equal(lerSessao(`<!-- agent-core:ao-vivo -->\n\`\`\`json\n{quebrado\n\`\`\``), null);
+  // Campos fora do formato caem sozinhos, sem derrubar a sessão.
+  const ruim = lerSessao(corpoAoVivo(sessaoBase({ feature: 'x', tokens: { entrada: -1 }, agentes: [{ agente: '<b>', estado: 'rodando', inicio: '2026-12-04T11:50:00Z' }, { agente: 'revisor', estado: 'rodando', inicio: 'ontem' }] })));
+  assert.equal(ruim.feature, null);
+  assert.equal(ruim.tokens, null);
+  assert.deepEqual(ruim.agentes, []);
+});
+
+test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositório público', async () => {
+  const { sessoesDoCanal, ordenarSessoes, contarSessoes } = await import('../src/aovivo.mjs');
+  const agora = Date.parse('2026-12-04T12:00:00Z');
+  const c = (estado, login = 'agentes', associacao = 'COLLABORATOR') => ({ body: corpoAoVivo(estado), user: { login }, author_association: associacao,
+    html_url: 'https://github.com/airbruno/demo/issues/9#issuecomment-1' });
+  const lista = [
+    c(sessaoBase({ sessao: 'velha', atualizado: '2026-12-04T11:40:00Z' })),             // rodando, 20 min sem publicar
+    c(sessaoBase({ sessao: 'fim', estado: 'encerrada', atualizado: '2026-12-04T09:00:00Z' })), // encerrada há 3 h: some
+    c(sessaoBase({ sessao: 'perm', estado: 'esperando-voce', motivo: 'Permissão para Bash' })),
+    c(sessaoBase({ sessao: 'viva' })),
+    c(sessaoBase({ sessao: 'intrusa' }), 'estranho', 'NONE'),
+  ];
+  const sessoes = ordenarSessoes(sessoesDoCanal(lista, { projeto: 'demo', repo: 'airbruno/demo', publico: true, dono: 'airbruno', agora }));
+  assert.deepEqual(sessoes.map((s) => [s.sessao, s.situacao]), [['perm', 'esperando-voce'], ['viva', 'rodando'], ['velha', 'sem-sinal']]);
+  assert.equal(sessoes[1].linkFeature, 'https://github.com/airbruno/demo/issues/2');
+  assert.equal(contarSessoes(sessoes).agentes, 2);
+  // Link de outro repositório não vai para a tela.
+  const fora = sessoesDoCanal([{ ...lista[3], html_url: 'https://evil.example/x' }], { projeto: 'demo', repo: 'airbruno/demo', agora });
+  assert.equal(fora[0].link, null);
+});
+
+test('canal ao vivo: leitura rápida com ETag, e o canal fica fora das métricas e da sonda', async () => {
+  const { fetchFn: base, rotas, pedidos } = githubFalso();
+  const canal = { number: 9, title: 'Agentes ao vivo (Mission Control)', state: 'open', created_at: '2026-12-04T08:00:00Z', closed_at: null,
+    updated_at: '2026-12-04T11:59:59Z', labels: [{ name: 'agent-core:ao-vivo' }], html_url: 'https://github.com/airbruno/demo/issues/9', body: 'canal' };
+  rotas['/repos/airbruno/demo/issues'] = [canal, ...rotas['/repos/airbruno/demo/issues']];
+  const comentarioCanal = { issue_url: 'https://api.github.com/repos/airbruno/demo/issues/9', body: corpoAoVivo(sessaoBase()),
+    created_at: '2026-12-04T11:00:00Z', updated_at: '2026-12-04T11:59:50Z', user: { login: 'agentes' }, author_association: 'COLLABORATOR',
+    html_url: 'https://github.com/airbruno/demo/issues/9#issuecomment-1' };
+  rotas['/repos/airbruno/demo/issues/comments'] = [...rotas['/repos/airbruno/demo/issues/comments'], { ...comentarioCanal, body: `${comentarioCanal.body}\nExecução: revisor` }];
+  rotas['/repos/airbruno/demo/issues/9/comments'] = [comentarioCanal];
+  const fetchFn = (url, op) => (url.includes('labels=agent-core') ? base(url.replace('/issues?', '/canal?'), op) : base(url, op));
+  rotas['/repos/airbruno/demo/canal'] = [canal];
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  assert.equal((await fonte.lerAoVivo()).pendente, true); // antes da primeira leitura completa
+  const r = await fonte.ler();
+  assert.equal(r.ok, true, r.mensagem);
+  // O canal não vira issue do fluxo nem conta "Execução:".
+  assert.deepEqual(r.doc.escopos.demo.batimentos ?? [], []);
+  const v1 = await fonte.lerAoVivo();
+  assert.equal(v1.ok, true, v1.mensagem);
+  assert.equal(v1.canais, 1);
+  assert.deepEqual(v1.sessoes.map((s) => [s.sessao, s.situacao, s.agentes[0].agente]), [['abcdef12', 'rodando', 'implementador']]);
+  const antes = pedidos.length;
+  const usadas = fonte.estado.reaproveitadas;
+  const v2 = await fonte.lerAoVivo();
+  assert.equal(v2.ok, true);
+  assert.equal(pedidos.length - antes, 1); // só os comentários: a issue do canal fica guardada por 2 minutos
+  assert.equal(fonte.estado.reaproveitadas - usadas, 1); // e voltam 304
+  // A leitura completa seguinte não descarta o ETag do canal.
+  await fonte.ler();
+  const usadas2 = fonte.estado.reaproveitadas;
+  await fonte.lerAoVivo();
+  assert.equal(fonte.estado.reaproveitadas - usadas2, 1);
+});
+
+test('canal ao vivo: o exemplo tem sessões em todas as situações principais', async () => {
+  const { exemploAoVivo, contarSessoes } = await import('../src/aovivo.mjs');
+  const n = contarSessoes(exemploAoVivo(Date.parse('2026-12-04T12:00:00Z')));
+  assert.equal(n.rodando, 1);
+  assert.equal(n['esperando-voce'], 1);
+  assert.equal(n.agentes, 2);
+});
+
+test('canal ao vivo: cronômetro, faixas e posição das barras', async () => {
+  const { formatarDecorrido, faixasDaSessao, posicaoDaBarra } = await import('../src/aovivo.mjs');
+  assert.deepEqual([12_000, 185_000, 7_620_000, 100_800_000, -5].map(formatarDecorrido), ['12 s', '3 min 05 s', '2 h 07 min', '1 d 4 h', '0 s']);
+  const f = faixasDaSessao([{ agente: 'implementador', n: 1 }, { agente: 'revisor', n: 2 }, { agente: 'implementador', n: 3 }]);
+  assert.deepEqual(f.map((x) => [x.agente, x.execucoes.map((e) => e.n)]), [['implementador', [1, 3]], ['revisor', [2]]]);
+  assert.deepEqual(posicaoDaBarra(25, 75, 0, 100), { esquerda: 25, largura: 50 });
+  assert.deepEqual(posicaoDaBarra(50, null, 0, 100), { esquerda: 50, largura: 50 });
+  assert.equal(posicaoDaBarra(-10, 0, 0, 100).largura, 0.6); // barra mínima visível
+});

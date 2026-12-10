@@ -13,6 +13,7 @@ import { criarGitHub, ErroGitHub } from './github.mjs';
 import { descobrirProjetos, coletarProjeto, coletarVault, sondarProjeto } from './coletar.mjs';
 import { montar, DIAS_PERIODO, MARGEM_DIAS } from './calcular.mjs';
 import { validar } from './dados.mjs';
+import { lerCanal, sessoesDoCanal, ordenarSessoes } from './aovivo.mjs';
 
 const REDESCOBRIR_MS = 10 * 60_000; // a lista de projetos muda raramente
 const COMPLETO_MS = 5 * 60_000;     // sem mudança na sonda, ainda assim relê o projeto inteiro neste intervalo
@@ -43,6 +44,13 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
   const lidos = new Map();   // repo -> { bruto, assinatura, lidoEm, desde }
   let notasGuardadas = null; // { notas, lidoEm, repo, desde }
   let ultimo = null;         // { doc, avisos, minuto }
+  const canais = new Map();  // repo -> { numero, procuradoEm }: a issue do canal ao vivo
+  // O que a leitura rápida do canal pediu continua no cache de ETags quando a leitura completa termina.
+  const doCanal = (url) => {
+    const u = url.toLowerCase();
+    return [...canais.entries()].some(([repo, c]) => u.startsWith(`${gh.api}/repos/${repo}/issues`.toLowerCase())
+      && (u.includes('agent-core%3aao-vivo') || (c.numero && u.includes(`/issues/${c.numero}/comments`))));
+  };
 
   async function lerProjeto(p, t, desde, inicioAnterior, completo) {
     const guardado = lidos.get(p.repo);
@@ -108,7 +116,7 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
       // O que foi pulado de propósito continua no cache de ETags.
       const prefixos = [...pulados].map((r) => `${gh.api}/repos/${r}/`.toLowerCase());
       if (vaultValido) prefixos.push(`${gh.api}/repos/${(repoDoVault || `${dono}/knowledge-vault`)}/`.toLowerCase());
-      const encerrar = () => gh.encerrarCiclo((url) => prefixos.some((p) => url.toLowerCase().startsWith(p)));
+      const encerrar = () => gh.encerrarCiclo((url) => doCanal(url) || prefixos.some((p) => url.toLowerCase().startsWith(p)));
       const uso = () => ({ ...gh.estado, ciclo: { requisicoes: gh.estado.requisicoes - antes.requisicoes, semCusto: gh.estado.reaproveitadas - antes.reaproveitadas,
         ms: Date.now() - comecou, lidos: projetos.length - pulados.size, pulados: pulados.size } });
 
@@ -132,9 +140,34 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
     }
   }
 
+  // Leitura rápida do canal ao vivo, só a issue do canal de cada projeto (com ETag). Precisa da lista de
+  // projetos da leitura completa; antes dela, devolve `pendente`.
+  async function lerAoVivo() {
+    if (!projetos) return { ok: false, pendente: true };
+    const t = agora().getTime();
+    const lista = projetos;
+    const resultados = await Promise.allSettled(lista.map((p) => {
+      if (!canais.has(p.repo)) canais.set(p.repo, {});
+      return lerCanal(gh, p, t, canais.get(p.repo));
+    }));
+    const sessoes = [];
+    let comCanal = 0;
+    for (const [i, r] of resultados.entries()) {
+      if (r.status === 'rejected') {
+        const e = r.reason;
+        if (e instanceof ErroGitHub) return { ok: false, erro: e.codigo, mensagem: e.message, ate: e.ate };
+        return { ok: false, erro: 'formato', mensagem: 'O canal ao vivo veio num formato inesperado.' };
+      }
+      if (r.value.numero) comCanal += 1;
+      sessoes.push(...sessoesDoCanal(r.value.comentarios, { projeto: lista[i].id, repo: lista[i].repo, publico: lista[i].publico === true, dono, bots, agora: t }));
+    }
+    return { ok: true, sessoes: ordenarSessoes(sessoes), canais: comCanal, projetos: lista.length, lidoEm: t };
+  }
+
   return {
     ler,
-    esquecer: () => { gh.esquecer(); projetos = null; lidos.clear(); notasGuardadas = null; ultimo = null; },
+    lerAoVivo,
+    esquecer: () => { gh.esquecer(); projetos = null; lidos.clear(); notasGuardadas = null; ultimo = null; canais.clear(); },
     abortar: () => gh.abortar(),
     estado: gh.estado,
   };

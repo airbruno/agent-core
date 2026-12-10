@@ -10,6 +10,7 @@ Traduz as fichas neutras para o formato do Claude Code. O que o adaptador faz es
 | `traducao.json` | A tabela padrão de modelos por nível e a tradução de cada permissão das fichas em ferramentas. |
 | `bloqueio-principal.py` | O gancho de bloqueio, copiado para o projeto. |
 | `risco.py` | A classificação de risco e os gates do merge automático do PR final: função pura, sem rede, que recebe os dados lidos do GitHub e o `config.md` da principal e devolve o nível e os gates que falham. Usa a leitura do `config.md`, a lista fixa e a normalização do `gerar.py`. O gancho a carrega no caminho que libera o merge automático; o gerador copia os dois para o projeto. |
+| `ao-vivo.py` | O gancho do canal ao vivo, copiado para o projeto quando o `config.md` tem `ao-vivo: sim`: guarda o estado da sessão em `.agent-core/ao-vivo/` e o publica, em segundo plano e pelo `gh`, num comentário por sessão da issue `agent-core:ao-vivo`, que o Mission Control lê. Nunca impede a sessão. |
 | `vault.py` | O gancho de início que clona o vault em `.vault/`, copiado para o projeto quando o `config.md` declara `repositorio-de-conhecimento`. |
 | `comando-feature.md` | O modelo do comando `/feature`. |
 | `testes/` | Testes do gerador, do gancho e da classificação de risco, e um `config.md` de exemplo. |
@@ -30,6 +31,7 @@ O gerador recusa rodar se a versão não bater. Também recusa um `config.md` co
 - `.claude/commands/feature.md`: o comando `/feature <pedido>`, que faz da sessão principal o orquestrador.
 - `.claude/hooks/agent-core-bloqueio-principal.py`: o gancho de bloqueio, com `agent-core-risco.py` e `agent-core-gerar.py`, que ele carrega para conferir o merge automático do PR final.
 - `.claude/hooks/agent-core-vault.py`: o gancho que clona o vault em `.vault/`, só quando há `repositorio-de-conhecimento`.
+- `.claude/hooks/agent-core-ao-vivo.py`: o gancho do canal ao vivo, só com `ao-vivo: sim`, registrado em `SessionStart`, `UserPromptSubmit`, `PreToolUse` (`Agent|Task`), `PostToolUse` (`*`), `Notification`, `Stop`, `SubagentStop` e `SessionEnd`, com `timeout` de 10 s, cada um no seu grupo. Formato e regras: `docs/CONTRATO.md`, seção "Canal ao vivo".
 - `.claude/settings.json`: o gancho de bloqueio (PreToolUse, matcher `Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*`, `timeout` de 90 s), o do vault (SessionStart) e duas regras `permissions.deny` contra o envio direto para a branch principal. O resto do arquivo é preservado.
 - `.gitignore`: acrescenta `.agent-core/` e `.vault/` quando faltam.
 - Os bibliotecários recebem, no arquivo de agente, onde fica a cópia do vault e como atualizá-la.
