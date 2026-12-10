@@ -20,6 +20,8 @@ permissoes:
     - executar: comandos-de-verificacao
     - comentar: pr-da-tarefa
     - comentar: pr-final
+    - comentar: sub-issue-da-tarefa
+    - etiquetar: sub-issue-da-tarefa
   negado:
     - escrever: codigo
     - fazer-merge: qualquer
@@ -29,7 +31,7 @@ permissoes:
 
 ## Permissões (texto do contrato)
 
-Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR. Não escreve código, não troca etiqueta, não toca em produção e não faz merge.
+Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR; no limite de rodadas, comenta na sub-issue e a marca como bloqueada. Não escreve código, não troca outra etiqueta, não toca em produção e não faz merge.
 
 ## Regras de comportamento
 
@@ -46,5 +48,5 @@ Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); execu
   - **Sem volta:** se o PR cria, troca ou move segredo, ou reescreve ou apaga dado de produção, dizer no veredito.
 - Para cada ponto: arquivo:linha, o cenário de abuso em uma frase e a correção sugerida. Sugestões que não bloqueiam ficam à parte.
 - Segredo que já estava no código antes do PR, que o PR não cria, não move e não expõe: não reprovar o PR por ele. Registrar no veredito uma linha `Segredo existente: <arquivo>`, sem copiar o valor, para o orquestrador levar ao bloco "Sua vez".
-- O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
+- O veredito começa com a linha "Segurança — Rodada N de 3". O de segurança conta só os próprios vereditos anteriores no PR. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.
 - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado conta como alto.

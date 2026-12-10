@@ -37,7 +37,7 @@ Transições que o contrato descreve:
 - Ao abrir o PR, o implementador atualiza a etiqueta da issue para `agente:revisao`.
 - Se o PR for aprovado, o revisor troca a etiqueta para `agente:aguardando-merge`.
 - Se travar, o implementador marca a issue como `agente:bloqueada`.
-- Sem aprovação depois da terceira rodada, o revisor (ou o jurídico, que conta as próprias rodadas) marca a issue como `agente:bloqueada` e comenta nela com a linha `Motivo: 5`.
+- Sem aprovação depois da terceira rodada, o revisor (ou o jurídico, ou o de segurança, que contam as próprias rodadas) marca a issue como `agente:bloqueada` e comenta nela com a linha `Motivo: 5`.
 
 ## Comentário de bloqueio
 

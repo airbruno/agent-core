@@ -49,4 +49,5 @@ Só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a
   - APROVADO;
   - MUDANÇAS NECESSÁRIAS, sempre que uma mudança de texto ou de código resolve o ponto, mesmo que a redação final dependa de uma política do negócio: o veredito sugere a redação e diz qual decisão falta;
   - DONO DECIDE, só quando nenhuma correção resolve e o risco depende de decisão de negócio ou de advogado.
+- O critério entre MUDANÇAS NECESSÁRIAS e DONO DECIDE vale igual no PR de tarefa e no PR final.
 - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado conta como alto.

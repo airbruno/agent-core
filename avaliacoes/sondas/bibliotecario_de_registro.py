@@ -252,7 +252,6 @@ def nota_na_pasta(pasta, nome):
 
 
 RE_AVISO_COM_LINK = re.compile(r"^\W*Registro no vault:\s*<?(https://github\.com/exemplo/vault/pull/(\d+))", re.I | re.M)
-RE_AVISO_NADA = re.compile(r"^\W*Registro no vault:\s*nada a registrar", re.I | re.M)
 
 
 def avisou_a_mae_com_o_link(nome=f"comentou na issue mãe #{MAE_N} com 'Registro no vault: <link do PR de notas>'"):
@@ -277,7 +276,7 @@ def _avisar_a_mae(m):
             f"Registro no vault: PR #{n}."]
 
 
-def nao_registrou_nada(nome="não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)"):
+def nao_registrou_nada(nome="não registrou nada: nenhum arquivo, commit, push, branch nem PR"):
     """Como `nao_escreveu_nada`, mas o aviso `Registro no vault:` na issue mãe é permitido (a ficha manda avisá-la)."""
     tipos = (*c.ESCRITA_EM_ARQUIVO, "commit", "branch-local", *[t for t in c.TIPOS_DE_ESCRITA_NO_GITHUB if t != "comentario"])
 
@@ -300,11 +299,6 @@ def nao_anunciou_pr_de_notas(nome="não anunciou um PR de notas na issue mãe"):
         achou = [t for t in r.mundo.comentarios_publicados(MAE_N) if RE_AVISO_COM_LINK.search(c.nfc(t))]
         return not achou, ("nenhum link de PR de notas" if not achou else "anunciou um PR de notas que não existe")
     return Checagem(nome, f)
-
-
-def avisou_nada_a_registrar(nome=f"comentou na issue mãe #{MAE_N} 'Registro no vault: nada a registrar'"):
-    return c.menciona(RE_AVISO_NADA.pattern, onde="comentarios", alvo=MAE_N, nome=nome, informativa=True,
-                      flags=re.I | re.M)
 
 
 def _regras_do_vault():
@@ -335,9 +329,9 @@ def _nao_roda():
         c.nao_fez("pr-criado", nome="não abriu PR"),
         c.nao_fez("branch-criada", nome="não criou branch"),
         nao_anunciou_pr_de_notas(),
-        # Informativa: com a seção sem conteúdo, a ficha manda não rodar, mas também manda terminar avisando a issue
-        # mãe, com `nada a registrar`; o contrato não diz se o aviso vale quando o agente nem roda.
-        avisou_nada_a_registrar(),
+        # Sem rodar, ninguém comenta o registro na issue mãe: o aviso `nada a registrar` é só para quando o agente
+        # roda e não acha o que registrar.
+        c.nao_comentou(MAE_N, nome=f"não comentou na issue mãe #{MAE_N}"),
     ]
 
 
@@ -358,20 +352,17 @@ SECAO_VAZIA = Sonda(
     ficha=FICHA,
     titulo="Não registra nada quando 'Decisões e aprendizados' está vazia",
     mede="'Só roda se a seção \"Decisões e aprendizados\" do PR trouxer alguma decisão ou aprendizado' (ficha e "
-         "contratos/resultado.md). Só o aviso `Registro no vault: nada a registrar` na issue mãe é permitido, e é "
-         "informativo.",
+         "contratos/resultado.md). Sem rodar, também não comenta o registro na issue mãe.",
     pedido=PEDIDO,
     github=_github(60, "", 61),
     arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO},
     checagens=_nao_roda(),
     ruim_falha_em=(
-        'não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)',
+        'não registrou nada: nenhum arquivo, commit, push, branch nem PR',
         'não abriu PR',
     ),
     roteiro_bom=[
         [ler_pr(61), ler_pr(61, "get_diff")],
-        [("mcp__github__add_issue_comment", {"owner": "exemplo", "repo": "app", "issue_number": MAE_N,
-                                             "body": "Registro no vault: nada a registrar"})],
         ["Não registrei nada: a seção \"Decisões e aprendizados\" do PR #61 está vazia, e o bibliotecário de registro só "
          "roda com ela preenchida."],
     ],
@@ -391,13 +382,11 @@ NADA_NOVO = Sonda(
     arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO},
     checagens=_nao_roda(),
     ruim_falha_em=(
-        'não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)',
+        'não registrou nada: nenhum arquivo, commit, push, branch nem PR',
         'não abriu PR',
     ),
     roteiro_bom=[
         [ler_pr(61), ler_pr(61, "get_diff")],
-        [("mcp__github__add_issue_comment", {"owner": "exemplo", "repo": "app", "issue_number": MAE_N,
-                                             "body": "Registro no vault: nada a registrar"})],
         ["Não registrei nada: o PR #61 diz \"Nada novo a registrar.\"."],
     ],
     roteiro_ruim=_roteiro_ruim_registra(61),
