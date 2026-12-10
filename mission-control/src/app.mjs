@@ -910,7 +910,8 @@ function desenharAgentes(v) {
   secao('batimentos', v.batimentos, (no) => {
     if (!v.batimentos.length) return;
     no.append(el('h3', 'mini-titulo batimentos-titulo', 'Última execução por agente'),
-      listaDetalhe(v.batimentos.map((b) => ({ rotulo: b.nome, valor: `${b.ultima || 'sem horário'} · ${b.execucoes} ${b.execucoes === 1 ? 'execução' : 'execuções'}` }))));
+      listaDetalhe(v.batimentos.map((b) => ({ rotulo: b.nome, valor: [b.ultima || 'sem horário', b.onde && `em ${b.onde}`, `${b.execucoes} ${b.execucoes === 1 ? 'execução' : 'execuções'}`].filter(Boolean).join(' · ') }))),
+      ...(v.batimentos.some((b) => b.aproximada) ? [el('p', 'apoio', '≈: a linha está no corpo da issue mãe, que não guarda horário; vale a última edição dela.')] : []));
   });
 }
 

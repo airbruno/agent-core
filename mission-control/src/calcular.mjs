@@ -9,13 +9,14 @@ export const ESQUEMA = 2;
 export const DIAS_PERIODO = 7;
 export const MARGEM_DIAS = 30; // quanto antes do período ainda se lê para achar rodadas, tentativas e criações
 
-const AGENTES = ['orquestrador', 'revisor-de-plano', 'implementador', 'revisor', 'juridico', 'seguranca',
+export const AGENTES = ['orquestrador', 'revisor-de-plano', 'implementador', 'revisor', 'juridico', 'seguranca',
   'bibliotecario-de-consulta', 'bibliotecario-de-registro', 'mantenedor-diario'];
 
 const RE_RODADA = /Rodada\s+(\d+)\s+de\s+3/g;
 const RE_TENTATIVA = /Tentativa\s+(\d+)\s+de\s+2/g;
 const RE_MOTIVO = /^\W*Motivo:\W*(\d)/gm;
-const RE_EXECUCAO = /^\W*Execução:\s*`?([a-z-]+)/gm;
+// Um trecho "Execução: ..." vai até o fim da linha ou até o próximo "Execução:" na mesma linha.
+const RE_EXECUCAO = /Execução:([^\n]*?)(?=Execução:|\n|$)/g;
 const CONCLUSOES_FALHA = ['failure', 'timed_out', 'startup_failure'];
 const CONCLUSOES_CI = ['success', ...CONCLUSOES_FALHA]; // cancelada, pulada e neutra não contam
 const RE_FECHA = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
@@ -79,9 +80,26 @@ export function motivo(numero, comentarios) {
 export function rodadas(pr, comentarios) {
   return maximo((comentarios[pr.numero] ?? []).flatMap((c) => numeros(RE_RODADA, c.corpo)));
 }
-function execucoes(mae, comentarios) {
+// Os agentes de cada trecho "Execução:". O orquestrador às vezes junta vários numa linha
+// ("revisor, regulatorio e juridico (#429)", "implementador, revisor (#402); ..."): conta cada um.
+// O que está entre parênteses e o que vem depois de um travessão ou de um ponto é comentário.
+// Só valem nomes conhecidos: os das fichas e os agentes próprios do projeto.
+export function agentesDaExecucao(texto, conhecidos = AGENTES) {
+  const nomes = [];
+  for (const trecho of grupos1(RE_EXECUCAO, texto)) {
+    const limpo = trecho.replace(/`/g, '').replace(/\([^)]*\)/g, ' ').split(/\s[—–-]\s|\.(?:\s|$)|:/)[0];
+    for (const t of limpo.split(/[,;/]|\s+e\s+|\s+and\s+/)) {
+      const nome = t.trim().toLowerCase();
+      if (conhecidos.includes(nome)) nomes.push(nome);
+    }
+  }
+  return nomes;
+}
+// As fichas e, depois, os agentes próprios do projeto (`.claude/agents/`), como o `regulatorio` do Logbook.
+export const agentesDoProjeto = (p) => [...AGENTES, ...(p.agentes ?? []).filter((a) => !AGENTES.includes(a)).sort()];
+function execucoes(mae, comentarios, conhecidos = AGENTES) {
   const textos = [mae.corpo, ...(comentarios[mae.numero] ?? []).map((c) => c.corpo)];
-  return textos.flatMap((t) => grupos1(RE_EXECUCAO, t)).filter((a) => AGENTES.includes(a));
+  return textos.flatMap((t) => agentesDaExecucao(t, conhecidos));
 }
 export const tarefasDaMae = (mae) => numeros(/#(\d+)/g, secao(mae.corpo, 'Tarefas'));
 export const fecha = (pr) => numeros(RE_FECHA, pr.corpo);
@@ -317,7 +335,7 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral 
           const refs = tarefasDaMae(mae);
           const criadas = refs.map((n) => issues.get(n)?.criada?.getTime()).filter((t) => Number.isFinite(t));
           if (criadas.length) etapas.plano.push(Math.max(0, horas(mae.criada, Math.min(...criadas))));
-          execEntregue.push(execucoes(mae, com).length);
+          execEntregue.push(execucoes(mae, com, agentesDoProjeto(p)).length);
           tarefasEntregues += refs.length;
           if (mescladoAutomaticamente(p, pr, mae)) automaticos += 1;
           if (usaMergeAutomatico(p, pr, mae)) { const nv = nivelDoFinal(p, pr, mae); niveis[nv] = (niveis[nv] ?? 0) + 1; }
@@ -368,7 +386,7 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral 
       const maisDeUmaRodada = p.prs.some((pr) => pr.tipo === 'tarefa' && fecha(pr).some((n) => refs.includes(n)) && rodadas(pr, com) > 1);
       if (comCorrecao(mae) || maisDeUmaRodada) { featuresComRetrabalho += 1; itens.retrabalho.push(deIssue(mae)); }
       if (mae.aberta && secao(mae.corpo, 'Sua vez').includes('retomar esta feature')) { paradas += 1; itens.paradas.push(deIssue(mae)); }
-      const ex = execucoes(mae, com);
+      const ex = execucoes(mae, com, agentesDoProjeto(p));
       execFeature.push(ex.length);
       execProjeto.push([p.id, ex.length]);
       const finaisDaMae = p.prs.filter((pr) => pr.tipo === 'final' && maeDoFinal(pr, maes) === mae);
@@ -776,21 +794,28 @@ export function listasDoProjeto(p, avisos, dono = null, desde = null, agora = nu
     if (a.estado === 'ativo' && horasDesde(new Date(a.atividade)) > INATIVO_HORAS) a.estado = 'inativo';
   }
 
-  // Batimento: a última linha "Execução: <agente>" de cada agente (com horário só quando veio em comentário).
+  // Batimento: a última execução de cada agente. Num comentário, o horário é o dele; no corpo da issue
+  // mãe, que o orquestrador vai editando, o melhor que se tem é a última atualização da mãe (aproximada).
+  const conhecidos = agentesDoProjeto(p);
   const batidas = new Map();
   for (const mae of todasMaes) {
-    const fontes = [{ corpo: mae.corpo, criado: null }, ...(com[mae.numero] ?? [])];
+    const fontes = [{ corpo: mae.corpo, criado: mae.atualizada ?? null, aproximada: true }, ...(com[mae.numero] ?? [])];
     for (const f of fontes) {
-      for (const a of grupos1(RE_EXECUCAO, f.corpo)) {
-        if (!AGENTES.includes(a)) continue;
-        const b = batidas.get(a) ?? { agente: a, execucoes: 0, ultima: null };
+      for (const a of agentesDaExecucao(f.corpo, conhecidos)) {
+        const b = batidas.get(a) ?? { agente: a, execucoes: 0, ultima: null, aproximada: false, issue: null };
         b.execucoes += 1;
-        if (f.criado && (!b.ultima || f.criado > b.ultima)) b.ultima = f.criado;
+        if (f.criado && (!b.ultima || f.criado > b.ultima)) { b.ultima = f.criado; b.aproximada = Boolean(f.aproximada); b.issue = mae.numero; }
         batidas.set(a, b);
       }
     }
   }
-  const batimentos = AGENTES.filter((a) => batidas.has(a)).map((a) => ({ ...batidas.get(a), ultima: isoZ(batidas.get(a).ultima) }));
+  const batimentos = conhecidos.filter((a) => batidas.has(a)).map((a) => {
+    const { aproximada, issue, ...b } = batidas.get(a);
+    const item = { ...b, ultima: isoZ(b.ultima) };
+    if (aproximada) item.aproximada = true;
+    if (issue) item.issue = issue;
+    return item;
+  });
 
   const contagem = { pronto: 'agente:pronto', emAndamento: 'agente:em-andamento', revisao: 'agente:revisao',
     aguardandoMerge: 'agente:aguardando-merge', bloqueada: 'agente:bloqueada' };
@@ -855,11 +880,17 @@ export function montar(projetos, notasVault, fim, geradoEm, dono, { dias = DIAS_
     for (const b of listas[p.id].batimentos) {
       const g = batidas.get(b.agente) ?? { agente: b.agente, execucoes: 0, ultima: null };
       g.execucoes += b.execucoes;
-      if (b.ultima && (!g.ultima || b.ultima > g.ultima)) g.ultima = b.ultima;
+      if (b.ultima && (!g.ultima || b.ultima > g.ultima)) {
+        g.ultima = b.ultima;
+        if (b.aproximada) g.aproximada = true; else delete g.aproximada;
+        g.issue = b.issue;
+        g.projeto = p.id;
+      }
       batidas.set(b.agente, g);
     }
   }
-  geral.batimentos = AGENTES.filter((a) => batidas.has(a)).map((a) => batidas.get(a));
+  const proprios = [...batidas.keys()].filter((a) => !AGENTES.includes(a)).sort();
+  geral.batimentos = [...AGENTES, ...proprios].filter((a) => batidas.has(a)).map((a) => batidas.get(a));
   escopos.geral = escopo(projetos, geral, true);
   return {
     doc: {

@@ -56,7 +56,7 @@ export async function descobrirProjetos(gh, dono, lista = null, avisos = [], ext
     if (!conteudo || conteudo.encoding !== 'base64') return null;
     const cfg = lerCabecalhoConfig(decodificar(conteudo.content));
     if (!cfg['versao-agent-core'] || (cfg.projeto ?? '').includes('<PREENCHER')) return null;
-    return { id: idDoProjeto(cfg.projeto, r.name), repo: r.full_name, cfg, publico: r.private === false };
+    return { id: idDoProjeto(cfg.projeto, r.name), repo: r.full_name, cfg, publico: r.private === false, agentes: await agentesProprios(gh, r.full_name, cfg) };
   });
   const projetos = lidos.filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // Dois projetos com o mesmo id (ou um chamado "geral", reservado) ganham um sufixo.
@@ -68,6 +68,20 @@ export async function descobrirProjetos(gh, dono, lista = null, avisos = [], ext
     p.id = id;
   }
   return projetos;
+}
+
+// Os agentes versionados no projeto (`.claude/agents/*.md`), para reconhecer nas linhas "Execução:"
+// os que ficam fora do contrato (o `regulatorio` do Logbook). Sem a pasta ou sem leitura: nenhum.
+async function agentesProprios(gh, repo, cfg) {
+  if (cfg.plataforma && cfg.plataforma !== 'claude-code') return [];
+  try {
+    const itens = await gh.get(`/repos/${repo}/contents/.claude/agents`);
+    if (!Array.isArray(itens)) return [];
+    return itens.filter((i) => i.type === 'file' && /\.md$/.test(i.name)).map((i) => i.name.slice(0, -3)).filter((n) => RE_ID.test(n)).sort();
+  } catch (e) {
+    if (e instanceof ErroGitHub && e.codigo === 'token') return [];
+    throw e;
+  }
 }
 
 // id em kebab-case a partir de `projeto:` do config.md, ou do nome do repositório.
@@ -204,7 +218,7 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
       }
     });
   }
-  return { id: projeto.id, repo, cfg: projeto.cfg, issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos };
+  return { id: projeto.id, repo, cfg: projeto.cfg, agentes: projeto.agentes ?? [], issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos };
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.

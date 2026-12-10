@@ -150,20 +150,23 @@ Cada agente ativo, em que está trabalhando e o estado.
 | Campo | Tipo | Valor |
 | --- | --- | --- |
 | `projeto` | texto | `id` do projeto, ou `todos` para o mantenedor diário. |
-| `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `juridico`, `seguranca`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`. |
+| `agente` | texto | Nome da ficha: `orquestrador`, `revisor-de-plano`, `implementador`, `revisor`, `juridico`, `seguranca`, `bibliotecario-de-consulta`, `bibliotecario-de-registro` ou `mantenedor-diario`; ou o nome, em kebab-case, de um agente próprio do projeto (um arquivo em `.claude/agents/` que não é ficha, como o `regulatorio` do Logbook). |
 | `alvo` | texto | Em que está trabalhando, por exemplo "feature #41". |
 | `estado` | texto | `ativo`, `esperando-voce`, `esperando-ci`, `parado` ou `inativo` (seria `ativo`, mas o alvo não tem atividade há mais de 6 horas). |
 | `atividade` | texto, opcional | Última atualização do alvo (a feature, a tarefa ou o PR), ISO 8601. |
 
 ### `batimentos` (opcional)
 
-A última execução de cada agente, pelas linhas "Execução: <agente>" das issues mães lidas.
+A última execução de cada agente, pelas linhas "Execução:" das issues mães lidas (corpo e comentários). Cada agente citado conta uma vez por trecho: "Execução: revisor, regulatorio e juridico (#429)" são três execuções. Vários trechos "Execução:" na mesma linha contam separados; o que está entre parênteses e o que vem depois de um travessão ou de um ponto é comentário. Só valem nomes de ficha e os agentes próprios do projeto (`.claude/agents/*.md` no repositório, quando a plataforma é `claude-code`). As fichas vêm primeiro, na ordem do contrato; os agentes próprios depois, em ordem alfabética.
 
 | Campo | Tipo | Valor |
 | --- | --- | --- |
-| `agente` | texto | Nome da ficha. |
-| `execucoes` | número | Quantas linhas "Execução:" desse agente. |
-| `ultima` | texto ou `null` | Data do comentário mais novo com a linha, ISO 8601; `null` quando a linha só existe no corpo da issue, que não tem horário por linha. |
+| `agente` | texto | Nome da ficha ou do agente próprio do projeto (ver `agentes`). |
+| `execucoes` | número | Quantas vezes o agente aparece nos trechos "Execução:". |
+| `ultima` | texto ou `null` | A execução mais nova, ISO 8601: a data do comentário; para uma linha no corpo da issue mãe, que não guarda horário por linha, a última atualização da mãe. |
+| `aproximada` | `true`, opcional | `ultima` veio do corpo da issue mãe: é a última edição dela, não a hora exata da execução. |
+| `issue` | número, opcional | A issue mãe da execução mais nova. |
+| `projeto` | texto, opcional | Só no escopo `geral`: o projeto dessa issue mãe. |
 
 ### `prs`
 

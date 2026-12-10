@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { montar, secao, contarNaoVerificados, classificarAcao, maeDoFinal, percentil } from '../src/calcular.mjs';
+import { montar, secao, contarNaoVerificados, classificarAcao, maeDoFinal, percentil, agentesDaExecucao, agentesDoProjeto } from '../src/calcular.mjs';
 import { lerCabecalhoConfig } from '../src/coletar.mjs';
 import { validar } from '../src/dados.mjs';
 
@@ -381,8 +381,9 @@ test('incidentes resolvidos, sinais de travamento, batimentos, idades e previsã
   const e = doc.escopos.teste;
   assert.deepEqual(e.incidentes.map((i) => [i.tipo, i.inicio, i.fim]), [['tarefa-bloqueada', '2026-12-02T12:00:00Z', '2026-12-03T12:00:00Z']]);
   assert.deepEqual(e.atencao.map((a) => a.tipo).sort(), ['ci-demorado', 'revisao-sem-veredito', 'revisao-sem-veredito']);
-  assert.deepEqual(e.batimentos, [{ agente: 'revisor-de-plano', execucoes: 1, ultima: null }, { agente: 'implementador', execucoes: 1, ultima: '2026-12-02T12:00:00Z' },
-    { agente: 'bibliotecario-de-consulta', execucoes: 1, ultima: null }]);
+  // No corpo da mãe, o horário é o da última atualização dela, marcado como aproximado.
+  assert.deepEqual(e.batimentos, [{ agente: 'revisor-de-plano', execucoes: 1, ultima: '2026-12-04T12:00:00Z', aproximada: true, issue: 2 }, { agente: 'implementador', execucoes: 1, ultima: '2026-12-02T12:00:00Z', issue: 2 },
+    { agente: 'bibliotecario-de-consulta', execucoes: 1, ultima: '2026-12-04T12:00:00Z', aproximada: true, issue: 2 }]);
   assert.equal(e.quebrou.find((q) => q.tipo === 'tarefa-bloqueada').desde, '2026-12-03T12:00:00Z');
   assert.equal(e.features[0].atividade, '2026-12-04T12:00:00Z');
   assert.deepEqual(e.features[0].previsao, { p50: 24, p90: 24 }); // falta 1 tarefa; ciclo de tarefa de 24 h
@@ -399,4 +400,23 @@ test('agente ativo sem atividade há mais de 6 h aparece como inativo; feature s
   assert.deepEqual(validar(doc), []);
   assert.deepEqual(doc.escopos.teste.agentes.map((a) => a.estado), ['inativo', 'inativo']);
   assert.deepEqual(doc.escopos.teste.atencao.map((a) => a.tipo), ['sem-atividade']);
+});
+
+test('linhas "Execução:" com vários agentes, agentes próprios do projeto e trechos no meio da linha', () => {
+  const conhecidos = agentesDoProjeto({ agentes: ['regulatorio', 'revisor'] });
+  assert.deepEqual(conhecidos.slice(-1), ['regulatorio']);
+  const corpo = [
+    'Execução: bibliotecario-de-consulta (nenhuma nota relevante)',
+    'Execução: implementador (#421, rodada 2)',
+    'Execução: revisor, regulatorio e juridico (#429)',
+    'Execução: revisor e seguranca (#430, PR final)',
+    '- Execução: implementador, revisor (#402); implementador, revisor (2 rodadas), regulatorio, juridico (#404)',
+    'Execução: revisor (#405, APROVADO rodada 1). PR #405 mesclado. Execução: implementador (#403) — branch `tarefa/401-2`.',
+    'Execução: `orquestrador`',
+    'Execução: <agente>',
+  ].join('\n');
+  assert.deepEqual(agentesDaExecucao(corpo, conhecidos), ['bibliotecario-de-consulta', 'implementador', 'revisor', 'regulatorio', 'juridico',
+    'revisor', 'seguranca', 'implementador', 'revisor', 'implementador', 'revisor', 'regulatorio', 'juridico', 'revisor', 'implementador', 'orquestrador']);
+  // Sem a lista do projeto, o agente próprio não conta.
+  assert.deepEqual(agentesDaExecucao('Execução: revisor, regulatorio e juridico (#429)'), ['revisor', 'juridico']);
 });

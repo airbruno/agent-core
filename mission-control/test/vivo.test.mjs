@@ -387,3 +387,17 @@ test('repositório público: com a lista de bots, só os bots listados contam', 
   assert.deepEqual(await leitura(['agentes[bot]']), []);
   assert.deepEqual(await leitura(['Estranho[bot]']), ['revisor']);
 });
+
+test('agentes próprios do projeto (.claude/agents/) entram nos batimentos', async () => {
+  const leitura = async (pasta) => {
+    const { fetchFn, rotas, comentario } = githubFalso();
+    if (pasta) rotas['/repos/airbruno/demo/contents/.claude/agents'] = pasta;
+    rotas['/repos/airbruno/demo/issues/comments'] = [comentario(2, 'Execução: revisor, regulatorio e juridico (#3)')];
+    const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') }).ler();
+    assert.equal(r.ok, true);
+    return r.doc.escopos.demo.batimentos.map((b) => b.agente);
+  };
+  assert.deepEqual(await leitura(null), ['revisor', 'juridico']);
+  assert.deepEqual(await leitura([{ name: 'revisor.md', type: 'file' }, { name: 'regulatorio.md', type: 'file' }, { name: 'LEIA.txt', type: 'file' }]),
+    ['revisor', 'juridico', 'regulatorio']);
+});

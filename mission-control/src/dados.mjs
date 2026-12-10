@@ -172,6 +172,14 @@ export const AGENTES = tabela({
   'mantenedor-diario': 'Mantenedor diário',
 });
 
+// Agentes próprios de um projeto (fora das fichas, como o `regulatorio` do Logbook) vêm só com o nome
+// em kebab-case; o rótulo é o próprio nome, com a primeira letra maiúscula.
+const RE_AGENTE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const agenteValido = (a) => Boolean(AGENTES[a]) || RE_AGENTE.test(a ?? '');
+// Rótulos com acento para os agentes próprios já conhecidos; o resto sai do nome.
+const ROTULOS_PROPRIOS = tabela({ 'regulatorio': 'Regulatório' });
+export const nomeDoAgente = (a) => AGENTES[a] ?? ROTULOS_PROPRIOS[a] ?? (a.charAt(0).toUpperCase() + a.slice(1).replace(/-/g, ' '));
+
 // tom: ok | atencao | erro (a tela escolhe a cor).
 const ESTADOS_AGENTE = tabela({
   'ativo': ['Ativo', 'ok'],
@@ -296,7 +304,7 @@ function validarEscopo(e, onde, erro) {
   });
   validarLista(e, 'agentes', onde, erro, (a, falha) => {
     exigirTextos(a, ['projeto', 'alvo'], falha);
-    if (!AGENTES[a.agente]) falha(`agente desconhecido (${a.agente}).`);
+    if (!agenteValido(a.agente)) falha(`agente desconhecido (${a.agente}).`);
     if (!ESTADOS_AGENTE[a.estado]) falha(`estado desconhecido (${a.estado}).`);
   });
   validarLista(e, 'prs', onde, erro, (p, falha) => {
@@ -321,9 +329,10 @@ function validarEscopo(e, onde, erro) {
     if (!TIPOS_ATENCAO[q.tipo]) falha(`tipo desconhecido (${q.tipo}).`);
   });
   if (e.batimentos !== undefined) validarLista(e, 'batimentos', onde, erro, (b, falha) => {
-    if (!AGENTES[b.agente]) falha(`agente desconhecido (${b.agente}).`);
+    if (!agenteValido(b.agente)) falha(`agente desconhecido (${b.agente}).`);
     if (!ehNumero(b.execucoes)) falha('execucoes deve ser número.');
     if (b.ultima !== null && b.ultima !== undefined && !dataOk(b.ultima)) falha('ultima inválida.');
+    if (b.issue !== undefined && !ehNumero(b.issue)) falha('issue deve ser número.');
   });
 }
 
@@ -426,7 +435,10 @@ export function montarEscopo(doc, id, { metas = METAS } = {}) {
       tipo: q.tipo, projeto: nomeProjeto(q.projeto), titulo: q.titulo, detalhe: q.detalhe, link: q.link,
       duracao: formatarDuracao(Math.max(0, horasEntre(q.inicio, q.fim))), quando: formatarData(q.fim),
     })),
-    batimentos: (e.batimentos ?? []).map((b) => ({ nome: AGENTES[b.agente], execucoes: b.execucoes, ultima: b.ultima ? idade(b.ultima) : '' })),
+    batimentos: (e.batimentos ?? []).map((b) => ({ nome: nomeDoAgente(b.agente), execucoes: b.execucoes,
+      ultima: b.ultima ? `${b.aproximada ? '≈ ' : ''}${idade(b.ultima)}` : '',
+      aproximada: b.aproximada === true,
+      onde: b.issue ? `${b.projeto && !existe ? `${nomeProjeto(b.projeto)} ` : ''}#${b.issue}` : '' })),
     funil: montarFunil(grupos),
     comparacao: !existe && doc.projetos.length > 1 ? montarComparacao(doc, metas, dias) : null,
     quebrou: e.quebrou.map((q) => ({
@@ -452,7 +464,7 @@ export function montarEscopo(doc, id, { metas = METAS } = {}) {
     suaVez,
     agentes: e.agentes.map((a) => {
       const [estado, tom] = ESTADOS_AGENTE[a.estado];
-      return { nome: AGENTES[a.agente], projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom, atividade: a.atividade ? `última atividade ${idade(a.atividade)}` : '' };
+      return { nome: nomeDoAgente(a.agente), projeto: nomeProjeto(a.projeto), alvo: a.alvo, estado, tom, atividade: a.atividade ? `última atividade ${idade(a.atividade)}` : '' };
     }),
     prs: e.prs.map((p) => {
       const [estado, tom] = ESTADOS_PR[p.estado];
@@ -506,7 +518,7 @@ function montarGrupos(metricas, nomeProjeto, umProjeto, metas = METAS, dias = 7)
           detalhe: (umProjeto && def.detalhe === 'projeto' ? [] : m?.detalhe ?? []).map((d) => ({
             rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
               : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo)
-                : def.detalhe === 'agente' ? (AGENTES[d.rotulo] ?? d.rotulo)
+                : def.detalhe === 'agente' ? nomeDoAgente(d.rotulo)
                   : def.detalhe === 'nivel' ? (ROTULO_NIVEL[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
             valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
           })),
