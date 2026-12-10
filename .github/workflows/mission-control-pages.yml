@@ -54,6 +54,8 @@ jobs:
           rm -rf _site/test _site/ESQUEMA.md
           sed -i "s/const VERSAO = 'mc-dev';/const VERSAO = 'mc-${GITHUB_SHA::12}';/" _site/sw.js
           grep -q "mc-${GITHUB_SHA::12}" _site/sw.js
+          sed -i "s/const VERSAO = 'sre-dev';/const VERSAO = 'sre-${GITHUB_SHA::12}';/" _site/sre/sw.js
+          grep -q "sre-${GITHUB_SHA::12}" _site/sre/sw.js
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

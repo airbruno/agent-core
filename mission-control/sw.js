@@ -3,6 +3,7 @@
 // API do GitHub: o token e os dados privados não entram no cache. O último
 // metricas.json lido fica no localStorage, sob controle do app.
 // O workflow do Pages troca 'mc-dev' pelo SHA do commit: cada publicação é um cache novo.
+// Só apaga os caches com o prefixo "mc-": os do Console SRE (sre/, "sre-") são dele.
 const VERSAO = 'mc-dev';
 const ARQUIVOS = [
   './',
@@ -32,7 +33,7 @@ self.addEventListener('install', (evento) => {
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches.keys()
-      .then((nomes) => Promise.all(nomes.filter((n) => n !== VERSAO).map((n) => caches.delete(n))))
+      .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith('mc-') && n !== VERSAO).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });

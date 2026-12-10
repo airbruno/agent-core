@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://api.anthropic.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types sre">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0e14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>On-call · Console SRE</title>
+<link rel="icon" href="../icones/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icones/icone-180.png">
+<link rel="stylesheet" href="sre.css">
+<link rel="modulepreload" href="src/console.mjs">
+<link rel="modulepreload" href="src/claude.mjs">
+<link rel="modulepreload" href="src/agente.mjs">
+<link rel="modulepreload" href="src/ferramentas.mjs">
+<script type="module" src="src/console.mjs"></script>
+</head>
+<body data-vista="visao">
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<header class="topo">
+  <div class="marca">
+    <span id="ponto" class="ponto ok" aria-hidden="true"></span>
+    <strong>MISSION CONTROL</strong>
+    <span class="sub">CONSOLE SRE</span>
+  </div>
+  <nav class="abas" aria-label="Seções">
+    <a href="#visao" data-aba="visao">Visão geral</a>
+    <a href="#agente" data-aba="agente" class="so-estreito">Agente</a>
+    <a href="#metricas" data-aba="metricas">Métricas</a>
+    <a href="#eventos" data-aba="eventos">Eventos</a>
+    <a href="#merges" data-aba="merges">Merges</a>
+    <a href="#memoria" data-aba="memoria">Memória</a>
+  </nav>
+  <div class="acoes">
+    <span id="situacao" class="situacao" role="status"></span>
+    <button id="atualizar" type="button" class="botao-sec">Atualizar</button>
+    <a href="../" class="botao-sec">Painel clássico</a>
+    <button id="abrir-config" type="button" class="botao-sec">Configurações</button>
+  </div>
+</header>
+
+<main class="grade">
+  <section id="conteudo" class="principal" tabindex="-1" aria-live="polite"></section>
+
+  <aside class="lateral" aria-label="Agente SRE">
+    <div class="agente-cabeca">
+      <span class="agente-titulo">AGENTE SRE</span>
+      <span class="pill ok">multiagente</span>
+      <span class="pill ok">memória</span>
+      <span class="pill ok">relatório</span>
+    </div>
+
+    <div id="agente-offline" class="offline" hidden>
+      <div class="offline-estado"><span class="dot-off" aria-hidden="true"></span>AGENTE OFFLINE</div>
+      <p class="offline-dica">O agente roda no seu navegador, com a sua chave da API da Anthropic, e lê os mesmos dados deste painel. A chave fica só neste aparelho e vai só para api.anthropic.com.</p>
+      <button id="ligar-agente" type="button" class="botao">Configurar a chave</button>
+    </div>
+
+    <div id="agente-on" hidden>
+      <div class="sessoes-linha">
+        <label class="oculto" for="sessao">Sessão</label>
+        <select id="sessao"></select>
+        <button id="nova-sessao" type="button" class="botao-sec" title="Nova sessão" aria-label="Nova sessão">+</button>
+        <button id="apagar-sessao" type="button" class="botao-sec" title="Apagar sessão" aria-label="Apagar sessão">Apagar</button>
+      </div>
+      <details class="recursos">
+        <summary>recursos · modelos e sessão</summary>
+        <div id="recursos"></div>
+      </details>
+      <div id="saidas" class="saidas"></div>
+      <div id="conversa" class="conversa" role="log" aria-live="polite" aria-label="Conversa com o agente"></div>
+      <form id="pergunta" class="pergunta">
+        <label class="oculto" for="texto">Pergunta ao agente</label>
+        <textarea id="texto" rows="2" placeholder="pergunte ao agente…" maxlength="8000"></textarea>
+        <button id="enviar" type="submit" class="botao">Enviar</button>
+      </form>
+      <div id="uso" class="uso" aria-live="off"></div>
+      <div id="linhas" class="area-linhas"></div>
+    </div>
+  </aside>
+</main>
+
+<dialog id="config" aria-labelledby="titulo-config">
+  <form id="form-config" method="dialog">
+    <h2 id="titulo-config">Configurações</h2>
+    <fieldset>
+      <legend>Agente SRE</legend>
+      <label for="campo-chave">Chave da API da Anthropic</label>
+      <input id="campo-chave" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+      <p class="ajuda">Fica só neste aparelho (localStorage) e vai só no cabeçalho dos pedidos a api.anthropic.com. Use uma chave de um workspace com limite de gasto.</p>
+      <label for="campo-comandante">Modelo do comandante</label>
+      <select id="campo-comandante"></select>
+      <label for="campo-investigador">Modelo dos investigadores</label>
+      <select id="campo-investigador"></select>
+    </fieldset>
+    <fieldset>
+      <legend>GitHub (o mesmo do painel clássico)</legend>
+      <label for="campo-token">Token fine-grained, só leitura</label>
+      <input id="campo-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      <label for="campo-dono">Dono</label>
+      <input id="campo-dono" type="text" autocomplete="off" spellcheck="false">
+      <label for="campo-repos">Repositórios (opcional, separados por vírgula)</label>
+      <input id="campo-repos" type="text" autocomplete="off" spellcheck="false">
+      <p class="ajuda">Sem token, o console mostra os dados de exemplo. As outras opções (janela, vault, CI externo, bots) vêm do painel clássico.</p>
+    </fieldset>
+    <p id="erro-config" class="tom-erro" role="alert"></p>
+    <div class="botoes">
+      <button type="submit" class="botao">Salvar</button>
+      <button id="cancelar-config" type="button" class="botao-sec">Cancelar</button>
+      <button id="apagar-chaves" type="button" class="botao-perigo">Apagar a chave, as sessões e o caderno</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
