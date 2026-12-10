@@ -8,6 +8,7 @@ Uma issue mãe por feature pedida. O trabalho é organizado em três níveis: is
 
 - **Sua vez:** no topo, só o que depende do dono do projeto, sempre atualizado. É o mesmo bloco "Sua vez" da devolução ao dono do projeto (`contratos/devolucao.md`).
 - **Objetivo:** o pedido, nas palavras do dono do projeto.
+- **Decisões do pedido:** as perguntas que o orquestrador fez ao dono do projeto antes do plano, cada uma com a resposta; sem perguntas, "Nenhuma: o pedido estava claro."
 - **Critério de aceite:** o que define a feature inteira como pronta.
 - **Tarefas:** a lista de sub-issues, com a ordem de dependência.
 - **Estado atual:** em que pé está o trabalho.
@@ -18,12 +19,13 @@ Qualquer orquestrador, em qualquer plataforma, deve conseguir retomar o trabalho
 
 ## O que mais é registrado na issue mãe
 
+- **Entrevista do pedido:** antes do plano, o orquestrador pergunta ao dono, numa rodada só e com no máximo quatro perguntas fechadas, o que o pedido deixa em aberto e muda o plano; cada pergunta traz a opção recomendada. Pedido claro, nenhuma pergunta. As respostas ficam no campo "Decisões do pedido".
 - **Plano:** o orquestrador escreve o plano na issue mãe e o envia ao revisor de plano antes de mostrá-lo ao dono do projeto.
 - **Risco:** o plano declara o risco esperado da feature na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco (a issue mãe nasce com ela). Vale o mais restritivo entre o texto atual e os registros do plano. Dividir um pedido em várias features para ficar abaixo de um limite é proibido; o revisor de plano aponta.
 - **Branch da feature:** o orquestrador registra a branch da feature na linha `Branch da feature: <nome>`. O gate só trata como PR final o PR com essa head, no mesmo repositório (não de um fork), e a base na principal.
 - **Veredito do revisor de plano:** PLANO APROVADO ou AJUSTES NECESSÁRIOS, com a lista de pontos, como comentário na issue mãe.
 - **Execuções:** a cada agente acionado, o orquestrador registra uma linha `Execução: <agente>` na issue mãe.
-- **Vigia de features paradas:** o mantenedor diário, ao encontrar uma issue mãe em andamento sem atualização há muitas horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
+- **Vigia de features paradas:** o mantenedor diário, ao encontrar uma issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
 
 ## Branch por feature
 

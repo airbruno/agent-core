@@ -34,6 +34,7 @@ Lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; c
 ## Regras de comportamento
 
 - Consultar o bibliotecário antes de planejar.
+- Antes de escrever o plano, conferir se o pedido deixa em aberto alguma decisão que muda o plano: escopo, comportamento esperado, o que fica de fora, dado pessoal ou risco. Havendo, perguntar ao dono, no chat e numa rodada só: no máximo quatro perguntas fechadas, cada uma com duas a quatro opções e a recomendada marcada. Não perguntar o que o repositório, o `config.md` ou as notas do vault já respondem, nem o que não muda o plano; pedido claro, nenhuma pergunta. As perguntas e as respostas entram na issue mãe, no campo "Decisões do pedido". Pergunta sem resposta fica com a recomendada, anotada como "(recomendada, sem resposta)".
 - Dividir as tarefas seguindo as regras de divisão.
 - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
 - Declarar no plano o risco esperado da feature, na linha `Risco: baixo|médio|alto`, com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Sem a linha `Risco:`, a feature é alto risco (a issue mãe nasce com ela). Nunca dividir um pedido em várias features para ficar abaixo de um limite.
