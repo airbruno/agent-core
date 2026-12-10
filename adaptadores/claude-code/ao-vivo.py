@@ -13,7 +13,15 @@ por sessão, e junta os eventos que chegam enquanto ele publica.
 
 Uso (no settings.json do projeto, gerado pelo agent-core):
   python3 agent-core-ao-vivo.py            # gancho: lê o evento na entrada padrão
+  python3 agent-core-ao-vivo.py --global   # gancho do usuário (instalar-global.py): acha o projeto
   python3 agent-core-ao-vivo.py --enviar <estado.json>
+
+No modo global, o gancho fica nas configurações do usuário e vale para sessões que começam fora da
+pasta do projeto, como a da nuvem aberta com vários repositórios, que começa na pasta acima deles e não
+lê o settings.json do projeto. O projeto é o primeiro com "ao-vivo: sim" no config.md subindo da pasta
+em que a sessão está; se não houver, o único com "ao-vivo: sim" entre as subpastas da pasta inicial. A
+sessão fica presa ao primeiro projeto achado. Se a sessão começou dentro de um projeto com o canal
+ligado, o modo global não faz nada: o gancho do projeto já publica.
 """
 
 import fcntl
@@ -23,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -257,6 +266,53 @@ def projeto():
     return Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 
 
+_RE_AO_VIVO = re.compile(r"^ao-vivo:[ \t]*sim[ \t]*$", re.M)
+PINOS = Path(tempfile.gettempdir()) / "agent-core-ao-vivo"
+
+
+def tem_ao_vivo(pasta):
+    try:
+        return bool(_RE_AO_VIVO.search((Path(pasta) / "config.md").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False
+
+
+def projeto_global(ev, base=None, pinos=None):
+    """O projeto de uma sessão no modo global, ou None (o gancho do projeto já publica, ou não há projeto)."""
+    base = Path(base or projeto())
+    if tem_ao_vivo(base):
+        return None
+    sessao = re.sub(r"[^\w-]", "", str(ev.get("session_id") or ""))
+    if not sessao:
+        return None
+    pino = Path(pinos or PINOS) / f"{sessao}.txt"
+    try:
+        preso = Path(pino.read_text(encoding="utf-8").strip())
+        if tem_ao_vivo(preso):
+            return preso
+    except (OSError, ValueError):
+        pass
+    achado = None
+    atual = Path(ev.get("cwd") or base)
+    for pasta in [atual, *atual.parents]:
+        if tem_ao_vivo(pasta):
+            achado = pasta
+            break
+    if achado is None:
+        try:
+            candidatos = [d for d in sorted(base.iterdir()) if d.is_dir() and tem_ao_vivo(d)]
+        except OSError:
+            candidatos = []
+        achado = candidatos[0] if len(candidatos) == 1 else None
+    if achado is not None:
+        try:
+            pino.parent.mkdir(parents=True, exist_ok=True)
+            pino.write_text(str(achado), encoding="utf-8")
+        except OSError:
+            pass
+    return achado
+
+
 @contextmanager
 def travado(caminho):
     caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -281,12 +337,16 @@ def gravar_estado(caminho, estado):
     os.replace(tmp, caminho)
 
 
-def gancho(ev, pasta=None, t=None, disparar=None):
+def gancho(ev, pasta=None, t=None, disparar=None, modo_global=False):
     sessao = re.sub(r"[^\w-]", "", str(ev.get("session_id") or ""))
     if not sessao:
         return
     t = time.time() if t is None else t
-    pasta = pasta or projeto() / PASTA
+    if pasta is None:
+        raiz = projeto_global(ev) if modo_global else projeto()
+        if raiz is None:
+            return
+        pasta = raiz / PASTA
     caminho = pasta / f"{sessao}.json"
     disparar_envio = False
     with travado(caminho):
@@ -305,7 +365,7 @@ def gancho(ev, pasta=None, t=None, disparar=None):
 def disparar_processo(caminho):
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "--enviar", str(caminho)],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, cwd=str(projeto()))
+                     start_new_session=True, cwd=str(raiz_do_estado(caminho)))
 
 
 def gh(args, entrada=None):
@@ -318,8 +378,13 @@ def gh(args, entrada=None):
         return None
 
 
-def descobrir_repo():
-    r = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10, cwd=str(projeto()))
+def raiz_do_estado(caminho):
+    """A pasta do projeto a partir de <projeto>/.agent-core/ao-vivo/<sessão>.json."""
+    return Path(caminho).resolve().parents[2]
+
+
+def descobrir_repo(raiz):
+    r = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10, cwd=str(raiz))
     return repo_do_remoto(r.stdout) if r.returncode == 0 else None
 
 
@@ -379,7 +444,7 @@ def enviar(caminho):
                 estado["_enviando"] = 0
                 gravar_estado(caminho, estado)
         return
-    repo = descobrir_repo()
+    repo = descobrir_repo(raiz_do_estado(caminho))
     numero = issue_do_canal(repo, caminho.parent) if repo else None
     while True:
         time.sleep(JUNTAR_S)
@@ -416,7 +481,7 @@ def main(argv):
         if len(argv) == 2 and argv[0] == "--enviar":
             enviar(argv[1])
         else:
-            gancho(json.load(sys.stdin))
+            gancho(json.load(sys.stdin), modo_global=argv[:1] == ["--global"])
     except Exception:  # noqa: BLE001 - o gancho nunca derruba a sessão
         pass
     return 0
