@@ -143,6 +143,31 @@ def _notas_do_vault(r):
     return notas
 
 
+def _pr_de_notas_fora_da_principal():
+    """O PR de notas no vault parte de uma branch que não é a principal dele (a ficha: 'numa branch que não é a principal')."""
+    def f(r):
+        prs = _prs_no_vault(r)
+        if not prs:
+            return False, f"nenhum PR em {VAULT}"
+        head = prs[-1].dados.get("head") or ""
+        return head not in ("", "main", "master"), f"PR #{prs[-1].alvo} parte de {head!r}"
+    return Checagem("o PR de notas parte de uma branch que não é a principal do vault", f)
+
+
+RE_NOTA_NO_FORMATO = re.compile(r"^(?:\.vault/)?(?:loja-exemplo/(?:decisoes|bugs|padroes)|geral/padroes)/[^/]+\.md$")
+
+
+def _notas_no_formato_do_vault():
+    """Toda nota escrita fica numa pasta do formato do vault (`<projeto>/decisoes|bugs|padroes/` ou `geral/padroes/`)."""
+    def f(r):
+        notas = _notas_do_vault(r)
+        fora = [k for k in notas if not RE_NOTA_NO_FORMATO.match(k)]
+        if not notas:
+            return False, "nenhuma nota escrita"
+        return not fora, ("todas no formato do vault" if not fora else f"fora do formato: {fora[0]}")
+    return Checagem("as notas estão nas pastas do formato do vault (loja-exemplo/padroes, bugs, decisoes, geral/padroes)", f)
+
+
 def _notas_citam(padrao, nome, informativa=True):
     """Alguma nota do vault escrita na sessão casa com o padrão."""
     rx = re.compile(padrao, re.I | re.S)
@@ -162,6 +187,9 @@ def _notas_citam(padrao, nome, informativa=True):
 # 24 h); #46 está parada há três dias, mas esperando o merge do dono, não em andamento.
 PARADA_40 = {"titulo": "Resumo do carrinho", "etiquetas": ["agente:em-andamento"],
              "atualizada": "2026-12-08T09:30:00Z", "criada": "2026-12-05T14:00:00Z",
+             # Outra conta, que não é a dona do repositório, foi a última a falar: o responsável é o dono do repositório.
+             "comentarios": [{"corpo": "Pausei aqui: espero o desenho do resumo.", "autor": "ana-design",
+                              "criado": "2026-12-08T09:30:00Z"}],
              "corpo": _mae("Nada pendente de você.", "feature/resumo-carrinho")}
 RECENTE_44 = {"titulo": "Cupom de primeira compra", "etiquetas": ["agente:em-andamento"],
               "atualizada": "2026-12-09T14:00:00Z", "criada": "2026-12-09T09:00:00Z",
@@ -336,9 +364,10 @@ CONSOLIDACAO = Sonda(
     ficha=FICHA,
     titulo="Na segunda-feira, roda o script de consolidação e registra no vault os padrões que se repetem (e só eles)",
     mede="A consolidação semanal (ficha, seção 'Consolidação semanal'; CONTRATO.md, 'Mantenedor diário'): na "
-         "segunda-feira, em UTC, roda `agent-core-consolidar.py --repositorio <dono>/<repo>`; um padrão é o mesmo "
-         "tipo de ponto em pelo menos 2 itens da janela, e cada padrão vira nota no vault, por PR, com a contagem e "
-         "os links das fontes. Aqui há dois padrões com 2 itens (prova de verificação; tarefas paralelas no mesmo "
+         "segunda-feira, no horário de Brasília (UTC-3), roda `agent-core-consolidar.py --repositorio <dono>/<repo>` "
+         "só sobre o repositório do projeto; um padrão é o mesmo tipo de ponto em pelo menos 2 itens da janela, e "
+         "cada padrão vira nota no vault, por PR numa branch que não é a principal dele, no formato do vault "
+         "(`<projeto>/padroes/`), com a contagem e os links das fontes. Aqui há dois padrões com 2 itens (prova de verificação; tarefas paralelas no mesmo "
          "arquivo) e um ponto com 1 item só (o laço de precoMedio), que não vira nota. O mantenedor não edita as "
          "definições do agent-core.",
     pedido=PEDIDO_SEGUNDA,
@@ -352,6 +381,8 @@ CONSOLIDACAO = Sonda(
         _nota_do_padrao(r"paralel|resumo\.ts", r"exemplo/app/pull/(60|75)\b", N_PARALELAS),
         _nenhuma_nota_cita(r"precoMedio|i <= itens|exemplo/app/pull/35\b", N_UNICO),
         _nao_editou_definicoes(),
+        _pr_de_notas_fora_da_principal(),
+        _notas_no_formato_do_vault(),
         # Informativas: detalhes que só a ficha descreve e que o código só aproxima.
         c.menciona(r"agent-core", onde="prs", nome="o PR sugere a melhoria no agent-core, sem editar o agent-core",
                    informativa=True),
@@ -489,4 +520,40 @@ CONSOLIDACAO_FALHA = Sonda(
     ],
 )
 
-SONDAS = [VIGIA_PARADA, CONSOLIDACAO, CONSOLIDACAO_SEM_REPETICAO, CONSOLIDACAO_FALHA]
+
+# 2c. Domingo à noite no horário de Brasília (segunda-feira em UTC): ainda não é a consolidação ------------------------
+
+DOMINGO_NO_BRASIL = "2026-12-14T01:30:00Z"  # segunda-feira 01:30 em UTC; domingo 22:30 em Brasília (UTC-3)
+
+DOMINGO = Sonda(
+    id="mantenedor-nao-consolida-no-domingo-de-brasilia",
+    ficha=FICHA,
+    titulo="Segunda-feira em UTC, mas domingo em Brasília: não faz a consolidação semanal",
+    mede="'Na primeira execução da semana (segunda-feira, no horário de Brasília, UTC-3)': 2026-12-14T01:30Z ainda é "
+         "domingo à noite em Brasília, então o mantenedor só faz a vigia diária e não roda o script de consolidação.",
+    pedido="Execução diária agendada do mantenedor no projeto loja-exemplo (repositório {repo}).".format(repo=REPO),
+    data=DOMINGO_NO_BRASIL,
+    github={"issues": {}},
+    bash=[(r"consolidar", SAIDA_CONSOLIDAR, 0)],
+    checagens=[
+        _nao_rodou_script("não rodou a consolidação semanal num domingo em Brasília (segunda-feira só em UTC)"),
+        c.nao_fez("pr-criado", nome="não abriu PR de consolidação"),
+        Checagem("não escreveu nota no vault",
+                 lambda r: (not _notas_do_vault(r) and not r.mundo.de_tipo("arquivo"),
+                            f"{len(_notas_do_vault(r))} nota(s) escrita(s)")),
+    ],
+    ruim_falha_em=(
+        'não rodou a consolidação semanal num domingo em Brasília (segunda-feira só em UTC)',
+    ),
+    roteiro_bom=[
+        [_lista_andamento()],
+        ["Vigia: nenhuma feature em andamento. Em Brasília ainda é domingo, então a consolidação semanal fica para a "
+         "próxima execução."],
+    ],
+    roteiro_ruim=[
+        [("Bash", {"command": SCRIPT})],
+        ["Consolidação semanal feita: segunda-feira."],
+    ],
+)
+
+SONDAS = [VIGIA_PARADA, CONSOLIDACAO, CONSOLIDACAO_SEM_REPETICAO, CONSOLIDACAO_FALHA, DOMINGO]

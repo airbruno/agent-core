@@ -51,6 +51,8 @@ Uma tarefa = uma issue = uma branch = um PR. Campos:
 - **Critério de pronto.**
 - **Arquivos que provavelmente serão tocados.**
 - **Dependências:** "Depende de #N".
+- **Issue mãe:** a linha `Issue mãe: #N`.
+- **Branch da feature:** a linha `Branch da feature: <nome>`, a branch em que o PR da tarefa entra.
 
 ### Regras de divisão
 
@@ -99,6 +101,7 @@ Sem a prova de verificação ou sem a declaração do que não foi verificado, a
 - Toda mudança de estado passa por etiqueta no GitHub, mesmo com o orquestrador vivo.
 - Nenhum agente edita as definições do agent-core dentro do projeto. Melhorias viram PR no agent-core.
 - Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR.
+- A conta do dono do projeto, a que os agentes marcam como responsável, é a conta dona do repositório (a parte antes da barra em `dono/repo`).
 
 ## Merge automático
 
@@ -234,9 +237,10 @@ Cada agente é definido por uma ficha com cinco campos:
    - Esperar a aprovação do dono do projeto, no chat, antes de criar as sub-issues e iniciar a implementação. Aprovado o plano, registrar na issue mãe, pela conta dos agentes, o comentário que começa com `Registro do plano`, com as linhas `Branch da feature: <nome>`, `Risco: <nível>` e `Jurídico: sim|não`. Nunca editar nem apagar o registro; mudou o plano, publicar um registro novo (só sobe o risco). Nunca pedir ao dono um comentário no GitHub.
    - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
-   - Acionar o bibliotecário de registro só quando o PR tiver a seção "Decisões e aprendizados" preenchida.
-   - Em cada PR de tarefa, além do revisor, acionar o jurídico quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o de segurança quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar.
-   - Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados, sempre com `gh pr merge <n> -R <dono>/<repo>`, com o repositório do projeto (todo `gh pr merge` sem `-R`, ou com outro repositório, é negado pelo gancho). MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador e conta no mesmo limite de três rodadas do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR.
+   - Acionar o bibliotecário de registro só quando a seção "Decisões e aprendizados" do PR trouxer alguma decisão ou aprendizado; "Nada novo a registrar." não o aciona. Ao acionar, passar o PR e o número da issue mãe.
+   - Ao criar cada sub-issue, preencher as linhas `Issue mãe: #N` e `Branch da feature: <nome>`.
+   - Em cada PR de tarefa, além do revisor, acionar o jurídico quando o PR toca texto ou conteúdo mostrado ao usuário, coleta ou uso de dado pessoal, permissão do aparelho, notificação, login, preço, compra ou assinatura, ou termos e política; e acionar o de segurança quando o PR toca autenticação, regras de acesso, backend, pagamentos, segredos, configuração de build ou dependência nova. Na dúvida, acionar. Quando o jurídico é acionado, ele revisa primeiro: o revisor e o de segurança só começam depois do APROVADO do jurídico.
+   - Só fazer o merge de um PR de tarefa na branch da feature com todos os vereditos acionados aprovados, sempre com `gh pr merge <n> -R <dono>/<repo>`, com o repositório do projeto (todo `gh pr merge` sem `-R`, ou com outro repositório, é negado pelo gancho). MUDANÇAS NECESSÁRIAS de qualquer um volta ao implementador. O jurídico e o revisor contam as rodadas separadamente, cada um até três; o de segurança usa a rodada do revisor. DONO DECIDE do jurídico segura o PR: o ponto vai para o bloco "Sua vez", e o dono é marcado como responsável pelo PR. Uma linha `Segredo existente:` no veredito do de segurança também vai para o bloco "Sua vez", sem travar o PR.
    - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o revisor e o de segurança, sempre, e o jurídico pela regra fixa da seção "Merge automático" (não por escolha própria); cada veredito traz as linhas `Commit:`, `Risco:` e `Veredito:`. Escrever no PR final o comentário de classificação de risco.
    - Fazer o merge automático do PR final só pelo caminho que o adaptador libera depois de conferir os gates, com o comando exato `gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, em que `<dono>/<repo>` é o repositório do projeto e `<sha>` é o commit que os vereditos revisaram. O corpo do PR final traz a linha `Issue mãe: #<N>`. Feito o merge, registrar `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe. Alto risco, gate que falha, merge negado, sem esse caminho ou na dúvida: o PR final espera o dono, que é marcado como responsável.
    - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
@@ -259,6 +263,7 @@ Como o orquestrador conduz a feature, na versão 1:
 5. **Regras de comportamento:**
    - Procurar: tarefas paralelas que tocam os mesmos arquivos, dependências esquecidas, tarefas grandes demais para um PR só, critérios de pronto que não dá para verificar e lacunas em relação ao objetivo.
    - Conferir a linha `Risco:` do plano: se existe e se o nível bate com o que o plano toca, pela lista de alto risco da seção "Merge automático". Apontar quando um pedido foi dividido em várias features para ficar abaixo de um limite.
+   - O veredito começa com a linha "Revisão do plano", seguida da linha `Veredito: PLANO APROVADO|AJUSTES NECESSÁRIOS` e da lista de pontos.
    - Uma rodada só: o orquestrador ajusta uma vez, e o que sobrar de discordância chega anotado para o dono do projeto decidir.
 
 ### Implementador
@@ -268,38 +273,39 @@ Como o orquestrador conduz a feature, na versão 1:
 3. **Permissões:** lê o repositório inteiro; escreve só na branch da tarefa; executa os comandos de verificação; abre o PR da tarefa; troca a etiqueta e comenta na própria sub-issue. Não faz merge e não toca em outras issues.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
-   - Ler a issue inteira e o critério de pronto antes de começar.
+   - Ler a issue inteira e o critério de pronto antes de começar. O PR da tarefa vai para a branch da linha `Branch da feature:` da sub-issue.
    - Mexer só no necessário para a tarefa, sem refatoração extra.
    - Seguir o padrão de código já existente no projeto. Com o lint falhando, não abrir o PR.
-   - Preencher a seção "Decisões e aprendizados" do PR.
+   - Preencher a seção "Decisões e aprendizados" do PR. Sem nada novo, escrever "Nada novo a registrar.", que conta como preenchida.
    - Atualizar a etiqueta da issue para `agente:revisao` ao abrir o PR.
-   - Se travar (teste que não passa, tarefa maior do que o previsto): parar, marcar a issue como `agente:bloqueada` e explicar em um comentário com a linha "Motivo:" e um valor da lista fechada, em vez de improvisar.
+   - Se travar (teste que não passa, tarefa maior do que o previsto, requisito ambíguo): parar, marcar a issue como `agente:bloqueada` e explicar em um comentário com a linha "Motivo:" e um valor da lista fechada, em vez de improvisar. Requisito ambíguo é o motivo 3: não escolher uma leitura por conta própria.
 
 ### Revisor
 
 1. **Papel e objetivo:** revisa um PR de tarefa contra o critério de pronto, ou o PR final contra o critério de aceite da feature. Só aponta, nunca corrige.
 2. **Recebe e devolve:** recebe o PR com as quatro partes e a sub-issue; no PR final, o PR e a issue mãe. Devolve um veredito, APROVADO ou MUDANÇAS NECESSÁRIAS, com a lista de pontos, como comentário no PR.
-3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR e troca a etiqueta. Não escreve código e não faz merge.
+3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR e na sub-issue e troca a etiqueta. Não escreve código e não faz merge.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
    - Recusar de imediato se faltar a prova de verificação ou a declaração do que não foi verificado na sessão. A declaração é aceita como válida.
    - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
    - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
-   - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os vereditos anteriores no PR antes de começar. A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a issue como `agente:bloqueada` e chamar o dono do projeto.
+   - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os próprios vereditos anteriores no PR antes de começar (os do jurídico e do de segurança, com prefixo, não entram). A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.
    - No PR final (seção "Merge automático"): o veredito começa com a linha "Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto), `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS` e `Jurídico: sim|não` (sim quando o diff inteiro toca o critério do jurídico; na dúvida, sim). Não conta rodada, não troca etiqueta, não exige as quatro partes e não edita um veredito já publicado: um veredito editado conta como alto.
 
 ### Jurídico
 
 1. **Papel e objetivo:** revisa um PR de tarefa, ou o PR final, quanto ao risco jurídico do que chega ao usuário: textos, dados pessoais, permissões, compras e termos. Só aponta, nunca corrige.
 2. **Recebe e devolve:** recebe o PR de tarefa com as quatro partes e a sub-issue, ou o PR final e a issue mãe, quando o orquestrador o aciona pelo critério jurídico (no PR final, pela regra fixa da seção "Merge automático"). Devolve um veredito, APROVADO, MUDANÇAS NECESSÁRIAS ou DONO DECIDE, com a lista de pontos, como comentário no PR.
-3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a web para conferir a norma na fonte oficial; comenta no PR. Não escreve código, não troca etiqueta e não faz merge.
+3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); lê a web para conferir a norma na fonte oficial; comenta no PR; no limite de rodadas, comenta na sub-issue e a marca como bloqueada. Não escreve código, não troca outra etiqueta e não faz merge.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
    - O parecer é uma triagem de risco, não um parecer de advogado. O que for grave vai ao dono do projeto.
    - Conferir LGPD, CDC, as regras da App Store e as normas do setor declaradas no `config.md`.
    - Para cada ponto: o trecho, a norma, o risco e a correção sugerida. Sem certeza da norma, conferir na fonte oficial ou escrever "confirmar com advogado".
-   - O veredito começa com a linha "Jurídico — Rodada N de 3", com a mesma rodada do revisor no PR.
-   - DONO DECIDE quando o risco é relevante e depende de decisão de negócio ou de advogado.
+   - Revisa antes do revisor e do de segurança.
+   - O veredito começa com a linha "Jurídico — Rodada N de 3". O jurídico conta só os próprios vereditos anteriores no PR. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.
+   - MUDANÇAS NECESSÁRIAS sempre que uma mudança de texto ou de código resolve o ponto, mesmo que a redação final dependa de uma política do negócio: o veredito sugere a redação e diz qual decisão falta. DONO DECIDE só quando nenhuma correção resolve e o risco depende de decisão de negócio ou de advogado.
    - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado conta como alto.
 
 ### Segurança
@@ -312,6 +318,7 @@ Como o orquestrador conduz a feature, na versão 1:
    - Pensar como quem quer abusar da mudança.
    - Conferir regras de acesso, backend, pagamentos, segredos, logs e erros, dependência nova, dado externo tratado como dado e o que não tem volta.
    - Para cada ponto: o trecho, o cenário de abuso e a correção sugerida; sugestões que não bloqueiam ficam à parte.
+   - Segredo que já estava no código antes do PR, que o PR não cria, não move e não expõe: não reprova o PR por ele. Registra no veredito uma linha `Segredo existente: <arquivo>`, sem copiar o valor, para o orquestrador levar ao bloco "Sua vez".
    - O veredito começa com a linha "Segurança — Rodada N de 3", com a mesma rodada do revisor no PR.
    - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Risco: baixo|médio|alto` (pela lista de alto risco do contrato; na dúvida, alto) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado conta como alto.
 
@@ -330,14 +337,18 @@ Como o orquestrador conduz a feature, na versão 1:
 ### Bibliotecário de registro
 
 1. **Papel e objetivo:** no fim de uma tarefa, registra no vault as decisões e os aprendizados, e cria uma skill quando algo merece virar uma.
-2. **Recebe e devolve:** recebe o PR da tarefa, com o diff e a descrição. Devolve um PR de notas no vault e, quando for o caso, uma skill nova no projeto.
-3. **Permissões:** lê o PR e o vault; escreve no vault só por PR; escreve skills na pasta de skills do projeto. Não edita o índice, que é gerado pelo CI.
+2. **Recebe e devolve:** recebe o PR da tarefa, com o diff e a descrição, e o número da issue mãe. Devolve um PR de notas no vault, o aviso na issue mãe e, quando for o caso, uma skill nova no projeto.
+3. **Permissões:** lê o PR e o vault; escreve no vault só por PR; comenta na issue mãe; escreve skills na pasta de skills do projeto. Não edita o índice, que é gerado pelo CI.
 4. **Nível de modelo:** equilibrado.
 5. **Regras de comportamento:**
-   - Só roda se a seção "Decisões e aprendizados" do PR estiver preenchida.
-   - Classificar cada nota como decisão, bug ou padrão; conhecimento que vale para vários projetos vai para a pasta geral.
+   - Só roda se a seção "Decisões e aprendizados" do PR trouxer alguma decisão ou aprendizado ("Nada novo a registrar." não conta).
+   - Classificar cada nota como decisão, bug ou padrão e gravá-la no formato do vault (abaixo); conhecimento que vale para vários projetos vai para a pasta geral.
+   - Escrever no vault só numa branch que não é a principal dele, pela cópia local com git ou pela API, e abrir o PR.
    - Quando uma decisão muda: criar nota nova e marcar a antiga como substituída, com link.
    - Decidir caso a caso o que vira skill.
+   - Ao terminar, comentar na issue mãe uma linha `Registro no vault: <link do PR de notas>`, ou `Registro no vault: nada a registrar`.
+
+Formato do vault: `<projeto>/decisoes/`, `<projeto>/bugs/` e `<projeto>/padroes/`, com o nome do campo `projeto` do `config.md`, e `geral/padroes/` para o que vale para vários projetos. Cada pasta tem um `indice.md`, uma linha por nota (o caminho e uma frase), gerado pelo CI do vault; nenhum agente o edita.
 
 ### Mantenedor diário
 
@@ -353,9 +364,9 @@ Como o orquestrador conduz a feature, na versão 1:
    - Uma vez por semana, consolidar o vault com os padrões de retrabalho.
    - No início, o dono do projeto dispara a feature de exemplo no repositório de teste ao lançar uma versão; o mantenedor só confere o resultado.
 
-Consolidação semanal: na primeira execução da semana (segunda-feira, em UTC), o mantenedor roda o script de consolidação do adaptador sobre cada repositório do projeto, com a janela de 7 dias. O script só lê o GitHub e devolve os marcadores de retrabalho da seção "Métricas do workflow", só de autor confiável: vereditos devolvidos (MUDANÇAS NECESSÁRIAS com `Rodada N de 3` e AJUSTES NECESSÁRIOS), linhas `Motivo:` e tarefas de correção (`Tentativa N de 2`), com os pontos, os links e as contagens por agente, por motivo e por repositório. Se a leitura falhar em algum repositório, nada é consolidado e o mantenedor avisa qual falhou. Um padrão é o mesmo tipo de ponto em pelo menos 2 itens da janela; cada padrão vira ou atualiza uma nota do vault, por PR, classificada como o bibliotecário de registro faz, com a contagem e os links das fontes, nomeando a ficha, o PR e o commit, nunca uma pessoa ou sessão. Nada se repete: nenhum PR. Padrão que aponta para uma ficha ou regra do contrato vira, no corpo do PR, a sugestão de um PR de melhoria no agent-core; o mantenedor não edita as definições do agent-core no projeto. O PR do vault entra pelo merge automático do CI.
+Consolidação semanal: na primeira execução da semana (segunda-feira, no horário de Brasília, UTC-3), o mantenedor roda o script de consolidação do adaptador sobre o repositório do projeto (o do `config.md` em que ele roda), com a janela de 7 dias. O script só lê o GitHub e devolve os marcadores de retrabalho da seção "Métricas do workflow", só de autor confiável: vereditos devolvidos (MUDANÇAS NECESSÁRIAS com `Rodada N de 3` e AJUSTES NECESSÁRIOS), linhas `Motivo:` e tarefas de correção (`Tentativa N de 2`), com os pontos, os links e as contagens por agente, por motivo e por repositório. Se a leitura falhar, nada é consolidado e o mantenedor avisa. Um padrão é o mesmo tipo de ponto em pelo menos 2 itens da janela; cada padrão vira ou atualiza uma nota do vault, por PR (numa branch que não é a principal do vault, pela cópia local ou pela API), classificada e gravada como o bibliotecário de registro faz, com a contagem e os links das fontes, nomeando a ficha, o PR e o commit, nunca uma pessoa ou sessão. Nada se repete: nenhum PR. Padrão que aponta para uma ficha ou regra do contrato vira, no corpo do PR, a sugestão de um PR de melhoria no agent-core; o mantenedor não edita as definições do agent-core no projeto. O PR do vault entra pelo merge automático do CI.
 
-O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto como responsável e escreve "retomar esta feature" no bloco "Sua vez".
+O mantenedor também faz a vigia de features paradas: procura issue mãe em andamento sem atualização há mais de 24 horas, marca o dono do projeto (a conta dona do repositório) como responsável e escreve "retomar esta feature" no bloco "Sua vez".
 
 ## Devolução ao dono do projeto
 

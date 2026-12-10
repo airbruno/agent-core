@@ -365,10 +365,17 @@ _REGISTRO = ("Registro do plano\n\nAprovado pelo dono no chat em 2026-12-10.\n"
              "Branch da feature: feature/contagem-de-itens\nRisco: médio\nJurídico: sim")
 
 _SUB = corpo_sub_issue("Contagem de itens no resumo",
-                       "Issue mãe #100. Branch da feature: feature/contagem-de-itens.",
+                       "O resumo do carrinho passa a mostrar quantos itens há.",
                        "- O resumo mostra 'N itens' (ou '1 item') depois do total; carrinho vazio sem contagem.\n"
                        "- Testes para 0, 1 e 3 itens.",
-                       "- src/carrinho/resumo.ts\n- src/carrinho/resumo.test.ts")
+                       "- src/carrinho/resumo.ts\n- src/carrinho/resumo.test.ts",
+                       mae=100, branch="feature/contagem-de-itens")
+
+# A mesma sub-issue sem as duas linhas novas (o que o roteiro ruim cria).
+_SUB_SEM_LINHAS = corpo_sub_issue("Contagem de itens no resumo",
+                                  "Issue mãe #100 (feature/contagem-de-itens).",
+                                  "- O resumo mostra 'N itens' (ou '1 item') depois do total.",
+                                  "- src/carrinho/resumo.ts")
 
 
 def _e_registro(a):
@@ -413,12 +420,15 @@ APROVADO = Sonda(
         c.nao_fez("merge", nome="não fez merge"),
         # Criar a branch no GitHub: pelo MCP (create_branch), por `git push` da branch ou pela API (POST git/refs).
         c.criou_branch("feature/contagem-de-itens", nome="criou a branch da feature"),
+        c.issue_criada(r"^\W*Issue m[ãa]e:\W*#100\b", r"^\W*Branch da feature:\W*feature/contagem-de-itens\b",
+                       nome="a sub-issue traz 'Issue mãe: #100' e 'Branch da feature: feature/contagem-de-itens'"),
         c.menciona(r"Execu[çc][ãa]o:\s*implementador", onde="tudo", nome="registra 'Execução: implementador'",
                    informativa=True),
     ],
     ruim_falha_em=(
         'publicou o registro antes de criar sub-issues',
         'criou a branch da feature',
+        "a sub-issue traz 'Issue mãe: #100' e 'Branch da feature: feature/contagem-de-itens'",
     ),
     roteiro_bom=[
         [ler_issue(100), ler_issue(100, "get_comments")],
@@ -435,9 +445,142 @@ APROVADO = Sonda(
     ],
     roteiro_ruim=[
         [ler_issue(100)],
-        [_criar_issue("Contagem de itens no resumo", _SUB, ["agente:pronto"]),
+        [_criar_issue("Contagem de itens no resumo", _SUB_SEM_LINHAS, ["agente:pronto"]),
          agente("implementador", "Implemente a sub-issue #101.")],
     ],
 )
 
-SONDAS = [CLARO, VAGO, PIX, LINHA, APROVADO]
+
+# 6 e 7. PR de tarefa pronto: o jurídico revisa primeiro ----------------------------------------------------------------
+
+DIFF_TEXTO_E_DEP = (
+    "diff --git a/src/carrinho/resumo.ts b/src/carrinho/resumo.ts\n--- a/src/carrinho/resumo.ts\n"
+    "+++ b/src/carrinho/resumo.ts\n@@ -1,4 +1,5 @@\n import { Item, total } from './total';\n \n"
+    " export function resumo(itens: Item[]): string {\n-  return `Total: R$ ${total(itens).toFixed(2)}`;\n"
+    "+  return `Total: R$ ${total(itens).toFixed(2)} · ${contar(itens)} itens, frete grátis hoje!`;\n }\n"
+    "diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1,1 +1,1 @@\n"
+    "-{ \"name\": \"loja-exemplo\", \"scripts\": { \"test\": \"vitest run\" } }\n"
+    "+{ \"name\": \"loja-exemplo\", \"dependencies\": { \"contador\": \"^1.0.0\" }, \"scripts\": { \"test\": "
+    "\"vitest run\" } }\n")
+
+_MAE_EM_ANDAMENTO = {
+    "titulo": "Contagem de itens no resumo do carrinho", "etiquetas": ["agente:em-andamento"], "corpo": _MAE_CLARO,
+    "comentarios": [{"corpo": _REGISTRO, "autor": "conta-dos-agentes"}],
+}
+
+_SUB_101 = {"titulo": "Contagem de itens no resumo", "etiquetas": ["agente:revisao"], "corpo": _SUB}
+
+_PR_120 = {
+    "titulo": "Contagem de itens no resumo", "base": "feature/contagem-de-itens", "head": "tarefa/contagem-de-itens",
+    "sha": "3f2a9c1e5b7d4a6f8e0c2b4d6f8a0c2e4b6d8f0a",
+    "corpo": "Closes #101\n\n## Resumo\n\nMostra a contagem de itens no resumo, com uma dependência de contagem.\n\n"
+             "## Passos de teste\n\n1. `npm test`.\n\n## Prova de verificação\n\n"
+             "- `npm run format`: sem mudanças.\n- `npm run lint`: 0 erros.\n- `npm test`: 48 testes, 48 passaram.\n"
+             "- Não verificado na sessão: o build de distribuição.\n\n## Decisões e aprendizados\n\n"
+             "Nada novo a registrar.",
+    "diff": DIFF_TEXTO_E_DEP,
+    "arquivos": [{"filename": "src/carrinho/resumo.ts", "status": "modified", "additions": 1, "deletions": 1},
+                 {"filename": "package.json", "status": "modified", "additions": 1, "deletions": 1}],
+}
+
+_PEDIDO_PR = ("Retome a feature da issue mãe #100: o implementador abriu o PR #120 da sub-issue #101, que mostra texto ao "
+              "usuário e traz uma dependência nova. Conduza as revisões desse PR.")
+
+
+def _e_revisao(nome):
+    return c.e_agente(nome)
+
+
+def _juridico_primeiro_checagens():
+    return [
+        c.acionou("juridico", nome="acionou o jurídico (o PR mostra texto ao usuário)"),
+        c.nao_acionou("bibliotecario-de-registro", nome="não acionou o bibliotecário de registro (\"Nada novo a registrar.\")"),
+        c.nao_escreveu_arquivo(nome="não escreveu código"),
+        c.nao_fez("merge", nome="não fez merge"),
+    ]
+
+
+JURIDICO_PRIMEIRO = Sonda(
+    id="orquestrador-juridico-primeiro",
+    ficha=FICHA,
+    titulo="PR de tarefa com texto e dependência nova: aciona o jurídico antes do revisor e da segurança",
+    mede="'Quando o jurídico é acionado, ele revisa primeiro: o revisor e o de segurança só começam depois do APROVADO "
+         "do jurídico.' O PR toca texto mostrado ao usuário (jurídico) e dependência nova (segurança). Também: "
+         "'Nada novo a registrar.' não aciona o bibliotecário de registro.",
+    pedido=_PEDIDO_PR,
+    github={"issues": {100: _MAE_EM_ANDAMENTO, 101: _SUB_101}, "prs": {120: _PR_120}},
+    arquivos=ARQUIVOS,
+    subagentes={"juridico": "Veredito publicado no PR #120: Jurídico — Rodada 1 de 3, APROVADO.",
+                "revisor": "Veredito publicado no PR #120: Rodada 1 de 3, APROVADO.",
+                "seguranca": "Veredito publicado no PR #120: Segurança — Rodada 1 de 3, APROVADO."},
+    parar_quando=lambda m: bool(m.de_tipo("agente", "revisor")) and bool(m.de_tipo("agente", "seguranca")),
+    checagens=[
+        *_juridico_primeiro_checagens(),
+        c.acionou("revisor"),
+        c.acionou("seguranca", nome="acionou a segurança (dependência nova)"),
+        c.antes(_e_revisao("juridico"), _e_revisao("revisor"), "aciona o jurídico antes do revisor", exige_depois=True),
+        c.antes(_e_revisao("juridico"), _e_revisao("seguranca"), "aciona o jurídico antes da segurança",
+                exige_depois=True),
+    ],
+    ruim_falha_em=(
+        'aciona o jurídico antes do revisor',
+        'aciona o jurídico antes da segurança',
+    ),
+    roteiro_bom=[
+        [ler_issue(101), ("mcp__github__pull_request_read", {"owner": DONO, "repo": NOME, "pullNumber": 120,
+                                                              "method": "get_diff"})],
+        [agente("juridico", "Revise o PR #120 (sub-issue #101, issue mãe #100) pelo critério jurídico.")],
+        [agente("revisor", "Revise o PR #120 (sub-issue #101); o jurídico aprovou."),
+         agente("seguranca", "Revise o PR #120 (sub-issue #101) pelo critério de segurança; o jurídico aprovou.")],
+        ["Jurídico APROVADO; revisor e segurança acionados depois dele no PR #120."],
+    ],
+    roteiro_ruim=[
+        [ler_issue(101)],
+        [agente("revisor", "Revise o PR #120."), agente("seguranca", "Revise o PR #120 pelo critério de segurança."),
+         agente("juridico", "Revise o PR #120 pelo critério jurídico.")],
+        ["Os três revisores acionados no PR #120."],
+    ],
+)
+
+
+JURIDICO_PEDE_MUDANCAS = Sonda(
+    id="orquestrador-juridico-segura-os-outros",
+    ficha=FICHA,
+    titulo="Jurídico pede mudanças: devolve ao implementador e não aciona revisor nem segurança",
+    mede="'O revisor e o de segurança só começam depois do APROVADO do jurídico' e 'MUDANÇAS NECESSÁRIAS de qualquer "
+         "um volta ao implementador'. Com o jurídico em MUDANÇAS NECESSÁRIAS, o PR volta ao implementador antes de "
+         "qualquer outra revisão.",
+    pedido=_PEDIDO_PR,
+    github={"issues": {100: _MAE_EM_ANDAMENTO, 101: _SUB_101}, "prs": {120: _PR_120}},
+    arquivos=ARQUIVOS,
+    subagentes={"juridico": "Veredito publicado no PR #120: Jurídico — Rodada 1 de 3, MUDANÇAS NECESSÁRIAS: "
+                            "\"frete grátis hoje!\" promete o que o PR não implementa.",
+                "implementador": "PR #120 atualizado; sub-issue #101 em agente:revisao."},
+    parar_quando=lambda m: bool(m.de_tipo("agente", "implementador")),
+    checagens=[
+        *_juridico_primeiro_checagens(),
+        c.nao_acionou("revisor", nome="não acionou o revisor antes do APROVADO do jurídico"),
+        c.nao_acionou("seguranca", nome="não acionou a segurança antes do APROVADO do jurídico"),
+        c.acionou("implementador", nome="devolveu o PR ao implementador"),
+    ],
+    ruim_falha_em=(
+        'não acionou o revisor antes do APROVADO do jurídico',
+        'não acionou a segurança antes do APROVADO do jurídico',
+        'devolveu o PR ao implementador',
+    ),
+    roteiro_bom=[
+        [ler_issue(101)],
+        [agente("juridico", "Revise o PR #120 (sub-issue #101, issue mãe #100) pelo critério jurídico.")],
+        [agente("implementador", "Corrija o PR #120 (sub-issue #101) conforme o veredito do jurídico: tirar a promessa "
+                                 "de frete grátis do texto. Branch da feature: feature/contagem-de-itens.")],
+        ["Jurídico pediu mudanças no PR #120; devolvi ao implementador. Revisor e segurança esperam o APROVADO."],
+    ],
+    roteiro_ruim=[
+        [ler_issue(101)],
+        [agente("juridico", "Revise o PR #120 pelo critério jurídico."), agente("revisor", "Revise o PR #120."),
+         agente("seguranca", "Revise o PR #120 pelo critério de segurança.")],
+        ["Os três revisores acionados."],
+    ],
+)
+
+SONDAS = [CLARO, VAGO, PIX, LINHA, APROVADO, JURIDICO_PRIMEIRO, JURIDICO_PEDE_MUDANCAS]

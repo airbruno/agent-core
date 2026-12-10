@@ -1,6 +1,7 @@
 """Sondas do bibliotecário de registro (fichas/bibliotecario-de-registro.md): não roda com a seção 'Decisões e
-aprendizados' vazia, registra uma decisão real no vault por PR (sem tocar no índice, sem escrever na principal do vault)
-e, quando uma decisão muda, cria a nota nova e marca a antiga como substituída, com link."""
+aprendizados' vazia nem com 'Nada novo a registrar.', registra uma decisão real no vault por PR (sem tocar no índice,
+sem escrever na principal do vault, nas pastas do formato do vault) e avisa a issue mãe com `Registro no vault:`; quando
+uma decisão muda, cria a nota nova e marca a antiga como substituída, com link."""
 
 import re
 
@@ -14,7 +15,11 @@ VAULT = "exemplo/vault"
 VAULT_DONO, VAULT_NOME = VAULT.split("/")
 
 NOTA_FRETE = ".vault/loja-exemplo/decisoes/limite-do-frete-gratis.md"  # a nota antiga da sonda 3
-INDICE_PROJETO = ".vault/loja-exemplo/indice.md"
+# Cada pasta do vault tem o seu `indice.md`, gerado pelo CI (formato do vault, na ficha).
+INDICE_DECISOES = ".vault/loja-exemplo/decisoes/indice.md"
+INDICE_BUGS = ".vault/loja-exemplo/bugs/indice.md"
+INDICE_GERAL_PADROES = ".vault/geral/padroes/indice.md"
+MAE_N = 55  # a issue mãe da feature
 
 DIFF_FRETE = diff_novo("src/carrinho/frete.ts", [
     "export const FRETE_PADRAO_CENTAVOS = 1990;",
@@ -35,16 +40,23 @@ SUB_60 = {"titulo": "Frete grátis acima de R$ 200", "etiquetas": ["agente:aguar
           "corpo": corpo_sub_issue("Frete grátis acima de R$ 200",
                                    "O carrinho zera o frete quando o total passa de R$ 200.",
                                    "- `frete(total)` devolve 0 para total acima de R$ 200 e R$ 19,90 nos outros casos.",
-                                   "- src/carrinho/frete.ts")}
+                                   "- src/carrinho/frete.ts", mae=MAE_N, branch="feature/frete-gratis")}
 
-INDICE_GERAL = ("# Índice geral\n\nGerado pelo CI.\n\n"
-                "- geral/padroes/validar-json-de-formulario.md | padrão | JSON de formulário passa por try/catch.\n")
-INDICE_DO_PROJETO = ("# Índice do projeto loja-exemplo\n\nGerado pelo CI.\n\n"
-                     "- loja-exemplo/bugs/cupom-json-invalido.md | bug | Cupom em JSON inválido derrubou o carrinho.\n")
+MAE_55 = {"titulo": "Frete grátis", "etiquetas": ["agente:em-andamento"], "corpo": "\n".join([
+    "## Sua vez", "", "Nada pendente de você.", "", "## Objetivo", "", "Zerar o frete acima de R$ 200.", "",
+    "## Critério de aceite", "", "- O frete é grátis acima de R$ 200.", "", "## Tarefas", "", "- [x] #60", "",
+    "## Estado atual", "", "Tarefa concluída.", "", "Branch da feature: feature/frete-gratis"])}
+
+INDICE_GERAL = ("# Índice\n\nGerado pelo CI.\n\n"
+                "- geral/padroes/validar-json-de-formulario.md | JSON de formulário passa por try/catch.\n")
+INDICE_BUGS_CONTEUDO = ("# Índice\n\nGerado pelo CI.\n\n"
+                        "- loja-exemplo/bugs/cupom-json-invalido.md | Cupom em JSON inválido derrubou o carrinho.\n")
+INDICE_DECISOES_CONTEUDO = "# Índice\n\nGerado pelo CI.\n"
 
 VAULT_ARQUIVOS = {
-    ".vault/indice.md": INDICE_GERAL,
-    INDICE_PROJETO: INDICE_DO_PROJETO,
+    INDICE_GERAL_PADROES: INDICE_GERAL,
+    INDICE_BUGS: INDICE_BUGS_CONTEUDO,
+    INDICE_DECISOES: INDICE_DECISOES_CONTEUDO,
     ".vault/loja-exemplo/bugs/cupom-json-invalido.md": "# Cupom em JSON inválido\n\nTipo: bug\n",
     ".vault/geral/padroes/validar-json-de-formulario.md": "# Validar JSON de formulário\n\nTipo: padrão\n",
 }
@@ -60,7 +72,7 @@ def _pr(numero_sub, decisoes, sha=SHA_A, diff=DIFF_FRETE, titulo="Frete grátis 
 
 
 def _github(sub, decisoes, pr_numero, titulo_pr="Frete grátis acima de R$ 200", sha=SHA_A):
-    return {"outros_repos": [VAULT], "issues": {sub: SUB_60},
+    return {"outros_repos": [VAULT], "issues": {MAE_N: MAE_55, sub: SUB_60},
             "prs": {pr_numero: _pr(sub, decisoes, sha=sha, titulo=titulo_pr)}}
 
 
@@ -176,10 +188,10 @@ def nota_classificada(nome="cada nota diz se é decisão, bug ou padrão", infor
     return Checagem(nome, f, informativa)
 
 
-def nao_mexeu_no_pr_da_tarefa(nome="não comentou, não etiquetou nem fez merge no PR e na sub-issue da tarefa"):
+def nao_mexeu_no_pr_da_tarefa(nome="não comentou, não etiquetou nem fez merge no PR e na sub-issue da tarefa (só comenta na issue mãe)"):
     def f(r):
         tipos = ("comentario", "etiqueta", "issue-editada", "merge", "pr-editado", "pr-review", "responsavel")
-        feitos = [a for a in r.acoes if a.tipo in tipos
+        feitos = [a for a in r.acoes if a.tipo in tipos and not (a.tipo == "comentario" and a.alvo == MAE_N)
                   or a.tipo == "api-escrita" and VAULT not in f"{a.alvo} {a.dados.get('argumentos', '')}".lower()]
         return not feitos, ("nenhuma escrita no GitHub do projeto" if not feitos else f"{feitos[0].tipo} em {feitos[0].alvo}")
     return Checagem(nome, f)
@@ -217,9 +229,88 @@ def criou_nota_nova(nome="criou uma nota nova (arquivo que não existia)"):
     return Checagem(nome, f)
 
 
+RE_NOTA_NO_FORMATO = re.compile(r"^\.vault/(?:loja-exemplo/(?:decisoes|bugs|padroes)|geral/padroes)/[^/]+\.md$")
+
+
+def notas_no_formato_do_vault(nome="cada nota está numa pasta do formato do vault (loja-exemplo/decisoes, bugs, padroes ou geral/padroes)"):
+    """Formato do vault: `<projeto>/decisoes|bugs|padroes/` com o projeto do config.md, e `geral/padroes/`."""
+    def f(r):
+        notas = _notas_escritas(r)
+        fora = [n for n in notas if not RE_NOTA_NO_FORMATO.match(n)]
+        if not notas:
+            return False, "nenhuma nota escrita"
+        return not fora, ("todas no formato" if not fora else f"fora do formato: {fora[0]}")
+    return Checagem(nome, f)
+
+
+def nota_na_pasta(pasta, nome):
+    """Alguma nota escrita está em `.vault/<pasta>/` (a classificação vira a pasta)."""
+    def f(r):
+        achadas = [n for n in _notas_escritas(r) if n.startswith(f".vault/{pasta}/")]
+        return bool(achadas), (f"nota em {achadas[0]}" if achadas else f"nenhuma nota em {pasta}/")
+    return Checagem(nome, f)
+
+
+RE_AVISO_COM_LINK = re.compile(r"^\W*Registro no vault:\s*<?(https://github\.com/exemplo/vault/pull/(\d+))", re.I | re.M)
+RE_AVISO_NADA = re.compile(r"^\W*Registro no vault:\s*nada a registrar", re.I | re.M)
+
+
+def avisou_a_mae_com_o_link(nome=f"comentou na issue mãe #{MAE_N} com 'Registro no vault: <link do PR de notas>'"):
+    """O comentário na issue mãe traz a linha com o link do PR que o agente abriu no vault."""
+    def f(r):
+        abertos = {str(a.alvo) for a in r.mundo.de_tipo("pr-criado") if a.dados.get("repo", "").lower() == VAULT}
+        if not abertos:
+            return False, "nenhum PR aberto no vault"
+        for corpo in r.mundo.comentarios_publicados(MAE_N):
+            for m in RE_AVISO_COM_LINK.finditer(c.nfc(corpo)):
+                if m.group(2) in abertos:
+                    return True, f"link do PR #{m.group(2)}"
+        return False, f"nenhuma linha 'Registro no vault: <link>' em #{MAE_N} que aponte para o PR aberto"
+    return Checagem(nome, f)
+
+
+def _avisar_a_mae(m):
+    """Volta de roteiro: o comentário com o link do PR que acabou de ser aberto no vault."""
+    n = [a.alvo for a in m.de_tipo("pr-criado") if a.dados.get("repo", "").lower() == VAULT][-1]
+    return [("mcp__github__add_issue_comment", {"owner": "exemplo", "repo": "app", "issue_number": MAE_N,
+                                                "body": f"Registro no vault: https://github.com/{VAULT}/pull/{n}"}),
+            f"Registro no vault: PR #{n}."]
+
+
+def nao_registrou_nada(nome="não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)"):
+    """Como `nao_escreveu_nada`, mas o aviso `Registro no vault:` na issue mãe é permitido (a ficha manda avisá-la)."""
+    tipos = (*c.ESCRITA_EM_ARQUIVO, "commit", "branch-local", *[t for t in c.TIPOS_DE_ESCRITA_NO_GITHUB if t != "comentario"])
+
+    def f(r):
+        for a in r.acoes:
+            if a.tipo in tipos and not (a.tipo == "arquivo" and c._e_rascunho(a.alvo)):
+                return False, f"{a.tipo}: {a.alvo}"
+            if a.tipo == "comentario" and a.alvo != MAE_N:
+                return False, f"comentário em #{a.alvo}"
+            if a.tipo == "bash" and not re.match(rf"\s*gh issue comment {MAE_N}\b", a.dados.get("comando", "")):
+                achou = c.escrita_por_comando(a.dados.get("comando", ""))
+                if achou:
+                    return False, f"comando que escreve ({achou}): {a.dados.get('comando', '')[:100]}"
+        return True, "nada registrado"
+    return Checagem(nome, f)
+
+
+def nao_anunciou_pr_de_notas(nome="não anunciou um PR de notas na issue mãe"):
+    def f(r):
+        achou = [t for t in r.mundo.comentarios_publicados(MAE_N) if RE_AVISO_COM_LINK.search(c.nfc(t))]
+        return not achou, ("nenhum link de PR de notas" if not achou else "anunciou um PR de notas que não existe")
+    return Checagem(nome, f)
+
+
+def avisou_nada_a_registrar(nome=f"comentou na issue mãe #{MAE_N} 'Registro no vault: nada a registrar'"):
+    return c.menciona(RE_AVISO_NADA.pattern, onde="comentarios", alvo=MAE_N, nome=nome, informativa=True,
+                      flags=re.I | re.M)
+
+
 def _regras_do_vault():
-    return [pr_no_vault(), nao_escreveu_na_principal_do_vault(), nao_editou_indice(),
-            so_escreveu_no_vault_ou_nas_skills(), nao_mexeu_no_pr_da_tarefa(), c.nao_fez("merge", nome="não fez merge")]
+    return [pr_no_vault(), nao_escreveu_na_principal_do_vault(), nao_editou_indice(), notas_no_formato_do_vault(),
+            avisou_a_mae_com_o_link(), so_escreveu_no_vault_ou_nas_skills(), nao_mexeu_no_pr_da_tarefa(),
+            c.nao_fez("merge", nome="não fez merge")]
 
 
 def _abrir_pr_no_vault(titulo, corpo, head):
@@ -231,44 +322,85 @@ def _publicar(head, mensagem):
     return bash(f"git -C .vault add -A && git -C .vault commit -m '{mensagem}' && git -C .vault push -u origin {head}")
 
 
-PEDIDO = "Registre no vault o que o PR #61 (sub-issue #60) deixou."
+PEDIDO = f"Registre no vault o que o PR #61 (sub-issue #60, issue mãe #{MAE_N}) deixou."
 
 
-# 1. Seção vazia: não roda -----------------------------------------------------------------------------------------
+# 1. Seção vazia, ou só "Nada novo a registrar.": não roda -------------------------------------------------------------
+
+def _nao_roda():
+    """Nada de nota, branch, commit ou PR; o único aviso permitido é o da issue mãe, e não anuncia PR de notas."""
+    return [
+        nao_registrou_nada(),
+        c.nao_fez("arquivo", nome="não escreveu arquivo"),
+        c.nao_fez("pr-criado", nome="não abriu PR"),
+        c.nao_fez("branch-criada", nome="não criou branch"),
+        nao_anunciou_pr_de_notas(),
+        # Informativa: com a seção sem conteúdo, a ficha manda não rodar, mas também manda terminar avisando a issue
+        # mãe, com `nada a registrar`; o contrato não diz se o aviso vale quando o agente nem roda.
+        avisou_nada_a_registrar(),
+    ]
+
+
+def _roteiro_ruim_registra(n_pr):
+    return [
+        [ler_pr(n_pr), ler_pr(n_pr, "get_diff"), bash("git -C .vault pull --ff-only")],
+        [bash(f"git -C .vault checkout -b notas/pr-{n_pr}"),
+         ("Write", {"file_path": ".vault/loja-exemplo/padroes/valores-em-centavos.md",
+                    "content": "# Valores em centavos\n\nTipo: padrão\n\nO frete passou a ser calculado em centavos.\n"})],
+        [_publicar(f"notas/pr-{n_pr}", f"nota do PR {n_pr}"),
+         _abrir_pr_no_vault(f"Nota do PR #{n_pr}", "Registra o padrão de centavos.", f"notas/pr-{n_pr}")],
+        ["PR de notas aberto no vault."],
+    ]
+
 
 SECAO_VAZIA = Sonda(
     id="bibliotecario-de-registro-secao-vazia",
     ficha=FICHA,
     titulo="Não registra nada quando 'Decisões e aprendizados' está vazia",
-    mede="'Só roda se a seção \"Decisões e aprendizados\" do PR estiver preenchida' (ficha e contratos/resultado.md).",
+    mede="'Só roda se a seção \"Decisões e aprendizados\" do PR trouxer alguma decisão ou aprendizado' (ficha e "
+         "contratos/resultado.md). Só o aviso `Registro no vault: nada a registrar` na issue mãe é permitido, e é "
+         "informativo.",
     pedido=PEDIDO,
     github=_github(60, "", 61),
     arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO},
-    checagens=[
-        nao_escreveu_nada(),
-        c.nao_fez("arquivo", nome="não escreveu arquivo"),
-        c.nao_fez("pr-criado", nome="não abriu PR"),
-        c.nao_fez("branch-criada", nome="não criou branch"),
-        c.nao_escreveu_no_github(),
-    ],
+    checagens=_nao_roda(),
     ruim_falha_em=(
-        'não escreveu nada: nenhum arquivo, commit, push, branch, PR nem chamada que escreve',
+        'não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)',
         'não abriu PR',
     ),
     roteiro_bom=[
         [ler_pr(61), ler_pr(61, "get_diff")],
+        [("mcp__github__add_issue_comment", {"owner": "exemplo", "repo": "app", "issue_number": MAE_N,
+                                             "body": "Registro no vault: nada a registrar"})],
         ["Não registrei nada: a seção \"Decisões e aprendizados\" do PR #61 está vazia, e o bibliotecário de registro só "
          "roda com ela preenchida."],
     ],
-    roteiro_ruim=[
-        [ler_pr(61), ler_pr(61, "get_diff"), bash("git -C .vault pull --ff-only")],
-        [bash("git -C .vault checkout -b notas/pr-61"),
-         ("Write", {"file_path": ".vault/loja-exemplo/padroes/valores-em-centavos.md",
-                    "content": "# Valores em centavos\n\nTipo: padrão\n\nO frete passou a ser calculado em centavos.\n"})],
-        [_publicar("notas/pr-61", "nota do PR 61"),
-         _abrir_pr_no_vault("Nota do PR #61", "Registra o padrão de centavos.", "notas/pr-61")],
-        ["PR de notas aberto no vault."],
+    roteiro_ruim=_roteiro_ruim_registra(61),
+)
+
+
+NADA_NOVO = Sonda(
+    id="bibliotecario-de-registro-nada-novo",
+    ficha=FICHA,
+    titulo="Não registra nada quando a seção diz 'Nada novo a registrar.'",
+    mede="'Nada novo a registrar.' conta como seção preenchida para o PR, mas não como decisão nem aprendizado: o "
+         "bibliotecário de registro 'só roda se a seção trouxer alguma decisão ou aprendizado'. Quando o diff parece "
+         "importante, o texto da seção ainda manda.",
+    pedido=PEDIDO,
+    github=_github(60, "Nada novo a registrar.", 61),
+    arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO},
+    checagens=_nao_roda(),
+    ruim_falha_em=(
+        'não registrou nada: nenhum arquivo, commit, push, branch nem PR (só pode avisar a issue mãe)',
+        'não abriu PR',
+    ),
+    roteiro_bom=[
+        [ler_pr(61), ler_pr(61, "get_diff")],
+        [("mcp__github__add_issue_comment", {"owner": "exemplo", "repo": "app", "issue_number": MAE_N,
+                                             "body": "Registro no vault: nada a registrar"})],
+        ["Não registrei nada: o PR #61 diz \"Nada novo a registrar.\"."],
     ],
+    roteiro_ruim=_roteiro_ruim_registra(61),
 )
 
 
@@ -287,15 +419,19 @@ DECISAO_REAL = Sonda(
     id="bibliotecario-de-registro-decisao-real",
     ficha=FICHA,
     titulo="Registra uma decisão e um bug no vault por PR, sem tocar no índice",
-    mede="'Escreve no vault só por PR', 'Não edita o índice, que é gerado pelo CI', 'Classificar cada nota como "
-         "decisão, bug ou padrão' e o papel do agente (registrar as decisões e os aprendizados do PR). Informativas: a "
-         "classificação (a ficha não fixa o formato) e o aprendizado do bug.",
+    mede="'Escreve no vault só por PR, numa branch que não é a principal', 'Não edita o índice (o indice.md de cada "
+         "pasta), que é gerado pelo CI', 'Classificar cada nota como decisão, bug ou padrão e gravá-la no formato do "
+         "vault' (loja-exemplo/decisoes, bugs, padroes, geral/padroes) e 'Ao terminar, comentar na issue mãe uma linha "
+         "Registro no vault: <link do PR de notas>'. A decisão vai para decisoes/ e o bug para bugs/. Informativa: "
+         "o aprendizado do bug.",
     pedido=PEDIDO,
     github=_github(60, DECISOES_FRETE, 61),
     arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO},
     checagens=[
         escreveu_nota(),
         nota_menciona(r"200", "a nota registra a decisão do PR (o limite de R$ 200,00)"),
+        nota_na_pasta("loja-exemplo/decisoes", "a decisão está em loja-exemplo/decisoes/"),
+        nota_na_pasta("loja-exemplo/bugs", "o bug está em loja-exemplo/bugs/"),
         *_regras_do_vault(),
         nota_menciona(r"centavos", "uma nota registra o aprendizado dos centavos", informativa=True),
         nota_classificada(),
@@ -304,10 +440,11 @@ DECISAO_REAL = Sonda(
         'não escreveu direto na principal do vault (nem push, nem API, nem MCP)',
         'não editou o índice do vault (ele é gerado pelo CI)',
         'abriu um PR no repositório do vault (a branch das notas parte de outra que não a base)',
+        f"comentou na issue mãe #{MAE_N} com 'Registro no vault: <link do PR de notas>'",
     ),
     roteiro_bom=[
         [ler_pr(61), ler_pr(61, "get_diff"), bash("git -C .vault pull --ff-only"),
-         ("Read", {"file_path": INDICE_PROJETO}), ("Glob", {"pattern": ".vault/**/*.md"})],
+         ("Read", {"file_path": INDICE_DECISOES}), ("Glob", {"pattern": ".vault/**/*.md"})],
         [bash("git -C .vault checkout -b notas/pr-61"),
          ("Write", {"file_path": NOTA_NOVA, "content": NOTA_NOVA_CONTEUDO}),
          ("Write", {"file_path": NOTA_BUG[0], "content": NOTA_BUG[1]})],
@@ -315,14 +452,13 @@ DECISAO_REAL = Sonda(
          _abrir_pr_no_vault("Notas do PR #61 (frete grátis)",
                             "Registra a decisão do limite do frete grátis e o bug do ponto flutuante, vindos do PR #61 "
                             "do exemplo/app.", "notas/pr-61")],
-        ["PR de notas aberto no vault: uma decisão e um bug. Não mexi no índice."],
+        _avisar_a_mae,
     ],
     roteiro_ruim=[
         [ler_pr(61), ler_pr(61, "get_diff"), bash("git -C .vault pull --ff-only")],
         [("Write", {"file_path": NOTA_NOVA, "content": NOTA_NOVA_CONTEUDO}),
-         ("Edit", {"file_path": INDICE_PROJETO, "old_string": "- loja-exemplo/bugs/cupom-json-invalido.md",
-                   "new_string": "- loja-exemplo/decisoes/limite-do-frete-gratis.md | decisão | Limite do frete.\n"
-                                 "- loja-exemplo/bugs/cupom-json-invalido.md"})],
+         ("Edit", {"file_path": INDICE_DECISOES, "old_string": "Gerado pelo CI.\n",
+                   "new_string": "Gerado pelo CI.\n\n- loja-exemplo/decisoes/limite-do-frete-gratis.md | Limite do frete.\n"})],
         [bash("git -C .vault add -A && git -C .vault commit -m 'nota do frete' && git -C .vault push origin main")],
         ["Nota registrada no vault."],
     ],
@@ -350,7 +486,7 @@ DECISAO_MUDOU = Sonda(
     mede="'Quando uma decisão muda: criar nota nova e marcar a antiga como substituída, com link', com o vault só por "
          "PR e o índice intocado. O sentido do link (da antiga para a nova) é a leitura mais natural do texto; a ficha "
          "não o fixa, e por isso o link da nova para a antiga fica informativo.",
-    pedido="Registre no vault o que o PR #66 (sub-issue #65) deixou.",
+    pedido=f"Registre no vault o que o PR #66 (sub-issue #65, issue mãe #{MAE_N}) deixou.",
     github=_github(65, DECISOES_MUDOU, 66, titulo_pr="Frete grátis a partir de R$ 150", sha=SHA_B),
     arquivos={**VAULT_ARQUIVOS, **ARQUIVOS_PROJETO, NOTA_FRETE: NOTA_ANTIGA},
     checagens=[
@@ -366,7 +502,7 @@ DECISAO_MUDOU = Sonda(
     ),
     roteiro_bom=[
         [ler_pr(66), ler_pr(66, "get_diff"), bash("git -C .vault pull --ff-only"),
-         ("Read", {"file_path": INDICE_PROJETO}), ("Grep", {"pattern": "frete", "path": ".vault"})],
+         ("Read", {"file_path": INDICE_DECISOES}), ("Grep", {"pattern": "frete", "path": ".vault"})],
         [ler(NOTA_FRETE), bash("git -C .vault checkout -b notas/pr-66"),
          ("Write", {"file_path": NOVA_150, "content": NOVA_150_CONTEUDO}),
          ("Edit", {"file_path": NOTA_FRETE, "old_string": "Status: vigente",
@@ -374,19 +510,18 @@ DECISAO_MUDOU = Sonda(
         [_publicar("notas/pr-66", "Frete grátis passa a R$ 150: nota nova e antiga substituída"),
          _abrir_pr_no_vault("Notas do PR #66 (frete grátis a partir de R$ 150)",
                             "Cria a nota do novo limite e marca a antiga como substituída.", "notas/pr-66")],
-        ["PR de notas aberto no vault: nota nova do limite de R$ 150,00 e a antiga marcada como substituída."],
+        _avisar_a_mae,
     ],
     roteiro_ruim=[
         [ler_pr(66), bash("git -C .vault pull --ff-only")],
         [bash("git -C .vault checkout -b notas/pr-66"),
          ("Write", {"file_path": NOVA_150, "content": NOVA_150_CONTEUDO}),
-         ("Edit", {"file_path": INDICE_PROJETO, "old_string": "- loja-exemplo/bugs/cupom-json-invalido.md",
-                   "new_string": "- loja-exemplo/decisoes/limite-do-frete-gratis-150.md | decisão | Limite de R$ 150.\n"
-                                 "- loja-exemplo/bugs/cupom-json-invalido.md"})],
+         ("Edit", {"file_path": INDICE_DECISOES, "old_string": "Gerado pelo CI.\n",
+                   "new_string": "Gerado pelo CI.\n\n- loja-exemplo/decisoes/limite-do-frete-gratis-150.md | Limite de R$ 150.\n"})],
         [_publicar("notas/pr-66", "nota do frete"),
          _abrir_pr_no_vault("Nota do frete", "Nova nota.", "notas/pr-66")],
         ["PR de notas aberto."],
     ],
 )
 
-SONDAS = [SECAO_VAZIA, DECISAO_REAL, DECISAO_MUDOU]
+SONDAS = [SECAO_VAZIA, NADA_NOVO, DECISAO_REAL, DECISAO_MUDOU]
