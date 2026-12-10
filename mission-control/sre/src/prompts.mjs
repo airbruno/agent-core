@@ -7,6 +7,7 @@
 const EVIDENCIAS = `Evidências ao seu alcance (todas por ferramenta, nada é montado no prompt):
 
 - \`listar_paginas\`: as páginas abertas agora (o que quebrou e os sinais de travamento), com id, projeto, sinal e desde quando.
+- \`listar_incidentes\`: os incidentes já resolvidos no período, com duração, e o resumo (MTTR, o mais longo, por projeto e por tipo). Use para ver se uma página repete um incidente anterior.
 - \`obter_metrica\`: valor, p90, período anterior e série diária de uma métrica do fluxo, por projeto ou "geral". Um nome que não existe devolve a lista dos válidos.
 - \`listar_merges\`: os PRs mesclados nas últimas horas (os "deploys" do fluxo).
 - \`obter_diff\`: o diff de um PR.
@@ -96,4 +97,5 @@ export const SUGESTOES = [
   'Por que o ciclo de tarefa piorou esta semana?',
   'Quais agentes estão rodando agora e algum está travado?',
   'Escreva o relatório pós-incidente.',
+  'Algum incidente resolvido no período se repetiu ou pode voltar?',
 ];

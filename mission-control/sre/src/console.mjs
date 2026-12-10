@@ -13,7 +13,7 @@ import { exemploAoVivo, formatarDecorrido } from '../../src/aovivo.mjs';
 import { MODELOS, MODELO_COMANDANTE, MODELO_INVESTIGADOR, chaveValida, custo, somarUso, ErroClaude } from './claude.mjs';
 import { rodarAgente, delegar, acrescentarUsuario } from './agente.mjs';
 import { SISTEMA_COMANDANTE, SISTEMA_INVESTIGADOR, SUGESTOES } from './prompts.mjs';
-import { paginasAbertas, estadoDosProjetos, eventosDoPainel, filtrarEventos, linhaDeEvento, NIVEIS_EVENTO, executarFerramenta,
+import { paginasAbertas, incidentesResolvidos, perguntaDoIncidente, estadoDosProjetos, eventosDoPainel, filtrarEventos, linhaDeEvento, NIVEIS_EVENTO, executarFerramenta,
   FERRAMENTAS_COMANDANTE, FERRAMENTAS_INVESTIGADOR, lerMerges, mergesDeExemplo, diffDoPr, repoDoProjeto, notasDoVault, notaDoVault } from './ferramentas.mjs';
 import { analisarMarkdown } from './markdown.mjs';
 
@@ -334,6 +334,73 @@ function vistaVisao(alvo) {
 
   alvo.append(el('h2', 'subtitulo', 'AGENTES AGORA'));
   alvo.append(lanesAoVivo());
+
+  alvo.append(blocoDeIncidentes());
+}
+
+// Os incidentes resolvidos no período: resumo (total, MTTR, o mais longo), contagem por projeto
+// e a lista, com um botão que pede ao agente a causa raiz.
+const VISIVEIS_INCIDENTES = 6;
+const ROTULO_TIPO = { 'tarefa-bloqueada': 'BLOQUEIO', 'prova-falhou': 'PROVA' };
+const horasLegiveis = (h) => (h === null ? '–' : formatarValor('horas', h));
+
+function blocoDeIncidentes() {
+  const { itens, resumo } = incidentesResolvidos(estado.doc);
+  const caixa = el('section', 'incidentes');
+  caixa.setAttribute('aria-labelledby', 'titulo-incidentes');
+  const titulo = el('h2', 'subtitulo', `INCIDENTES · ${resumo.total} ${resumo.total === 1 ? 'RESOLVIDO' : 'RESOLVIDOS'}${resumo.dias ? ` EM ${resumo.dias} DIAS` : ''}`);
+  titulo.id = 'titulo-incidentes';
+  caixa.append(titulo);
+  if (!itens.length) {
+    caixa.append(el('div', 'sem-incidentes', 'Nenhum incidente resolvido no período.'));
+    return caixa;
+  }
+
+  const grade = el('div', 'kpis kpis-3');
+  for (const [rotulo, valor] of [['RESOLVIDOS', String(resumo.total)], ['MTTR (MEDIANA)', horasLegiveis(resumo.mttrHoras)], ['O MAIS LONGO', horasLegiveis(resumo.maisLongoHoras)]]) {
+    const c = el('div', 'kpi');
+    c.append(el('div', 'kpi-rotulo', rotulo), el('div', 'kpi-valor', valor));
+    grade.append(c);
+  }
+  caixa.append(grade);
+
+  const pilulas = el('div', 'pilulas');
+  for (const p of resumo.porProjeto) pilulas.append(el('span', 'pill off', `${p.id} · ${p.n}`));
+  caixa.append(pilulas);
+
+  const linha = (i) => {
+    const li = el('li', `incidente ${i.tipo}`);
+    const topo = el('div', 'incidente-topo');
+    topo.append(el('span', `selo-tipo ${i.tipo}`, ROTULO_TIPO[i.tipo] ?? i.tipo.toUpperCase()));
+    topo.append(link(`${i.projeto} · ${i.titulo}`, i.link, 'titulo'));
+    const botao = el('button', 'botao-sec causa', 'Causa raiz');
+    botao.type = 'button';
+    botao.title = 'Pedir ao Agente SRE a causa raiz deste incidente';
+    botao.addEventListener('click', () => perguntarSobreIncidente(i));
+    li.append(topo, el('div', 'meta', `${i.detalhe ? `${i.detalhe} · ` : ''}resolvido ${diaHora(i.fim)} · durou ${horasLegiveis(i.horas)}`), botao);
+    return li;
+  };
+  const lista = el('ul', 'lista-incidentes');
+  for (const i of itens.slice(0, VISIVEIS_INCIDENTES)) lista.append(linha(i));
+  caixa.append(lista);
+  if (itens.length > VISIVEIS_INCIDENTES) {
+    const mais = el('details', 'mais-incidentes');
+    mais.append(el('summary', null, `Mais ${itens.length - VISIVEIS_INCIDENTES}`));
+    const resto = el('ul', 'lista-incidentes');
+    for (const i of itens.slice(VISIVEIS_INCIDENTES)) resto.append(linha(i));
+    mais.append(resto);
+    caixa.append(mais);
+  }
+  return caixa;
+}
+
+// Sem chave, abre as configurações; com o agente ocupado, só preenche a pergunta.
+function perguntarSobreIncidente(i) {
+  const texto = perguntaDoIncidente(i);
+  if (matchMedia('(max-width: 900px)').matches) location.hash = '#agente';
+  if (!chaveValida(guardado(CHAVES.chave))) { $('texto').value = texto; abrirConfig(); return; }
+  if (estado.rodando) { $('texto').value = texto; $('texto').focus(); return; }
+  perguntar(texto);
 }
 
 // Uma faixa por sessão do Claude Code em andamento, com os agentes rodando e o cronômetro de cada um.

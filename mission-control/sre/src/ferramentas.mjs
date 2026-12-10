@@ -46,6 +46,53 @@ export function estadoDosProjetos(doc) {
   });
 }
 
+// ---------- Incidentes resolvidos ----------
+
+const mediana = (xs) => {
+  if (!xs.length) return null;
+  const o = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(o.length / 2);
+  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
+};
+
+// O que quebrou e já foi resolvido no período, do mais recente para o mais antigo, com a duração
+// em horas e um resumo: total, tempo até resolver (mediana e o mais longo) e contagem por projeto e por tipo.
+export function incidentesResolvidos(doc) {
+  const brutos = doc?.escopos?.geral?.incidentes ?? [];
+  const itens = brutos
+    .map((i) => {
+      const inicio = Date.parse(i.inicio);
+      const fim = Date.parse(i.fim);
+      const valido = Number.isFinite(inicio) && Number.isFinite(fim) && fim >= inicio;
+      return { ...i, horas: valido ? (fim - inicio) / 3_600_000 : null };
+    })
+    .sort((a, b) => (Date.parse(b.fim) || 0) - (Date.parse(a.fim) || 0));
+  const duracoes = itens.map((i) => i.horas).filter((h) => h !== null);
+  const contar = (campo) => {
+    const mapa = new Map();
+    for (const i of itens) mapa.set(i[campo], (mapa.get(i[campo]) ?? 0) + 1);
+    return [...mapa].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n || String(a.id).localeCompare(String(b.id)));
+  };
+  return {
+    itens,
+    resumo: {
+      total: itens.length,
+      mttrHoras: mediana(duracoes),
+      maisLongoHoras: duracoes.length ? Math.max(...duracoes) : null,
+      porProjeto: contar('projeto'),
+      porTipo: contar('tipo'),
+      dias: doc?.periodo?.dias ?? null,
+    },
+  };
+}
+
+// A pergunta que o botão "Causa raiz" de um incidente manda ao agente.
+export function perguntaDoIncidente(i) {
+  const n = RE_NUMERO.exec(i.link ?? '')?.[1];
+  const ref = n ? `${i.projeto}#${n}` : i.projeto;
+  return `Qual foi a causa raiz do incidente ${ref} (${i.tipo}: ${i.titulo})? Começou em ${i.inicio} e foi resolvido em ${i.fim}. Leia a issue, os eventos e os merges da época, diga como foi resolvido e se pode voltar a acontecer.`;
+}
+
 // O repositório de um projeto, pelos links do escopo dele; sem link, dono/id.
 export function repoDoProjeto(doc, id, dono) {
   const e = doc?.escopos?.[id];
@@ -179,6 +226,7 @@ const str = (description, extra = {}) => ({ type: 'string', description, ...extr
 const int = (description) => ({ type: 'integer', description });
 
 const DEFINICOES = {
+  listar_incidentes: { description: 'Incidentes já resolvidos no período (tarefa que bloqueou e foi fechada, prova da feature que falhou e foi corrigida), do mais recente para o mais antigo, com início, fim, duração em horas e link, mais o resumo: total, mediana do tempo até resolver (MTTR), o mais longo e a contagem por projeto e por tipo.', input_schema: obj({ projeto: str('só este projeto (opcional)') }) },
   listar_paginas: { description: 'Páginas abertas agora: o que quebrou (crítica) e os sinais de travamento (alta), com id, projeto, sinal, título, desde quando e link.', input_schema: obj() },
   obter_metrica: {
     description: 'Uma métrica do fluxo para um projeto ou "geral": valor (mediana nas de tempo), p90, valor do período anterior, série por dia (do mais antigo ao mais novo), tamanho da amostra e itens. Um nome que não existe devolve a lista de projetos e métricas válidas.',
@@ -203,7 +251,7 @@ const DEFINICOES = {
 };
 
 const definir = (nomes) => nomes.map((name) => ({ name, ...DEFINICOES[name] }));
-const LEITURA = ['listar_paginas', 'obter_metrica', 'listar_merges', 'obter_diff', 'ler_eventos', 'ler_issue', 'ler_runbook', 'ler_memoria', 'ler_caderno'];
+const LEITURA = ['listar_paginas', 'listar_incidentes', 'obter_metrica', 'listar_merges', 'obter_diff', 'ler_eventos', 'ler_issue', 'ler_runbook', 'ler_memoria', 'ler_caderno'];
 export const FERRAMENTAS_COMANDANTE = definir([...LEITURA, 'anotar_no_caderno', 'escrever_postmortem', 'delegar_investigacoes']);
 export const FERRAMENTAS_INVESTIGADOR = definir(LEITURA);
 
@@ -226,6 +274,13 @@ export async function executarFerramenta(nome, entrada, ctx) {
   switch (nome) {
     case 'listar_paginas':
       return json({ geradoEm: doc?.geradoEm ?? null, paginas: paginasAbertas(doc) });
+
+    case 'listar_incidentes': {
+      if (entrada.projeto) { const e = checarProjeto(entrada.projeto); if (e) return e; }
+      const { itens, resumo } = incidentesResolvidos(doc);
+      const delas = entrada.projeto ? itens.filter((i) => i.projeto === entrada.projeto) : itens;
+      return json({ periodo: doc?.periodo ?? null, resumo, incidentes: delas.map((i) => ({ projeto: i.projeto, tipo: i.tipo, titulo: i.titulo, detalhe: i.detalhe ?? '', inicio: i.inicio, fim: i.fim, horas: i.horas === null ? null : Math.round(i.horas * 10) / 10, link: i.link })) });
+    }
 
     case 'obter_metrica': {
       const erroProjeto = checarProjeto(entrada.projeto, true);
