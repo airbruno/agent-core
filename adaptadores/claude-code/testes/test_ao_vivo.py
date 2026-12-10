@@ -172,7 +172,7 @@ class TestGancho(unittest.TestCase):
             return {"id": 555}
 
         originais = (av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S)
-        av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = gh_falso, lambda: "airbruno/demo", lambda _: "/usr/bin/gh", 0
+        av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = gh_falso, lambda *_: "airbruno/demo", lambda _: "/usr/bin/gh", 0
         try:
             av.enviar(caminho)
             self.rodar(ev("UserPromptSubmit", prompt="oi"), T0 + 1)
@@ -204,7 +204,7 @@ class TestGancho(unittest.TestCase):
             return {"id": 222}
 
         originais = (av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S)
-        av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = gh_falso, lambda: "airbruno/demo", lambda _: "/usr/bin/gh", 0
+        av.gh, av.descobrir_repo, av.shutil.which, av.JUNTAR_S = gh_falso, lambda *_: "airbruno/demo", lambda _: "/usr/bin/gh", 0
         try:
             av.enviar(caminho)
         finally:
@@ -213,6 +213,98 @@ class TestGancho(unittest.TestCase):
         self.assertFalse(any(p[0][0] == "repos/airbruno/demo/issues/7/comments" for p in pedidos))
         self.assertEqual(json.loads(caminho.read_text())["_comentario"], 222)
 
+
+
+class TestModoGlobal(unittest.TestCase):
+    """Sessão que começa fora do projeto (na nuvem, com vários repositórios): o gancho do usuário acha o projeto."""
+
+    def setUp(self):
+        self.raiz = Path(tempfile.mkdtemp())
+        self.pinos = self.raiz / "pinos"
+        for nome, aovivo in [("agent-core", None), ("knowledge-vault", None), ("yield", "sim"), ("outro", "nao")]:
+            (self.raiz / nome).mkdir()
+            if aovivo:
+                (self.raiz / nome / "config.md").write_text(f"projeto: {nome}\nao-vivo: {aovivo}\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.raiz)
+
+    def achar(self, cwd=None, sessao="s1", base=None):
+        evento = {"session_id": sessao, "hook_event_name": "SessionStart"}
+        if cwd:
+            evento["cwd"] = str(cwd)
+        return av.projeto_global(evento, base or self.raiz, self.pinos)
+
+    def test_unico_projeto_com_canal_entre_os_repositorios(self):
+        self.assertEqual(self.achar(), self.raiz / "yield")
+
+    def test_pela_pasta_atual_e_presa_ao_primeiro(self):
+        (self.raiz / "logbook").mkdir()
+        (self.raiz / "logbook" / "config.md").write_text("ao-vivo: sim\n", encoding="utf-8")
+        self.assertIsNone(self.achar())  # dois com o canal e a sessão na pasta de cima: não chuta
+        self.assertEqual(self.achar(cwd=self.raiz / "logbook" / "src"), self.raiz / "logbook")
+        # Depois, mesmo trabalhando em outro projeto, a sessão continua publicando no primeiro.
+        self.assertEqual(self.achar(cwd=self.raiz / "yield"), self.raiz / "logbook")
+
+    def test_sessao_que_comecou_no_projeto_fica_com_o_gancho_do_projeto(self):
+        self.assertIsNone(self.achar(base=self.raiz / "yield"))
+
+    def test_sem_projeto_com_canal_nao_publica(self):
+        (self.raiz / "yield" / "config.md").write_text("ao-vivo: nao\n", encoding="utf-8")
+        self.assertIsNone(self.achar())
+        disparos = []
+        av.gancho({"session_id": "s2", "hook_event_name": "Stop", "cwd": str(self.raiz)}, t=T0,
+                  disparar=disparos.append, modo_global=True)
+        self.assertEqual(disparos, [])
+
+    def test_gancho_global_grava_no_projeto_achado(self):
+        originais = (av.projeto, av.PINOS)
+        av.projeto, av.PINOS = (lambda: self.raiz), self.pinos
+        disparos = []
+        try:
+            av.gancho({"session_id": "s3", "hook_event_name": "SessionStart", "source": "startup", "cwd": str(self.raiz)},
+                      t=T0, disparar=disparos.append, modo_global=True)
+        finally:
+            av.projeto, av.PINOS = originais
+        caminho = self.raiz / "yield" / ".agent-core" / "ao-vivo" / "s3.json"
+        self.assertEqual(disparos, [caminho])
+        self.assertEqual(av.raiz_do_estado(caminho), (self.raiz / "yield").resolve())
+
+
+spec_inst = importlib.util.spec_from_file_location("instalar_global", ADAPTADOR / "instalar-global.py")
+inst = importlib.util.module_from_spec(spec_inst)
+spec_inst.loader.exec_module(inst)
+
+
+class TestInstalarGlobal(unittest.TestCase):
+    def setUp(self):
+        self.pasta = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.pasta)
+
+    def test_instala_sem_mexer_no_resto_e_remove(self):
+        outro = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo meu"}]}
+        (self.pasta / "settings.json").write_text(json.dumps({"model": "x", "hooks": {"PreToolUse": [outro]}}), encoding="utf-8")
+        inst.instalar(self.pasta)
+        inst.instalar(self.pasta)  # de novo: não duplica
+        dados = json.loads((self.pasta / "settings.json").read_text())
+        self.assertEqual(dados["model"], "x")
+        self.assertEqual(set(dados["hooks"]), set(inst.gerar.EVENTOS_AO_VIVO))
+        self.assertEqual(dados["hooks"]["PreToolUse"][0], outro)
+        self.assertEqual(len(dados["hooks"]["PreToolUse"]), 2)
+        self.assertEqual(dados["hooks"]["PreToolUse"][1]["matcher"], "Agent|Task")
+        cmd = dados["hooks"]["Stop"][0]["hooks"][0]["command"]
+        self.assertTrue(cmd.endswith('agent-core-ao-vivo.py" --global'), cmd)
+        self.assertTrue((self.pasta / "hooks" / "agent-core-ao-vivo.py").is_file())
+        inst.instalar(self.pasta, remover=True)
+        dados = json.loads((self.pasta / "settings.json").read_text())
+        self.assertEqual(dados["hooks"], {"PreToolUse": [outro]})
+        self.assertFalse((self.pasta / "hooks" / "agent-core-ao-vivo.py").exists())
+
+    def test_sem_settings_cria(self):
+        inst.instalar(self.pasta / "nova")
+        self.assertIn("SessionEnd", json.loads((self.pasta / "nova" / "settings.json").read_text())["hooks"])
 
 if __name__ == "__main__":
     unittest.main()
