@@ -1,0 +1,7 @@
+[
+ {"number": 20, "title": "Corrigir filtro (Tentativa 1 de 2)", "html_url": "https://github.com/exemplo/projeto/issues/20", "created_at": "2026-12-09T15:00:00Z", "user": {"login": "dona"}, "author_association": "OWNER", "labels": [],
+  "body": "## Critério de pronto\n- O filtro ignora maiúsculas\n- Teste novo"},
+ {"number": 21, "title": "Tarefa comum", "html_url": "https://github.com/exemplo/projeto/issues/21", "created_at": "2026-12-09T15:00:00Z", "user": {"login": "dona"}, "author_association": "OWNER", "labels": [], "body": "Sem marcador."},
+ {"number": 22, "title": "Corrigir de novo", "html_url": "https://github.com/exemplo/projeto/issues/22", "created_at": "2026-11-01T15:00:00Z", "user": {"login": "dona"}, "author_association": "OWNER", "labels": [], "body": "Tentativa 2 de 2, criada fora da janela"},
+ {"number": 23, "title": "PR com Tentativa 1 de 2", "html_url": "https://github.com/exemplo/projeto/pull/23", "created_at": "2026-12-09T15:00:00Z", "user": {"login": "dona"}, "author_association": "OWNER", "labels": [], "pull_request": {"url": "x"}, "body": ""}
+]

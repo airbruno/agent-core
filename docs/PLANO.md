@@ -25,13 +25,13 @@ Só depois disso o Duet entra no fluxo dos projetos reais.
 
 ## Fork do despachante
 
-O despachante fica fora da versão 1. Ele é testado em uma fork do agent-core, no repositório de teste. Quando entrar, será um agente com modelo de nível rápido preso a uma tabela fixa de disparo (etiqueta, condição, agente acionado), e cada execução de agente vira uma sessão própria.
+O despachante fica fora da versão 1. Ele é testado em uma fork do agent-core, no repositório de teste. Quando entrar, será um agente com modelo de nível rápido preso a uma tabela fixa de disparo (etiqueta, condição, agente acionado), e cada execução de agente vira uma sessão própria. O desenho do despachante sobre o Claude Managed Agents está em [docs/MANAGED-AGENTS.md](MANAGED-AGENTS.md), seção 3.
 
 ## Ordem decidida para o hub sempre ligado
 
 1. Implementar o agent-core e o adaptador do Claude Code.
 2. Testar o Claude Duet como porta de entrada e despachante.
-3. Só se o Duet falhar, voltar a avaliar um hub próprio (VPS, OpenMausBot).
+3. Só se o Duet falhar, avaliar o Claude Managed Agents ([docs/MANAGED-AGENTS.md](MANAGED-AGENTS.md)) e, só depois, um hub próprio (VPS, OpenMausBot).
 
 A compilação local no Mac pode ser testada isolada, só com o aplicativo no Mac e sem VPS, antes de qualquer decisão sobre servidor.
 

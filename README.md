@@ -8,10 +8,11 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `docs/` | O `CONTRATO.md` e o `PLANO.md`. |
+| `docs/` | O `CONTRATO.md`, o `PLANO.md` e o `MANAGED-AGENTS.md` (avaliação do Claude Managed Agents como hub; nada adotado). |
 | `fichas/` | As nove fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
-| `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução e o gancho de bloqueio. |
+| `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução, o gancho de bloqueio, o validador de veredito, o `/diagnostico` e o script da consolidação semanal. |
+| `avaliacoes/` | A suíte de sondagem das fichas: situações fictícias com checagens por código, para medir cada ficha, comparar modelos e esforço e testar variantes dos prompts. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
 | `mission-control/` | O Mission Control: painel web só de leitura (PWA) que lê o GitHub ao vivo, o esquema do documento e um arquivo de exemplo. Em `sre/`, o Console SRE com o Agente SRE. |
 
@@ -35,9 +36,21 @@ Feito: passos 1 a 5 do plano (estrutura, gerador, template, repositório de test
 
 Painel em `mission-control/`, publicado pelo GitHub Pages em https://airbruno.github.io/agent-core/ (quando o Pages estiver ativo, com a fonte "GitHub Actions"). Sem token, mostra os dados de exemplo. Para ver os dados ao vivo, abra as configurações do painel e cole um token fine-grained só de leitura (Issues, Pull requests, Actions e Metadata: read; Checks, se o GitHub oferecer; Contents só para o painel ler o `config.md`, dispensável quando os repositórios são listados nas configurações), com acesso aos repositórios dos projetos e ao `knowledge-vault`, e validade curta. O armazenamento do navegador vale para a origem inteira: não publique outros sites no Pages da mesma conta, ou dê ao painel um domínio próprio. O token fica só no aparelho. A seção "Agentes agora" mostra o que cada sessão de agentes faz neste instante (subagentes rodando com o cronômetro, linha do tempo, ferramenta atual, pedidos de permissão), lida a cada 10 segundos do canal ao vivo, que o projeto liga com `ao-vivo: sim` no `config.md` (contrato, seção "Canal ao vivo"). O painel consulta o GitHub a cada 15, 30 (padrão) ou 60 segundos enquanto a aba está visível, usa ETag para não gastar o limite da API e calcula tudo no aparelho. Não existe repositório de dados nem script diário. No iPhone, abra no Safari e use Compartilhar › Adicionar à Tela de Início; cole o token dentro do app instalado, que tem armazenamento próprio.
 
-Console SRE: uma segunda versão do painel em https://airbruno.github.io/agent-core/sre/ (pasta `mission-control/sre/`), no formato do painel do workshop "Ship your first managed agent" da Anthropic: páginas abertas, incidentes resolvidos com o MTTR, métricas com os merges marcados, eventos, merges com diff, memória e um Agente SRE ao lado, que investiga as páginas com investigadores em paralelo e escreve o relatório pós-incidente. Usa os mesmos dados e o mesmo token do painel clássico, que continua em `/` para comparação. O agente precisa de uma chave da API da Anthropic, colada nas configurações do console; ela fica só no aparelho e vai só para api.anthropic.com. Use uma chave de um workspace com limite de gasto.
+Console SRE: uma segunda versão do painel em https://airbruno.github.io/agent-core/sre/ (pasta `mission-control/sre/`), no formato do painel do workshop "Ship your first managed agent" da Anthropic: páginas abertas, incidentes resolvidos com o MTTR, métricas com os merges marcados, eventos, merges com diff, memória e um Agente SRE ao lado, que investiga as páginas com investigadores em paralelo e escreve o relatório pós-incidente. Usa os mesmos dados e o mesmo token do painel clássico, que continua em `/` para comparação. O agente precisa de uma chave da API da Anthropic, colada nas configurações do console; ela fica só no aparelho e vai só para api.anthropic.com. Use uma chave de um workspace com limite de gasto. O comandante pode ser o Opus 5.5 (padrão), o Sonnet 5.5, o Haiku 5.5 ou o Sonnet 5.5 com o Opus 5.5 como conselheiro (a ferramenta `advisor`, em beta): a escolha está nas configurações, e o console mostra "consultou o conselheiro" na linha do tempo. Para medir se o conselheiro rende o que o Opus rende, e mais que o Sonnet sozinho, rode `ANTHROPIC_API_KEY=... node mission-control/sre/checar.mjs` (use `--modo`, `--repeticoes`, `--orcamento` e `--seco`); ele gasta dinheiro de verdade.
 
 Rodar localmente: `python3 -m http.server 8765 -d mission-control` e abrir http://localhost:8765/ (clássico) ou http://localhost:8765/sre/ (console).
+
+## Avaliação das fichas
+
+A suíte em `avaliacoes/` roda cada ficha, no arquivo que o adaptador gera, contra situações fictícias e confere por código o que ela fez (contrato, seção "Avaliação das fichas"). Sem chave e sem custo:
+
+```bash
+python3 avaliacoes/rodar.py --listar
+python3 avaliacoes/rodar.py --simular
+python3 avaliacoes/rodar.py --seco
+```
+
+Com uma chave da API (gasta dinheiro; o `--seco` mostra uma estimativa): `ANTHROPIC_API_KEY=... python3 avaliacoes/rodar.py --repeticoes 3 --orcamento 40`. Detalhes em [avaliacoes/README.md](avaliacoes/README.md).
 
 ## Regras
 

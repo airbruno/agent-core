@@ -10,11 +10,11 @@ import { lerExemplo, GRUPOS, formatarValor, calcularTendencia, nomeDoAgente } fr
 import { criarFonte, listaDeRepos, PERIODOS } from '../../src/vivo.mjs';
 import { criarGitHub } from '../../src/github.mjs';
 import { exemploAoVivo, formatarDecorrido } from '../../src/aovivo.mjs';
-import { MODELOS, MODELO_COMANDANTE, MODELO_INVESTIGADOR, chaveValida, custo, somarUso, ErroClaude } from './claude.mjs';
-import { rodarAgente, delegar, acrescentarUsuario } from './agente.mjs';
-import { SISTEMA_COMANDANTE, SISTEMA_INVESTIGADOR, SUGESTOES } from './prompts.mjs';
+import { MODELOS, MODELO_INVESTIGADOR, MODOS_COMANDANTE, modoGravado, chaveValida, custo, somarUso, ErroClaude } from './claude.mjs';
+import { conduzirSre, acrescentarUsuario } from './agente.mjs';
+import { SUGESTOES } from './prompts.mjs';
 import { paginasAbertas, incidentesResolvidos, perguntaDoIncidente, estadoDosProjetos, eventosDoPainel, filtrarEventos, linhaDeEvento, NIVEIS_EVENTO, executarFerramenta,
-  FERRAMENTAS_COMANDANTE, FERRAMENTAS_INVESTIGADOR, lerMerges, mergesDeExemplo, diffDoPr, repoDoProjeto, notasDoVault, notaDoVault } from './ferramentas.mjs';
+  lerMerges, mergesDeExemplo, diffDoPr, repoDoProjeto, notasDoVault, notaDoVault } from './ferramentas.mjs';
 import { analisarMarkdown } from './markdown.mjs';
 
 if (window.top !== window.self) {
@@ -26,7 +26,7 @@ if (window.top !== window.self) {
 
 const CHAVES = {
   token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', dias: 'mc.dias', bots: 'mc.bots', ciExterno: 'mc.ciexterno', vault: 'mc.vault', intervalo: 'mc.intervalo',
-  chave: 'sre.chave', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
+  chave: 'sre.chave', modo: 'sre.modo', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
 };
 const guardado = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
@@ -38,7 +38,14 @@ const dias = () => { const n = Number(guardado(CHAVES.dias)); return PERIODOS.in
 const intervaloMs = () => ([15, 30, 60].includes(Number(guardado(CHAVES.intervalo))) ? Number(guardado(CHAVES.intervalo)) : 30) * 1000;
 const vault = () => { const v = (guardado(CHAVES.vault) ?? '').trim(); return !v ? `${dono()}/knowledge-vault` : v.includes('/') ? v : `${dono()}/${v}`; };
 const modeloOu = (k, padrao) => (MODELOS[guardado(k)] ? guardado(k) : padrao);
-const modeloComandante = () => modeloOu(CHAVES.comandante, MODELO_COMANDANTE);
+// `sre.comandante` (o modelo, de antes dos modos) vira o modo equivalente na primeira leitura e sai do aparelho.
+const modoComandante = () => {
+  const atual = guardado(CHAVES.modo);
+  if (MODOS_COMANDANTE[atual]) return atual;
+  const modo = modoGravado(atual, guardado(CHAVES.comandante));
+  if (guardar(CHAVES.modo, modo)) esquecer(CHAVES.comandante);
+  return modo;
+};
 const modeloInvestigador = () => modeloOu(CHAVES.investigador, MODELO_INVESTIGADOR);
 
 // Sessões do agente no IndexedDB (o histórico pode passar do limite do localStorage).
@@ -695,7 +702,9 @@ function vistaMemoria(alvo) {
 
 function contextoDasFerramentas(sessao = null) {
   return {
-    doc: estado.doc, sessoes: estado.aoVivo, dono: dono(), gh: estado.gh, vault: vault(), merges: estado.merges?.lista ?? null, agora: () => Date.now(),
+    doc: estado.doc, sessoes: estado.aoVivo, dono: dono(), gh: estado.gh, vault: vault(), merges: estado.merges?.lista ?? null,
+    // No exemplo os horários são os do documento (de dias atrás): a janela das ferramentas conta a partir dele.
+    agora: () => (estado.exemplo && estado.doc?.geradoEm ? Date.parse(estado.doc.geradoEm) : Date.now()),
     caderno: { listar: () => caderno.listar(), ler: (c) => caderno.ler(c), gravar: (c, t) => { caderno.gravar(c, t, sessao?.id ?? null); if (estado.vista === 'memoria') desenharVista(true); } },
     saidas: { gravar: (nome, texto) => { if (!sessao) return; sessao.saidas = [...(sessao.saidas ?? []).filter((s) => s.nome !== nome), { nome, texto, criadoEm: Date.now() }]; desenharSaidas(); } },
   };
@@ -703,7 +712,7 @@ function contextoDasFerramentas(sessao = null) {
 
 function novaSessao() {
   const id = `sre_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return { id, criadaEm: Date.now(), atualizadaEm: Date.now(), titulo: '', estado: 'ociosa', modeloComandante: modeloComandante(), modeloInvestigador: modeloInvestigador(),
+  return { id, criadaEm: Date.now(), atualizadaEm: Date.now(), titulo: '', estado: 'ociosa', modeloComandante: MODOS_COMANDANTE[modoComandante()].modelo, conselheiro: MODOS_COMANDANTE[modoComandante()].conselheiro, modeloInvestigador: modeloInvestigador(),
     mensagens: [], historico: [], linhas: [], uso: {}, saidas: [] };
 }
 
@@ -731,7 +740,9 @@ function desenharAgente() {
   $('nova-sessao').disabled = Boolean(estado.rodando);
   const r = limpar($('recursos'));
   const s = estado.sessao;
-  for (const [k, v] of [['comandante', MODELOS[s?.modeloComandante ?? modeloComandante()].nome], ['investigadores', MODELOS[s?.modeloInvestigador ?? modeloInvestigador()].nome],
+  const modoAtual = MODOS_COMANDANTE[modoComandante()];
+  const nomeComandante = s ? `${MODELOS[s.modeloComandante].nome}${s.conselheiro ? ` com conselheiro ${MODELOS[s.conselheiro].nome}` : ''}` : modoAtual.nome;
+  for (const [k, v] of [['comandante', nomeComandante], ['investigadores', MODELOS[s?.modeloInvestigador ?? modeloInvestigador()].nome],
     ['chave', `${chave.slice(0, 10)}…${chave.slice(-4)}`], ['dados', estado.exemplo ? 'exemplo' : `${dono()} · ao vivo`], ['sessão', s?.id ?? '—']]) {
     const linha = el('div', 'recurso');
     linha.append(el('span', 'k', k), el('code', null, v));
@@ -782,6 +793,7 @@ function desenharMensagem(msg, indice) {
     if (p.tipo === 'texto' && p.texto.trim()) caixa.append(desenharMarkdown(el('div', 'msg-md'), p.texto));
     else if (p.tipo === 'progresso' && p.texto.trim()) caixa.append(el('div', 'msg-progresso', p.texto.trim()));
     else if (p.tipo === 'aviso') caixa.append(el('div', 'msg-aviso', p.texto));
+    else if (p.tipo === 'conselheiro') caixa.append(el('div', 'msg-conselheiro', p.texto));
     else if (p.tipo === 'ferramenta') caixa.append(caixaDeFerramenta(p));
   }
   if (msg.rodando) caixa.append(el('div', 'msg-digitando', '…'));
@@ -941,13 +953,6 @@ async function perguntar(texto) {
   const parteAtual = (tipo) => { const ult = resposta.partes.at(-1); if (ult?.tipo === tipo) return ult; const nova = { tipo, texto: '' }; resposta.partes.push(nova); return nova; };
   const somar = (modelo, uso) => { if (uso) s.uso[modelo] = somarUso(s.uso[modelo], uso); desenharUso(); };
 
-  const investigar = ({ id, pagina, briefing, aoEvento }) => rodarAgente({
-    chave, modelo: s.modeloInvestigador, sistema: SISTEMA_INVESTIGADOR, ferramentas: FERRAMENTAS_INVESTIGADOR, sinal: controle.signal,
-    mensagens: [{ role: 'user', content: `Página ${pagina}. ${briefing}` }],
-    executar: (nome, entrada) => executarFerramenta(nome, entrada, ctx),
-    aoEvento: (ev) => aoEvento(ev),
-  }).then((r) => ({ ...r, id }));
-
   const eventoDaThread = (ev) => {
     const linha = (id) => s.linhas.find((l) => l.id === id);
     if (ev.tipo === 'thread-inicio') s.linhas.push({ id: ev.id, pagina: ev.pagina, briefing: ev.briefing, inicio: ev.inicio, fim: null, estado: 'rodando', chamadas: [], relatorio: '', uso: null, modelo: s.modeloInvestigador });
@@ -960,13 +965,10 @@ async function perguntar(texto) {
   };
 
   try {
-    const r = await rodarAgente({
-      chave, modelo: s.modeloComandante, sistema: SISTEMA_COMANDANTE, ferramentas: FERRAMENTAS_COMANDANTE, mensagens: s.mensagens, sinal: controle.signal,
-      executar: async (nome, entrada) => {
-        if (nome !== 'delegar_investigacoes') return executarFerramenta(nome, entrada, ctx);
-        s.linhas = [];
-        return delegar(entrada.investigacoes, { investigar, aoEvento: eventoDaThread, sinal: controle.signal });
-      },
+    const r = await conduzirSre({
+      chave, comandante: { modelo: s.modeloComandante, conselheiro: s.conselheiro ?? null }, investigador: s.modeloInvestigador, ctx, mensagens: s.mensagens, sinal: controle.signal,
+      aoEventoThread: eventoDaThread,
+      antesDeDelegar: () => { s.linhas = []; },
       aoEvento: (ev) => {
         if (ev.tipo === 'texto-novo') resposta.partes.push({ tipo: 'texto', texto: '' });
         else if (ev.tipo === 'texto') parteAtual('texto').texto += ev.texto;
@@ -976,6 +978,7 @@ async function perguntar(texto) {
         else if (ev.tipo === 'uso') somar(ev.modelo, ev.uso);
         else if (ev.tipo === 'recusa') resposta.partes.push({ tipo: 'aviso', texto: `O modelo recusou esta resposta${ev.detalhes?.category ? ` (${ev.detalhes.category})` : ''}. Reformule a pergunta.` });
         else if (ev.tipo === 'aviso') resposta.partes.push({ tipo: 'aviso', texto: ev.texto });
+        else if (ev.tipo === 'conselheiro') resposta.partes.push({ tipo: 'conselheiro', texto: `consultou o conselheiro (${MODELOS[ev.modelo]?.nome ?? 'conselheiro'})` });
         if (ev.tipo !== 'uso' && ev.tipo !== 'pedido') redesenharUltima();
       },
     });
@@ -1001,11 +1004,12 @@ async function perguntar(texto) {
 function abrirConfig() {
   const d = $('config');
   $('campo-chave').value = guardado(CHAVES.chave) ?? '';
-  for (const [id, valor] of [['campo-comandante', modeloComandante()], ['campo-investigador', modeloInvestigador()]]) {
-    const s = limpar($(id));
-    for (const [m, info] of Object.entries(MODELOS)) { const o = el('option', null, `${info.nome} · US$ ${info.entrada}/${info.saida} por mi`); o.value = m; s.append(o); }
-    s.value = valor;
-  }
+  const modos = limpar($('campo-modo'));
+  for (const [id, modo] of Object.entries(MODOS_COMANDANTE)) { const o = el('option', null, modo.nome); o.value = id; modos.append(o); }
+  modos.value = modoComandante();
+  const investigadores = limpar($('campo-investigador'));
+  for (const [m, info] of Object.entries(MODELOS)) { const o = el('option', null, `${info.nome} · US$ ${info.entrada}/${info.saida} por mi`); o.value = m; investigadores.append(o); }
+  investigadores.value = modeloInvestigador();
   $('campo-token').value = guardado(CHAVES.token) ?? '';
   $('campo-dono').value = dono();
   $('campo-repos').value = guardado(CHAVES.repos) ?? '';
@@ -1021,7 +1025,7 @@ function salvarConfig(evento) {
   if (token && !token.startsWith('github_pat_')) { $('erro-config').textContent = 'Use um token fine-grained do GitHub (começa com github_pat_), só leitura.'; return; }
   const dadosMudaram = token !== (guardado(CHAVES.token) ?? '') || $('campo-dono').value.trim() !== dono() || $('campo-repos').value.trim() !== (guardado(CHAVES.repos) ?? '');
   if (chave) guardar(CHAVES.chave, chave); else esquecer(CHAVES.chave);
-  guardar(CHAVES.comandante, $('campo-comandante').value);
+  guardar(CHAVES.modo, $('campo-modo').value);
   guardar(CHAVES.investigador, $('campo-investigador').value);
   if (token) guardar(CHAVES.token, token); else esquecer(CHAVES.token);
   if ($('campo-dono').value.trim()) guardar(CHAVES.dono, $('campo-dono').value.trim());

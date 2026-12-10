@@ -266,6 +266,8 @@ body[data-vista="visao"] .conversa { max-height: 46vh; }
 .md-tabela th { background: var(--surface-2); }
 .msg-progresso { color: var(--text-dim); font-style: italic; font-size: 12px; margin: 4px 0; }
 .msg-aviso { color: var(--warn); font-size: 12px; margin: 4px 0; }
+.msg-conselheiro { color: var(--text-dim); font-size: 12px; margin: 4px 0; }
+.msg-conselheiro::before { content: '◆ '; }
 .msg-digitando { color: var(--accent); }
 .ferramenta { margin: 4px 0; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); }
 .ferramenta summary { cursor: pointer; padding: 5px 9px; font-size: 12px; display: flex; align-items: center; gap: 4px; min-height: 32px; }

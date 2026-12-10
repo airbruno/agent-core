@@ -90,6 +90,60 @@ class TestFichas(unittest.TestCase):
         self.assertIn("ficar abaixo de um limite", corpo)
 
 
+class TestEsforco(unittest.TestCase):
+    """O campo opcional `esforco` da ficha, depois de `nivel-de-modelo` (fichas/ESQUEMA.md)."""
+
+    def setUp(self):
+        self.raiz = Path(tempfile.mkdtemp())
+        for pasta in ("fichas", "contratos"):
+            shutil.copytree(gerar.RAIZ / pasta, self.raiz / pasta)
+        self.revisor = self.raiz / "fichas" / "revisor.md"
+
+    def tearDown(self):
+        shutil.rmtree(self.raiz)
+
+    def trocar(self, velho, novo):
+        texto = self.revisor.read_text(encoding="utf-8")
+        self.assertIn(velho, texto)
+        self.revisor.write_text(texto.replace(velho, novo, 1), encoding="utf-8")
+
+    def test_fichas_atuais_sem_esforco(self):
+        self.assertFalse(any("esforco" in f for f in gerar.ler_fichas()))
+
+    def test_esforco_valido(self):
+        self.trocar("nivel-de-modelo: forte\n", "nivel-de-modelo: forte\nesforco: muito-alto\n")
+        revisor = {f["agente"]: f for f in gerar.ler_fichas(self.raiz)}["revisor"]
+        self.assertEqual(revisor["esforco"], "muito-alto")
+        self.assertEqual(gerar.ler_traducao()["esforcos"]["muito-alto"], "xhigh")
+
+    def test_esforco_fora_da_lista(self):
+        self.trocar("nivel-de-modelo: forte\n", "nivel-de-modelo: forte\nesforco: xhigh\n")
+        with self.assertRaisesRegex(gerar.ErroGerador, "'esforco' deve ser"):
+            gerar.ler_fichas(self.raiz)
+
+    def test_esforco_fora_de_ordem(self):
+        self.trocar("nivel-de-modelo: forte\n", "esforco: alto\nnivel-de-modelo: forte\n")
+        with self.assertRaisesRegex(gerar.ErroGerador, "nesta ordem"):
+            gerar.ler_fichas(self.raiz)
+
+    def test_toda_opcao_tem_traducao(self):
+        self.assertEqual(sorted(gerar.ler_traducao()["esforcos"]), sorted(gerar.ESFORCOS))
+
+    def test_gera_effort_no_agente_e_no_manifesto(self):
+        self.trocar("nivel-de-modelo: forte\n", "nivel-de-modelo: forte\nesforco: alto\n")
+        proj = Path(tempfile.mkdtemp())
+        try:
+            shutil.copyfile(ADAPTADOR / "testes" / "config-exemplo.md", proj / "config.md")
+            m = gerar.gerar(proj, checar_versao=False, raiz=self.raiz, saida=lambda *_: None)
+            revisor = (proj / ".claude" / "agents" / "revisor.md").read_text()
+            self.assertIn("\nmodel: opus\neffort: high\ntools: ", revisor)
+            self.assertNotIn("effort:", (proj / ".claude" / "agents" / "implementador.md").read_text())
+            self.assertEqual(m["agentes"]["revisor"]["esforco"], "high")
+            self.assertIsNone(m["agentes"]["implementador"]["esforco"])
+        finally:
+            shutil.rmtree(proj)
+
+
 class TestConfig(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -257,6 +311,35 @@ class TestGeracao(unittest.TestCase):
             self.assertNotRegex(ferramenta, f"^(?:{matcher})$", ferramenta)
         self.assertEqual(s["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], gerar.TIMEOUT_GANCHO)
         self.assertTrue((self.proj / ".claude" / "hooks" / gerar.NOME_GANCHO).is_file())
+
+    def test_scripts_novos_e_comando_diagnostico(self):
+        m = self.rodar()
+        hooks = self.proj / ".claude" / "hooks"
+        for nome, origem in ((gerar.NOME_VEREDITO, "veredito.py"), (gerar.NOME_DIAGNOSTICO, "diagnostico.py"),
+                             (gerar.NOME_CONSOLIDAR, "consolidar.py")):
+            destino = hooks / nome
+            self.assertEqual(destino.read_text(), (ADAPTADOR / origem).read_text(), nome)
+            self.assertTrue(destino.stat().st_mode & 0o100, nome)
+            self.assertIn(f".claude/hooks/{nome}", m["arquivos"])
+        diag = (self.proj / ".claude" / "commands" / "diagnostico.md").read_text()
+        self.assertIn(gerar.MARCADOR, diag)
+        self.assertIn("comando-diagnostico.md", diag)
+        self.assertIn(".claude/commands/diagnostico.md", m["arquivos"])
+
+    def test_validador_so_para_quem_publica_veredito(self):
+        self.rodar()
+        agentes = self.proj / ".claude" / "agents"
+        for nome, tipo in (("revisor", "revisor"), ("juridico", "juridico"), ("seguranca", "seguranca")):
+            texto = (agentes / f"{nome}.md").read_text()
+            self.assertIn("## Ambiente (adaptador do Claude Code)", texto, nome)
+            self.assertIn(f"{gerar.NOME_VEREDITO}\" {tipo} --pr-final --sha", texto, nome)
+            self.assertIn(f"--body-file \"$CLAUDE_PROJECT_DIR/.agent-core/veredito-{tipo}-<n>.md\"", texto, nome)
+        for nome in ("implementador", "orquestrador", "revisor-de-plano"):
+            self.assertNotIn(gerar.NOME_VEREDITO, (agentes / f"{nome}.md").read_text(), nome)
+        mantenedor = (agentes / "mantenedor-diario.md").read_text()
+        self.assertIn(gerar.NOME_CONSOLIDAR, mantenedor)
+        self.assertIn(".vault/", (agentes / "bibliotecario-de-registro.md").read_text(), "o texto do vault continua")
+        self.assertNotIn(gerar.NOME_CONSOLIDAR, (agentes / "bibliotecario-de-registro.md").read_text())
 
     def test_campos_do_merge_automatico_nao_mudam_a_geracao(self):
         exemplo = (self.proj / "config.md").read_text()

@@ -13,9 +13,12 @@ Os cinco campos da ficha são os do `docs/CONTRATO.md`, seção "Ficha neutra do
 | `recebe` | 2. Recebe e devolve | `descricao` (texto) e, quando o formato é um dos contratos, `contratos` (lista de caminhos em `contratos/`). |
 | `devolve` | 2. Recebe e devolve | Igual a `recebe`. |
 | `nivel-de-modelo` | 4. Nível de modelo | `rapido`, `equilibrado` ou `forte`. Nunca o nome de um modelo. |
+| `esforco` | 4. Nível de modelo (opcional) | `baixo`, `medio`, `alto`, `muito-alto` ou `maximo`. Sem o campo, vale o padrão da plataforma. Muda só pela medida da suíte de avaliação (`avaliacoes/`). |
 | `permissoes` | 3. Permissões | Listas `permitido` e `negado`, cada item um par `verbo: alvo`. |
 
 O campo 5, "Regras de comportamento", é o corpo do arquivo.
+
+Os campos vêm nesta ordem. `esforco` é o único opcional; quando existe, vem logo depois de `nivel-de-modelo`.
 
 ## Permissões
 

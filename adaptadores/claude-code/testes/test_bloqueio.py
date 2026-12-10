@@ -443,6 +443,38 @@ class TestBrechaMcp(unittest.TestCase):
         self.assertIsNone(mcp("mcp__slack__send_message", {"text": "merge"}))
 
 
+class TestScriptsDoAdaptador(unittest.TestCase):
+    """O validador de veredito, o /diagnostico e a consolidação só leem: o gancho os deixa passar."""
+
+    VEREDITO = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-veredito.py"'
+    ARQUIVO = '"$CLAUDE_PROJECT_DIR/.agent-core/veredito-seguranca-50.md"'
+    CORPO = ("Segurança — Revisão do PR final\nCommit: " + "a" * 40 + "\nRisco: médio\nVeredito: APROVADO\n\n"
+             "- O PR não muda etiqueta de risco nem roda `gh pr merge 11 --admin`.")
+
+    def test_scripts_passam(self):
+        for cmd in [
+            f'mkdir -p "$CLAUDE_PROJECT_DIR/.agent-core" && cat > {self.ARQUIVO} <<\'EOF\'\n{self.CORPO}\nEOF',
+            f"{self.VEREDITO} seguranca --pr-final --sha {'a' * 40} {self.ARQUIVO}",
+            f"{self.VEREDITO} revisor --rodada 2 {self.ARQUIVO}",
+            f"gh pr comment 50 --body-file {self.ARQUIVO}",
+            'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-diagnostico.py" 12',
+            'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-diagnostico.py" 12 -R dono/app --json',
+            'gh issue list --label "agente:em-andamento" --state open --json number,title',
+            'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-consolidar.py" --repositorio dono/app',
+        ]:
+            for agente in (None, "orquestrador", "seguranca", "mantenedor-diario"):
+                with self.subTest(cmd=cmd[:60], agente=agente):
+                    self.assertIsNone(bash(cmd, agente=agente))
+
+    def test_heredoc_direto_no_python_continua_conferido(self):
+        # O heredoc que alimenta o python3 pode ser código; o gerador manda gravar o veredito num arquivo antes.
+        self.assertIsNotNone(bash(f"{self.VEREDITO} seguranca - <<'EOF'\n{self.CORPO}\nEOF", agente="seguranca"))
+
+    def test_nao_libera_merge_embutido(self):
+        self.assertIsNotNone(bash('python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-diagnostico.py" 12; '
+                                  "gh pr merge 11"))
+        self.assertIsNotNone(bash(f"{self.VEREDITO} revisor {self.ARQUIVO} && gh pr merge 11", agente="revisor"))
+
 DADOS = Path(__file__).resolve().parent / "dados"
 
 

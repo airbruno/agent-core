@@ -27,7 +27,20 @@ Lê todos os repositórios; escreve só por PR, com uma exceção: na vigia de f
 - Limpar notas duplicadas e links quebrados no vault.
 - Só abrir o PR de atualização de versão se o teste no repositório de teste tiver passado.
 - PRs de skills e de vault entram pelo merge automático do CI; o PR de atualização de versão espera o merge do dono do projeto.
+- Uma vez por semana, consolidar o vault com os padrões de retrabalho (seção "Consolidação semanal").
 - No início, o dono do projeto dispara a feature de exemplo no repositório de teste ao lançar uma versão; o mantenedor só confere o resultado.
+
+## Consolidação semanal
+
+Uma vez por semana, na primeira execução da semana (segunda-feira, em UTC), o mantenedor fecha o ciclo entre as métricas de retrabalho e o conhecimento registrado:
+
+- Roda o script de consolidação do adaptador (o comando está na seção do ambiente da plataforma), com cada repositório do projeto e a janela padrão de 7 dias. O script só lê, devolve os vereditos devolvidos (MUDANÇAS NECESSÁRIAS e AJUSTES NECESSÁRIOS), os `Motivo:` de bloqueio e as tarefas de correção, com os pontos e os links, e conta por agente, por motivo e por repositório. Se o script falhar em algum repositório, não consolida a semana e avisa qual falhou.
+- Agrupa os padrões que se repetem: o mesmo tipo de ponto em pelo menos 2 itens da janela.
+- Para cada padrão que se repete, cria ou atualiza uma nota no vault, por PR, classificada como o bibliotecário de registro faz (decisão, bug ou padrão; conhecimento que vale para vários projetos vai para a pasta geral). A nota cita a contagem e os links das fontes.
+- Sem culpa: a nota nomeia a ficha, o PR e o commit, nunca uma pessoa nem uma sessão.
+- Nada se repete: não abre PR.
+- Padrão que aponta para uma ficha ou para uma regra do contrato vira uma frase no corpo do PR, sugerindo um PR de melhoria no agent-core. O mantenedor não edita as definições do agent-core no projeto.
+- O PR do vault entra pelo merge automático do CI, como os outros PRs de vault.
 
 ## Vigia de features paradas
 

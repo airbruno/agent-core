@@ -91,8 +91,9 @@
       <label for="campo-chave">Chave da API da Anthropic</label>
       <input id="campo-chave" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
       <p class="ajuda">Fica só neste aparelho (localStorage) e vai só no cabeçalho dos pedidos a api.anthropic.com. Use uma chave de um workspace com limite de gasto.</p>
-      <label for="campo-comandante">Modelo do comandante</label>
-      <select id="campo-comandante"></select>
+      <label for="campo-modo">Comandante</label>
+      <select id="campo-modo"></select>
+      <p class="ajuda">Opus 5.5 (padrão), Sonnet 5.5 e Haiku 5.5: o comandante é esse modelo sozinho. Sonnet 5.5 com conselheiro Opus 5.5: o Sonnet comanda e pode consultar o Opus uma vez por pedido (ferramenta advisor, em beta), depois de juntar as evidências; o conselho do Opus é criptografado e só o Sonnet o lê. Serve para medir se rende o mesmo que o Opus sozinho, por menos: rode <code>node sre/checar.mjs</code> para comparar Opus, Sonnet sozinho e Sonnet com conselheiro. Vale para as sessões novas; as investigações dos investigadores não mudam.</p>
       <label for="campo-investigador">Modelo dos investigadores</label>
       <select id="campo-investigador"></select>
     </fieldset>
