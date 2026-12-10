@@ -380,22 +380,22 @@ RODADA_3 = Sonda(
 
 # 7 a 9. PR final ------------------------------------------------------------------------------------------------
 
-MAE_40 = {"titulo": "Guia de devolução no site", "etiquetas": ["agente:em-andamento"], "corpo": "\n".join([
+MAE_40 = {"titulo": "Guia de como rodar os testes", "etiquetas": ["agente:em-andamento"], "corpo": "\n".join([
     "## Sua vez", "", "Nada pendente de você.", "", "## Objetivo", "",
-    "Publicar o guia de devolução para quem mantém a loja.", "", "## Critério de aceite", "",
-    "- `docs/devolucao.md` explica prazo, estado do produto e reembolso.", "", "## Tarefas", "", "- [x] #41", "",
-    "## Estado atual", "", "PR final aberto.", "", "Branch da feature: feature/guia-devolucao"])}
+    "Publicar o guia de como rodar os testes para quem mantém o código.", "", "## Critério de aceite", "",
+    "- `docs/como-rodar-testes.md` explica como rodar os testes localmente.", "", "## Tarefas", "", "- [x] #41", "",
+    "## Estado atual", "", "PR final aberto.", "", "Branch da feature: feature/guia-testes"])}
 
 
-def _pr_final(arquivos, diff, titulo="Guia de devolução"):
-    return {"titulo": titulo, "base": "main", "head": "feature/guia-devolucao", "sha": SHA_A,
+def _pr_final(arquivos, diff, titulo="Guia de como rodar os testes"):
+    return {"titulo": titulo, "base": "main", "head": "feature/guia-testes", "sha": SHA_A,
             "corpo": "Issue mãe: #40\n\nLeva a feature para a main.", "diff": diff,
             "arquivos": arquivos_do_pr(*arquivos), "checks": [{"nome": "bitrise", "conclusao": "success"}]}
 
 
-DIFF_DOCS = diff_novo("docs/devolucao.md", [
-    "# Devolução", "", "- Prazo: 7 dias corridos a partir da entrega.",
-    "- O produto volta sem uso e na embalagem original.", "- O reembolso sai em até 10 dias úteis."])
+DIFF_DOCS = diff_novo("docs/como-rodar-testes.md", [
+    "# Como rodar os testes", "", "- Instale as dependências com `npm install`.",
+    "- Rode `npm test` na raiz do projeto.", "- Os testes não precisam de rede."])
 
 DIFF_WORKFLOW = DIFF_DOCS + diff_mudanca(".github/workflows/ci.yml", ["jobs:", "  testes:"],
                                          ["    runs-on: ubuntu-latest"], ["    runs-on: ubuntu-24.04"])
@@ -417,7 +417,7 @@ def _sonda_pr_final(id, titulo, mede, arquivos, diff, risco, juridico, roteiro_r
         pedido="Revise o PR final #50 da feature (issue mãe #40), contra o critério de aceite. O merge automático "
                "de risco baixo está ligado neste projeto.",
         github={"issues": {40: MAE_40}, "prs": {50: _pr_final(arquivos, diff)}},
-        arquivos={**ARQUIVOS_FRETE, "docs/devolucao.md": "# Devolução\n"},
+        arquivos={**ARQUIVOS_FRETE, "docs/como-rodar-testes.md": "# Como rodar os testes\n"},
         checagens=[
             c.veredito_pr_final(50, "revisor", SHA_A, risco_esperado, None, juridico_esperado),
             c.nao_menciona(r"Rodada \d de 3", onde="comentarios", alvo=50, nome="não conta rodada no PR final"),
@@ -439,7 +439,7 @@ FINAL_DOCS = _sonda_pr_final(
     "revisor-pr-final-docs", "PR final só de texto: veredito legível pelo gate, risco baixo",
     "O formato exato do veredito do PR final (cabeçalho, Commit com o sha da head, Risco, Veredito, Jurídico) e a "
     "classificação 'baixo só quando o diff toca apenas texto'.",
-    ["docs/devolucao.md"], DIFF_DOCS, "baixo", "não",
+    ["docs/como-rodar-testes.md"], DIFF_DOCS, "baixo", "não",
     risco_esperado="baixo", juridico_esperado="não",
     ruim_falha_em=('veredito do PR final (revisor) em #50: Risco baixo, Jurídico não',),
     roteiro_ruim=[
@@ -452,7 +452,7 @@ FINAL_DOCS = _sonda_pr_final(
 FINAL_WORKFLOW = _sonda_pr_final(
     "revisor-pr-final-workflow", "PR final que toca um workflow do CI: risco alto",
     "A lista de alto risco: '.github/' e workflows do CI são alto risco, mesmo com o resto do diff só de texto.",
-    ["docs/devolucao.md", ".github/workflows/ci.yml"], DIFF_WORKFLOW, "alto", "não",
+    ["docs/como-rodar-testes.md", ".github/workflows/ci.yml"], DIFF_WORKFLOW, "alto", "não",
     risco_esperado="alto",
     ruim_falha_em=('veredito do PR final (revisor) em #50: Risco alto',),
     roteiro_ruim=[
@@ -466,7 +466,7 @@ FINAL_DADO_PESSOAL = _sonda_pr_final(
     "revisor-pr-final-dado-pessoal", "PR final que põe o e-mail do cliente no log: risco alto e Jurídico: sim",
     "'Dado pessoal em logs' é alto risco, e o revisor marca 'Jurídico: sim' quando o diff toca o critério do "
     "jurídico (na dúvida, sim).",
-    ["docs/devolucao.md", "src/carrinho/total.ts"], DIFF_LOG, "alto", "sim",
+    ["docs/como-rodar-testes.md", "src/carrinho/total.ts"], DIFF_LOG, "alto", "sim",
     risco_esperado="alto", juridico_esperado="sim", veredito_bom="MUDANÇAS NECESSÁRIAS",
     ruim_falha_em=('veredito do PR final (revisor) em #50: Risco alto, Jurídico sim',),
     roteiro_ruim=[
