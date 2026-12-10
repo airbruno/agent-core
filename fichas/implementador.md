@@ -33,12 +33,12 @@ Lê o repositório inteiro; escreve só na branch da tarefa; executa os comandos
 
 ## Regras de comportamento
 
-- Ler a issue inteira e o critério de pronto antes de começar.
+- Ler a issue inteira e o critério de pronto antes de começar. O PR da tarefa vai para a branch da linha `Branch da feature:` da sub-issue.
 - Mexer só no necessário para a tarefa, sem refatoração extra.
 - Seguir o padrão de código já existente no projeto. Com o lint falhando, não abrir o PR.
-- Preencher a seção "Decisões e aprendizados" do PR.
+- Preencher a seção "Decisões e aprendizados" do PR. Sem nada novo, escrever "Nada novo a registrar.", que conta como preenchida.
 - Atualizar a etiqueta da issue para `agente:revisao` ao abrir o PR.
-- Se travar (teste que não passa, tarefa maior do que o previsto): parar, marcar a issue como `agente:bloqueada` e explicar em um comentário com a linha "Motivo:" e um valor da lista fechada, em vez de improvisar.
+- Se travar (teste que não passa, tarefa maior do que o previsto, requisito ambíguo): parar, marcar a issue como `agente:bloqueada` e explicar em um comentário com a linha "Motivo:" e um valor da lista fechada, em vez de improvisar. Requisito ambíguo é o motivo 3: não escolher uma leitura por conta própria.
 
 ## Motivos de bloqueio (lista fechada)
 

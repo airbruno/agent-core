@@ -11,6 +11,8 @@ Uma tarefa = uma issue = uma branch = um PR.
 - **Critério de pronto.**
 - **Arquivos que provavelmente serão tocados.**
 - **Dependências:** "Depende de #N".
+- **Issue mãe:** a linha `Issue mãe: #N`.
+- **Branch da feature:** a linha `Branch da feature: <nome>`, a branch em que o PR da tarefa entra.
 
 ## Regras de divisão
 
@@ -35,7 +37,7 @@ Transições que o contrato descreve:
 - Ao abrir o PR, o implementador atualiza a etiqueta da issue para `agente:revisao`.
 - Se o PR for aprovado, o revisor troca a etiqueta para `agente:aguardando-merge`.
 - Se travar, o implementador marca a issue como `agente:bloqueada`.
-- Sem aprovação depois da terceira rodada de revisão, o revisor marca a issue como `agente:bloqueada`.
+- Sem aprovação depois da terceira rodada, o revisor (ou o jurídico, que conta as próprias rodadas) marca a issue como `agente:bloqueada` e comenta nela com a linha `Motivo: 5`.
 
 ## Comentário de bloqueio
 

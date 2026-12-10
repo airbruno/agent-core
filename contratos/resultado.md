@@ -19,7 +19,7 @@ Os PRs de tarefa têm como destino a branch da feature, não a principal.
 
 ## Seção "Decisões e aprendizados"
 
-O implementador preenche a seção "Decisões e aprendizados" do PR. O bibliotecário de registro só roda se essa seção estiver preenchida.
+O implementador preenche a seção "Decisões e aprendizados" do PR; sem nada novo, escreve "Nada novo a registrar.", que conta como preenchida. O bibliotecário de registro só roda se a seção trouxer alguma decisão ou aprendizado.
 
 ## Verificação em dois níveis
 
