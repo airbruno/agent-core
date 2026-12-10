@@ -15,15 +15,41 @@ concurrency:
 
 jobs:
   adaptador:
-    name: Testes do adaptador
+    name: Testes do adaptador (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Os scripts rodam no python3 da máquina do dono: a versão mais antiga pega o que só funciona nas novas.
+        python: ['3.11', '3.13']
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
       - name: Testes do gerador do Claude Code
         run: python3 -m unittest discover -s adaptadores/claude-code/testes -t adaptadores/claude-code/testes
+
+  avaliacoes:
+    name: Testes da suíte de avaliação (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Roteiros das sondas e lógica da suíte (sem rede, sem chave)
+        run: python3 -m unittest discover -s avaliacoes/testes -t avaliacoes/testes
 
   mission-control:
     name: Testes do Mission Control
@@ -42,7 +68,7 @@ jobs:
 
   ci-ok:
     name: CI ok
-    needs: [adaptador, mission-control]
+    needs: [adaptador, avaliacoes, mission-control]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -50,9 +76,12 @@ jobs:
       - name: Conferir os resultados
         env:
           ADAPTADOR: ${{ needs.adaptador.result }}
+          AVALIACOES: ${{ needs.avaliacoes.result }}
           MISSION_CONTROL: ${{ needs.mission-control.result }}
         run: |
           echo "adaptador: $ADAPTADOR"
+          echo "avaliacoes: $AVALIACOES"
           echo "mission-control: $MISSION_CONTROL"
           test "$ADAPTADOR" = success
+          test "$AVALIACOES" = success
           test "$MISSION_CONTROL" = success
