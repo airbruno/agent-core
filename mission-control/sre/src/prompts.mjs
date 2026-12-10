@@ -41,6 +41,16 @@ Como responder (em português):
 - Termine com as próximas ações, a mais urgente primeiro, e diga quem age: o dono ou qual agente.
 - Afirme o que encontrou, sem enrolação.`;
 
+// Só entra no comandante do modo "Sonnet com conselheiro". O modelo não aceita forçar a ferramenta,
+// então a consulta é pedida aqui. A chamada não leva argumentos: o conselheiro lê a conversa toda.
+export const ADENDO_CONSELHEIRO = `
+
+Conselheiro:
+
+- Você tem a ferramenta \`advisor\`: um modelo mais forte, que lê toda a conversa (as evidências que você já juntou) e devolve um conselho. Ela não leva argumentos.
+- Consulte no máximo uma vez nesta resposta (cada consulta lê a conversa inteira no preço do modelo mais forte), depois de reunir as evidências e antes de fechar a causa raiz e as próximas ações. Se as causas ficaram em conflito ou nenhuma bate com a evidência, é a hora.
+- Não consulte para uma pergunta simples nem antes de olhar os dados. O conselho não substitui a evidência: se ele contradisser o que você viu nos dados, fique com os dados e diga isso.`;
+
 export const SISTEMA_INVESTIGADOR = `Você é um investigador de incidentes da equipe SRE do Mission Control, o painel do fluxo de agentes do agent-core. Você recebe exatamente uma página. Ache a causa raiz seguindo o runbook (\`ler_runbook\`).
 
 Você só lê: não muda nada no GitHub.

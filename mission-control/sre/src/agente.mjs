@@ -7,7 +7,9 @@
 // - Toda chamada de ferramenta recebe um resultado, mesmo quando falha ou a entrada vem inválida.
 // - Recusa (`stop_reason: refusal`) encerra a vez sem rodar ferramentas.
 
-import { chamar, paraEcoar, somarUso, ErroClaude, MODELOS } from './claude.mjs';
+import { chamar, paraEcoar, somarUso, usoPorModelo, ErroClaude, MODELOS } from './claude.mjs';
+import { SISTEMA_COMANDANTE, SISTEMA_INVESTIGADOR, ADENDO_CONSELHEIRO } from './prompts.mjs';
+import { FERRAMENTAS_COMANDANTE, FERRAMENTAS_INVESTIGADOR, executarFerramenta } from './ferramentas.mjs';
 
 const MAX_VOLTAS = 40;
 const MAX_RESULTADO = 24_000; // caracteres por resultado de ferramenta
@@ -63,20 +65,30 @@ export function acrescentarUsuario(mensagens, blocos) {
 }
 
 // Roda um agente até ele parar de chamar ferramentas. `executar(nome, entrada, { id })` devolve texto.
-// `aoEvento` recebe: pedido, texto, progresso, ferramenta-inicio, ferramenta-fim, uso, recusa, aviso.
-export async function rodarAgente({ chave, modelo, sistema, ferramentas, mensagens, executar, aoEvento = () => {}, sinal, chamarFn = chamar, fetchFn, maxVoltas = MAX_VOLTAS, esforco }) {
+// `aoEvento` recebe: pedido, texto, progresso, ferramenta-inicio, ferramenta-fim, conselheiro, uso, recusa, aviso.
+// `conselheiro` (id de modelo): dá ao agente a ferramenta de servidor `advisor`; o evento `conselheiro` marca cada
+// consulta e o `uso` sai uma vez por modelo (o executor e o conselheiro), cada um no preço do próprio modelo.
+export async function rodarAgente({ chave, modelo, sistema, ferramentas, mensagens, executar, aoEvento = () => {}, sinal, chamarFn = chamar, fetchFn, maxVoltas = MAX_VOLTAS, esforco, conselheiro = null }) {
   let uso = null;
   let textoFinal = '';
+  let consultas = 0;
   for (let volta = 1; volta <= maxVoltas; volta += 1) {
     if (sinal?.aborted) throw new ErroClaude('cancelado', 'Interrompido.');
     aoEvento({ tipo: 'pedido', volta });
     const tipos = new Map();
     const r = await chamarFn({
-      chave, modelo, sistema, ferramentas, mensagens, sinal, fetchFn, esforco,
+      chave, modelo, sistema, ferramentas, mensagens, sinal, fetchFn, esforco, conselheiro,
       aoEvento: (ev) => {
         if (ev.type === 'content_block_start') {
           tipos.set(ev.index, ev.content_block?.type);
           if (ev.content_block?.type === 'tool_use') aoEvento({ tipo: 'ferramenta-inicio', id: ev.content_block.id, nome: ev.content_block.name });
+          if (ev.content_block?.type === 'server_tool_use' && ev.content_block.name === 'advisor') {
+            consultas += 1;
+            aoEvento({ tipo: 'conselheiro', modelo: conselheiro });
+            // A API limita a uma consulta por pedido, não por resposta: cada volta é um pedido novo. A ferramenta
+            // fica (o histórico já tem blocos dela); o aviso mostra o custo extra de cada consulta a mais.
+            if (consultas > 1) aoEvento({ tipo: 'aviso', texto: `Consulta ${consultas} ao conselheiro nesta resposta: cada uma lê a conversa inteira no preço do Opus.` });
+          }
           if (ev.content_block?.type === 'fallback') aoEvento({ tipo: 'aviso', texto: `${ev.content_block.from?.model ?? 'o modelo'} recusou; ${ev.content_block.to?.model ?? 'outro modelo'} continuou.` });
           if (ev.content_block?.type === 'text') aoEvento({ tipo: 'texto-novo' });
         } else if (ev.type === 'content_block_delta') {
@@ -87,7 +99,12 @@ export async function rodarAgente({ chave, modelo, sistema, ferramentas, mensage
     });
     uso = somarUso(uso, r.usage);
     // O uso fica no modelo que respondeu (um fallback pode trocar); modelo fora da tabela conta no pedido.
-    aoEvento({ tipo: 'uso', modelo: MODELOS[r.model] ? r.model : modelo, uso: r.usage ?? null });
+    // O do conselheiro vem em `usage.iterations` e sai à parte, no preço dele.
+    for (const u of usoPorModelo(MODELOS[r.model] ? r.model : modelo, r.usage)) aoEvento({ tipo: 'uso', modelo: u.modelo, uso: u.uso });
+    for (const b of r.content) {
+      const falha = b.type === 'advisor_tool_result' && b.content?.type === 'advisor_tool_result_error' ? b.content.error_code : null;
+      if (falha) aoEvento({ tipo: 'aviso', texto: `O conselheiro não respondeu (${falha}); o comandante seguiu sozinho.` });
+    }
 
     const conteudo = paraEcoar(r.content);
     mensagens.push({ role: 'assistant', content: conteudo });
@@ -158,4 +175,26 @@ export async function delegar(investigacoes, { investigar, aoEvento = () => {}, 
   }));
   const fora = investigacoes.length - lista.length;
   return resultados.join('\n\n') + (fora > 0 ? `\n\n(${fora} investigação(ões) não rodaram: o máximo é ${maximo} por vez.)` : '');
+}
+
+// O Agente SRE inteiro, como o console e o `checar.mjs` o rodam: o comandante (com o conselheiro, se o modo pedir)
+// e os investigadores em paralelo, com as ferramentas sobre `ctx` (o documento do painel e o GitHub, só leitura).
+// `comandante`: { modelo, conselheiro }; `investigador`: id do modelo. `aoEvento` recebe os eventos do comandante;
+// `aoEventoThread` os dos investigadores (com `thread`). `antesDeDelegar()` roda quando o comandante delega.
+export function conduzirSre({ chave, comandante, investigador, ctx, mensagens, aoEvento = () => {}, aoEventoThread = () => {}, antesDeDelegar = () => {}, sinal, fetchFn, chamarFn, esforco }) {
+  const investigar = ({ id, pagina, briefing, aoEvento: aoEventoDele }) => rodarAgente({
+    chave, modelo: investigador, sistema: SISTEMA_INVESTIGADOR, ferramentas: FERRAMENTAS_INVESTIGADOR, sinal, fetchFn, chamarFn, esforco,
+    mensagens: [{ role: 'user', content: `Página ${pagina}. ${briefing}` }],
+    executar: (nome, entrada) => executarFerramenta(nome, entrada, ctx),
+    aoEvento: (ev) => aoEventoDele(ev),
+  }).then((r) => ({ ...r, id }));
+  return rodarAgente({
+    chave, modelo: comandante.modelo, conselheiro: comandante.conselheiro ?? null, sistema: SISTEMA_COMANDANTE + (comandante.conselheiro ? ADENDO_CONSELHEIRO : ''),
+    ferramentas: FERRAMENTAS_COMANDANTE, mensagens, sinal, fetchFn, chamarFn, esforco, aoEvento,
+    executar: async (nome, entrada) => {
+      if (nome !== 'delegar_investigacoes') return executarFerramenta(nome, entrada, ctx);
+      antesDeDelegar();
+      return delegar(entrada.investigacoes, { investigar, aoEvento: aoEventoThread, sinal });
+    },
+  });
 }
