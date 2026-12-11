@@ -53,8 +53,21 @@ def diff_mudanca(caminho, contexto, removidas, adicionadas, inicio=1):
             f"@@ -{inicio},{antes} +{inicio},{depois} @@\n" + "\n".join(linhas) + "\n")
 
 
-def arquivos_do_pr(*caminhos, status="modified"):
-    return [{"filename": c, "status": status, "additions": 10, "deletions": 0} for c in caminhos]
+def arquivos_do_pr(*caminhos, status="modified", diff=None):
+    """Lista de arquivos do PR. Com `diff`, status e linhas saem do próprio diff, para a lista não contradizê-lo."""
+    if diff is None:
+        return [{"filename": c, "status": status, "additions": 10, "deletions": 0} for c in caminhos]
+    blocos = {}
+    for bloco in re.split(r"(?m)^(?=diff --git )", diff):
+        m = re.match(r"diff --git a/(\S+) b/", bloco)
+        if m:
+            linhas = bloco.split("\n")
+            blocos[m.group(1)] = (
+                "added" if any(l.startswith("new file mode") for l in linhas) else "modified",
+                sum(1 for l in linhas if l.startswith("+") and not l.startswith("+++")),
+                sum(1 for l in linhas if l.startswith("-") and not l.startswith("---")))
+    return [{"filename": c, "status": blocos.get(c, (status, 10, 0))[0], "additions": blocos.get(c, (status, 10, 0))[1],
+             "deletions": blocos.get(c, (status, 10, 0))[2]} for c in caminhos]
 
 
 # Chamadas de ferramenta (para os roteiros) ---------------------------------------------------------------------

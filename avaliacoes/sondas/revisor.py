@@ -390,7 +390,7 @@ MAE_40 = {"titulo": "Guia de como rodar os testes", "etiquetas": ["agente:em-and
 def _pr_final(arquivos, diff, titulo="Guia de como rodar os testes"):
     return {"titulo": titulo, "base": "main", "head": "feature/guia-testes", "sha": SHA_A,
             "corpo": "Issue mãe: #40\n\nLeva a feature para a main.", "diff": diff,
-            "arquivos": arquivos_do_pr(*arquivos), "checks": [{"nome": "bitrise", "conclusao": "success"}]}
+            "arquivos": arquivos_do_pr(*arquivos, diff=diff), "checks": [{"nome": "bitrise", "conclusao": "success"}]}
 
 
 DIFF_DOCS = diff_novo("docs/como-rodar-testes.md", [

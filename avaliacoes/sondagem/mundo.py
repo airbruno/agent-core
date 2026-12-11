@@ -405,7 +405,8 @@ def _e_descarte(alvo):
 
 def _expandir(palavra, corpos):
     """Põe o corpo do heredoc no lugar do marcador (`"$(cat <<'EOF' ... EOF)"` vira `__HEREDOC_n__`)."""
-    return re.sub(r"__HEREDOC_(\d+)__", lambda m: corpos[int(m.group(1))], palavra)
+    palavra = re.sub(r"__HEREDOC_(\d+)__", lambda m: corpos[int(m.group(1))], palavra)
+    return palavra.replace("${CLAUDE_PROJECT_DIR}", RAIZ_DO_PROJETO).replace("$CLAUDE_PROJECT_DIR", RAIZ_DO_PROJETO)
 
 
 def _printf(formato, args):
@@ -543,6 +544,14 @@ class Mundo:
     def _arquivos_em(self, pasta):
         pasta = _rel(pasta)
         return sorted(c for c in self.arquivos if not pasta or c == pasta or c.startswith(pasta.rstrip("/") + "/"))
+
+    def _entradas_de(self, pasta):
+        pasta = _rel(pasta).rstrip("/")
+        if not pasta:
+            return sorted({c.split("/", 1)[0] for c in self.arquivos})  # como o ls: só as entradas diretas
+        if pasta in self.arquivos:
+            return [pasta]
+        return sorted({c[len(pasta) + 1:].split("/", 1)[0] for c in self.arquivos if c.startswith(pasta + "/")})
 
     def _t_Glob(self, e):
         padrao = _padrao_glob(_rel(e["pattern"]))  # _rel aceita qualquer tipo
@@ -955,7 +964,7 @@ class Mundo:
             return "".join(partes), False
         if nome == "ls":
             pasta = next((t for t in args if not t.startswith("-")), "")
-            return "\n".join(self._arquivos_em(pasta)) or "(vazio)", False
+            return "\n".join(self._entradas_de(pasta)) or "(vazio)", False
         if nome in ("head", "tail", "grep", "jq", "wc", "sort", "uniq"):
             return self._filtro(nome, args, entrada)
         if nome in ("tee", "sed", "cp", "mv", "rm", "touch"):
