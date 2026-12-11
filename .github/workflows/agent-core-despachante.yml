@@ -1,0 +1,52 @@
+# Gerado pelo agent-core (adaptadores/managed-agents). Não editar à mão: rode o gerador de novo.
+# A campainha do despachante: cada evento do fluxo abre uma sessão curta do agente despachante no Managed
+# Agents, que decide quem acionar. Eventos fora da tabela terminam sem abrir sessão.
+name: agent-core despachante
+
+on:
+  issues:
+    types: [labeled]
+  # pull_request_target: o workflow e os scripts vêm sempre da branch base, nunca do PR.
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  issue_comment:
+    types: [created]
+  # Só suites de CI externo (o GitHub não dispara workflows por suites do próprio Actions).
+  check_suite:
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-core-despachante-${{ github.event.issue.number || github.event.pull_request.number || github.event.check_suite.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  despachar:
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'agente:pronto') ||
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       github.event.comment.user.login == vars.AGENT_CORE_CONTA_AGENTES) ||
+      (github.event_name == 'check_suite' &&
+       (github.event.check_suite.conclusion == 'failure' || github.event.check_suite.conclusion == 'timed_out'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/agent-core
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet anthropic==2.20.0
+      - run: python3 .github/agent-core/despachante.py
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENT_CORE_BOT_TOKEN: ${{ secrets.AGENT_CORE_BOT_TOKEN }}
+          AGENT_CORE_CONTA_AGENTES: ${{ vars.AGENT_CORE_CONTA_AGENTES }}
+          AGENT_CORE_DESPACHANTE_AGENTE: ${{ vars.AGENT_CORE_DESPACHANTE_AGENTE }}
+          AGENT_CORE_DESPACHANTE_AMBIENTE: ${{ vars.AGENT_CORE_DESPACHANTE_AMBIENTE }}
