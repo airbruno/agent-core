@@ -8,10 +8,11 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `docs/` | O `CONTRATO.md`, o `PLANO.md` e o `MANAGED-AGENTS.md` (avaliação do Claude Managed Agents como hub; nada adotado). |
+| `docs/` | O `CONTRATO.md`, o `PLANO.md` e o `MANAGED-AGENTS.md` (avaliação do Claude Managed Agents como hub; só o despachante foi adotado). |
 | `fichas/` | As nove fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução, o gancho de bloqueio, o validador de veredito, o `/diagnostico` e o script da consolidação semanal. |
+| `adaptadores/managed-agents/` | O despachante: o agente e o ambiente do Managed Agents (para o `ant apply`), o executor e a tabela fixa que o GitHub Actions roda, e os dois workflows que o gerador copia para o projeto. |
 | `avaliacoes/` | A suíte de sondagem das fichas: situações fictícias com checagens por código, para medir cada ficha, comparar modelos e esforço e testar variantes dos prompts. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
 | `mission-control/` | O Mission Control: painel web só de leitura (PWA) que lê o GitHub ao vivo, o esquema do documento e um arquivo de exemplo. Em `sre/`, o Console SRE com o Agente SRE. |

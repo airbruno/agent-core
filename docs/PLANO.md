@@ -25,13 +25,13 @@ Só depois disso o Duet entra no fluxo dos projetos reais.
 
 ## Fork do despachante
 
-O despachante fica fora da versão 1. Ele é testado em uma fork do agent-core, no repositório de teste. Quando entrar, será um agente com modelo de nível rápido preso a uma tabela fixa de disparo (etiqueta, condição, agente acionado), e cada execução de agente vira uma sessão própria. O desenho do despachante sobre o Claude Managed Agents está em [docs/MANAGED-AGENTS.md](MANAGED-AGENTS.md), seção 3.
+O despachante entrou como opção por projeto (`despachante: sim` no `config.md`), sem fork: um agente de nível rápido no Claude Managed Agents, preso a uma tabela fixa de disparo, acionado pelo GitHub Actions a cada evento. Cada agente acionado roda numa sessão própria do Claude Code no Actions. As regras estão no `docs/CONTRATO.md`, seção "Despachante"; os arquivos, em `adaptadores/managed-agents/`.
 
 ## Ordem decidida para o hub sempre ligado
 
-1. Implementar o agent-core e o adaptador do Claude Code.
-2. Testar o Claude Duet como porta de entrada e despachante.
-3. Só se o Duet falhar, avaliar o Claude Managed Agents ([docs/MANAGED-AGENTS.md](MANAGED-AGENTS.md)) e, só depois, um hub próprio (VPS, OpenMausBot).
+1. Implementar o agent-core e o adaptador do Claude Code. Feito.
+2. Despachante no Claude Managed Agents, com o GitHub Actions como campainha (decisão do dono, dezembro de 2026: o teste do Claude Duet como despachante foi pulado). Implementado em `adaptadores/managed-agents/`; falta o primeiro teste real.
+3. O Claude Duet fica como alternativa de porta de entrada, não como pré-requisito. Um hub próprio (VPS, OpenMausBot) só se o despachante falhar.
 
 A compilação local no Mac pode ser testada isolada, só com o aplicativo no Mac e sem VPS, antes de qualquer decisão sobre servidor.
 

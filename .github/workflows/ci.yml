@@ -32,6 +32,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Testes do gerador do Claude Code
         run: python3 -m unittest discover -s adaptadores/claude-code/testes -t adaptadores/claude-code/testes
+      - name: Testes do despachante (sem rede, sem chave)
+        run: python3 -m unittest discover -s adaptadores/managed-agents/testes -t adaptadores/managed-agents/testes
 
   avaliacoes:
     name: Testes da suíte de avaliação (Python ${{ matrix.python }})

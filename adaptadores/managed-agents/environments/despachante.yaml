@@ -1,0 +1,4 @@
+# Ambiente do despachante: sem ferramenta de contêiner e sem rede. Tudo o que ele lê ou faz passa pelas
+# ferramentas próprias, atendidas pelo executor no GitHub Actions.
+name: agent-core-despachante
+config: {type: cloud, networking: {type: limited, allow_package_managers: false, allow_mcp_servers: false}}
