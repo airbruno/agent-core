@@ -1,12 +1,12 @@
 # Claude Managed Agents como plataforma do hub
 
-Avaliação, 10 de dezembro de 2026. Nada aqui está adotado nem implementado. O documento não muda o `docs/CONTRATO.md`: o contrato é neutro e já prevê um adaptador por plataforma.
+Avaliação, 10 de dezembro de 2026. Desde 11 de dezembro, só o despachante foi adotado, e de forma mais enxuta do que a seção 3 propõe: um agente no Managed Agents acionado pelo GitHub Actions, com os outros agentes no Claude Code (`docs/CONTRATO.md`, seção "Despachante"; `adaptadores/managed-agents/`). O resto deste documento continua sendo avaliação.
 
 ## 1. Finalidade e estado
 
 Serve a uma decisão só: se o Claude Managed Agents entra como opção para o hub sempre ligado e para o despachante, na "Ordem decidida para o hub sempre ligado" do `docs/PLANO.md`, depois do teste do Claude Duet e antes de uma VPS.
 
-- **Estado:** em avaliação. Nenhum adaptador, nenhuma conta de API e nenhum agente criado.
+- **Estado:** despachante adotado (ver acima); hub inteiro no Managed Agents, ainda em avaliação.
 - **O que ganha:** sessões que não morrem com o aparelho do dono, agendamento nativo para o mantenedor diário e o merge como ferramenta atendida pelo nosso servidor, de modo que o token que faz o merge nunca fica com o agente.
 - **O que custa:** um adaptador novo, cobrança pela API em vez da assinatura e recursos em prévia de pesquisa.
 - **Fontes:** só os arquivos do repositório `anthropics/cwc-workshops` (seção 8). Cada forma de API abaixo cita o arquivo de origem. O que não se confirma neles está marcado "a confirmar na documentação".

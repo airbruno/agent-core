@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -474,6 +475,35 @@ class TestGeracao(unittest.TestCase):
 
     def test_ao_vivo_so_sim_ou_nao(self):
         self.ligar_ao_vivo("talvez")
+        with self.assertRaises(gerar.ErroGerador):
+            self.rodar()
+
+    def ligar_despachante(self, valor="sim"):
+        cfg = (self.proj / "config.md").read_text().replace("branch-principal: main\n", f"branch-principal: main\ndespachante: {valor}\n")
+        (self.proj / "config.md").write_text(cfg)
+
+    def test_despachante_copia_workflows_e_scripts(self):
+        m = self.rodar()
+        self.assertFalse((self.proj / ".github" / "workflows" / "agent-core-despachante.yml").exists())
+        self.assertNotIn("Despachante ligado", (self.proj / ".claude" / "commands" / "feature.md").read_text())
+        self.ligar_despachante()
+        m = self.rodar()
+        self.rodar()  # idempotente
+        for nome in gerar.WORKFLOWS_DESPACHANTE:
+            self.assertTrue((self.proj / ".github" / "workflows" / nome).is_file(), nome)
+            self.assertIn(f".github/workflows/{nome}", m["arquivos"])
+        for nome in gerar.SCRIPTS_DESPACHANTE:
+            self.assertTrue((self.proj / ".github" / "agent-core" / nome).is_file(), nome)
+        comando = (self.proj / ".claude" / "commands" / "feature.md").read_text()
+        self.assertEqual(comando.count("Despachante ligado"), 1)
+        # O workflow do agente lê o modelo no manifesto: todo agente acionável precisa estar lá.
+        wf = (self.proj / ".github" / "workflows" / "agent-core-agente.yml").read_text()
+        opcoes = re.search(r"options: \[([^\]]*)\]", wf).group(1)
+        for agente in (a.strip() for a in opcoes.split(",")):
+            self.assertIn(agente, m["agentes"])
+
+    def test_despachante_so_sim_ou_nao(self):
+        self.ligar_despachante("talvez")
         with self.assertRaises(gerar.ErroGerador):
             self.rodar()
 

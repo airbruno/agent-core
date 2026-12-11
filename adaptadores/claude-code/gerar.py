@@ -11,6 +11,8 @@ no projeto:
 - .claude/hooks/agent-core-ao-vivo.py: o gancho que publica o estado da sessão para o Mission Control,
   com `ao-vivo: sim`;
 - .claude/settings.json: os ganchos e as regras de bloqueio, mesclados no que já existe;
+- .github/workflows/agent-core-despachante.yml, .github/workflows/agent-core-agente.yml e .github/agent-core/:
+  o despachante no GitHub Actions (adaptadores/managed-agents), com `despachante: sim`;
 - .claude/agent-core.json: a tabela de modelos aplicada e o que foi gerado;
 - .gitignore: as pastas locais do agent-core, quando faltam.
 
@@ -37,6 +39,12 @@ MARCADOR = "<!-- Gerado pelo agent-core"
 NOME_GANCHO = "agent-core-bloqueio-principal.py"
 NOME_GANCHO_VAULT = "agent-core-vault.py"
 NOME_GANCHO_AO_VIVO = "agent-core-ao-vivo.py"
+# Despachante (docs/CONTRATO.md, "Despachante"): os arquivos que vão para o projeto, de adaptadores/managed-agents.
+WORKFLOWS_DESPACHANTE = ["agent-core-despachante.yml", "agent-core-agente.yml"]
+SCRIPTS_DESPACHANTE = ["despachante.py", "tabela.py"]
+AVISO_DESPACHANTE = """
+- Despachante ligado (`despachante: sim` no `config.md`): aprovado o plano, crie as sub-issues, marque como `agente:pronto` as que não dependem de outra e termine a sessão com a devolução. Daí em diante o despachante, no GitHub Actions, aciona cada agente pelo que for publicado no GitHub; não acione o implementador nem os revisores nesta sessão.
+"""
 # Canal ao vivo (docs/CONTRATO.md, "Canal ao vivo"): os eventos em que o gancho roda e o matcher de cada um.
 # None = sem matcher (o evento não tem ferramenta). O PreToolUse só vê o início de um subagente; o
 # PostToolUse vê toda ferramenta, para o batimento e a ferramenta atual.
@@ -81,7 +89,7 @@ CAMPOS_CONFIG = [
     "comando-formatar", "comando-lint", "comando-testar",
     "branch-principal", "arquivos-de-risco", "pastas-sem-build",
     "auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos", "auto-merge-horario",
-    "ao-vivo",
+    "ao-vivo", "despachante",
 ]
 CONFIG_OBRIGATORIOS = ["projeto", "plataforma", "versao-agent-core", "branch-principal"]
 CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "risco-alto-caminhos", "risco-baixo-caminhos"]
@@ -305,8 +313,9 @@ def ler_config_texto(texto):
     if cfg["plataforma"] != "claude-code":
         raise ErroGerador(f"config.md: plataforma '{cfg['plataforma']}' não é a deste adaptador (claude-code).")
     validar_merge_automatico(cfg)
-    if "ao-vivo" in cfg and cfg["ao-vivo"] not in ("sim", "nao"):
-        raise ErroGerador(f"config.md: ao-vivo deve ser 'sim' ou 'nao', sem acento (veio {cfg['ao-vivo']!r}).")
+    for campo in ("ao-vivo", "despachante"):
+        if campo in cfg and cfg[campo] not in ("sim", "nao"):
+            raise ErroGerador(f"config.md: {campo} deve ser 'sim' ou 'nao', sem acento (veio {cfg[campo]!r}).")
     return cfg
 
 
@@ -662,6 +671,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     comando_feature = pasta_claude / "commands" / "feature.md"
     conferir_destino(comando_feature)
     saidas[comando_feature] = arquivo_de_comando(versao, adaptador)
+    if cfg.get("despachante") == "sim":
+        saidas[comando_feature] = saidas[comando_feature].rstrip("\n") + "\n" + AVISO_DESPACHANTE
     comando_diagnostico = pasta_claude / "commands" / "diagnostico.md"
     conferir_destino(comando_diagnostico)
     saidas[comando_diagnostico] = arquivo_de_comando(versao, adaptador, "comando-diagnostico.md")
@@ -690,6 +701,12 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
         copias[gancho_vault] = adaptador / "vault.py"
     if cfg.get("ao-vivo") == "sim":
         copias[pasta_claude / "hooks" / NOME_GANCHO_AO_VIVO] = adaptador / "ao-vivo.py"
+    if cfg.get("despachante") == "sim":
+        managed = adaptador.parent / "managed-agents"
+        for nome in WORKFLOWS_DESPACHANTE:
+            copias[projeto / ".github" / "workflows" / nome] = managed / "workflows" / nome
+        for nome in SCRIPTS_DESPACHANTE:
+            copias[projeto / ".github" / "agent-core" / nome] = managed / nome
     manifesto = {
         "aviso": "Gerado pelo agent-core. Não editar à mão.",
         "versao-agent-core": versao,

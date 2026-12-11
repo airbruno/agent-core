@@ -1,0 +1,83 @@
+# Gerado pelo agent-core (adaptadores/managed-agents). Não editar à mão: rode o gerador de novo.
+# Roda um agente do agent-core no Claude Code, acionado pelo despachante. O agente publica no GitHub pela
+# conta dos agentes; os ganchos do .claude/settings.json continuam guardando o merge.
+name: agent-core agente
+run-name: "${{ inputs.agente }} #${{ inputs.numero }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      agente:
+        required: true
+        type: choice
+        options: [orquestrador, implementador, revisor, juridico, seguranca, bibliotecario-de-registro]
+      numero:
+        required: true
+        type: string
+      tarefa:
+        required: true
+        type: string
+      chave:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: agent-core-agente-${{ inputs.agente }}-${{ inputs.numero }}
+  cancel-in-progress: false
+
+jobs:
+  agente:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AGENT_CORE_BOT_TOKEN }}
+          fetch-depth: 0
+      - name: Conta e modelo do agente
+        id: agente
+        env:
+          AGENTE: ${{ inputs.agente }}
+          CONTA: ${{ vars.AGENT_CORE_CONTA_AGENTES }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          agente = os.environ["AGENTE"]
+          if not re.fullmatch(r"[a-z-]+", agente):
+              raise SystemExit("agente inválido")
+          manifesto = json.load(open(".claude/agent-core.json", encoding="utf-8"))
+          modelo = manifesto["agentes"][agente]["modelo"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"modelo={modelo}\n")
+          PY
+          git config user.name "$CONTA"
+          git config user.email "$CONTA@users.noreply.github.com"
+      - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_CORE_BOT_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.AGENT_CORE_BOT_TOKEN }}
+          claude_args: >-
+            --model ${{ steps.agente.outputs.modelo }}
+            --max-turns 200
+            --allowedTools Bash,Read,Edit,Write,Glob,Grep
+          prompt: |
+            Você roda no GitHub Actions, acionado pelo despachante do agent-core, no repositório ${{ github.repository }}.
+
+            Aja como o agente `${{ inputs.agente }}`: leia `.claude/agents/${{ inputs.agente }}.md` inteiro antes de
+            começar e siga as regras de comportamento, os formatos e as permissões dele, e o `config.md` do projeto.
+
+            Tarefa: ${{ inputs.tarefa }}
+
+            Regras deste modo:
+            - Ninguém acompanha esta sessão: não faça perguntas. O que a ficha manda levar ao dono vai para o
+              bloco "Sua vez" da issue mãe, e o dono é marcado como responsável.
+            - Não acione outros agentes: o despachante faz isso a partir do que você publicar no GitHub.
+            - O despachante já registrou a linha "Execução:" na issue mãe (chave ${{ inputs.chave }}); não
+              registre outra.
+            - Use `gh` sempre com `-R ${{ github.repository }}`.

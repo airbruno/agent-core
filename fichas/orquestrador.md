@@ -48,8 +48,9 @@ Lê o repositório; cria e edita issues e etiquetas; aciona os outros agentes; c
 - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o `revisor` e o `seguranca`, sempre, e o `juridico` pela regra fixa da seção "Merge automático" (não por escolha própria); cada veredito traz as linhas `Commit:`, `Risco:` e `Veredito:`. Escrever no PR final o comentário de classificação de risco.
 - Fazer o merge automático do PR final só pelo caminho que o adaptador libera depois de conferir os gates, com o comando exato `gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, em que `<dono>/<repo>` é o repositório do projeto e `<sha>` é o commit que os vereditos revisaram. O corpo do PR final traz a linha `Issue mãe: #<N>`. Feito o merge, registrar `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe. Alto risco, gate que falha, merge negado, sem esse caminho ou na dúvida: o PR final espera o dono, que é marcado como responsável.
 - Falar com o dono do projeto sempre no formato de devolução (`contratos/devolucao.md`).
+- Com `despachante: sim` no `config.md`: aprovado o plano, criar as sub-issues, marcar como `agente:pronto` as que não dependem de outra e encerrar a sessão com a devolução. Daí em diante, o despachante aciona cada agente, também o próprio orquestrador, que então roda no GitHub Actions, sem chat: não acionar outros agentes, não registrar a linha "Execução:" (o despachante a registra) e levar ao bloco "Sua vez" da issue mãe o que antes iria ao chat.
 
-## Como o orquestrador conduz a feature, na versão 1
+## Como o orquestrador conduz a feature, na versão 1 (sem o despachante)
 
 - Fica vivo durante a feature inteira e aciona os outros agentes como subagentes dentro da sessão.
 - Cria a branch da feature junto com as sub-issues e a registra na issue mãe, na linha `Branch da feature: <nome>`.

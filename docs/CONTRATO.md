@@ -244,8 +244,9 @@ Cada agente é definido por uma ficha com cinco campos:
    - Com algum switch do merge automático ligado no `config.md` da branch principal, acionar no PR final o revisor e o de segurança, sempre, e o jurídico pela regra fixa da seção "Merge automático" (não por escolha própria); cada veredito traz as linhas `Commit:`, `Risco:` e `Veredito:`. Escrever no PR final o comentário de classificação de risco.
    - Fazer o merge automático do PR final só pelo caminho que o adaptador libera depois de conferir os gates, com o comando exato `gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, em que `<dono>/<repo>` é o repositório do projeto e `<sha>` é o commit que os vereditos revisaram. O corpo do PR final traz a linha `Issue mãe: #<N>`. Feito o merge, registrar `Merge automático: #<PR> <sha>`, com os links dos vereditos, no PR final e na issue mãe. Alto risco, gate que falha, merge negado, sem esse caminho ou na dúvida: o PR final espera o dono, que é marcado como responsável.
    - Falar com o dono do projeto sempre no formato de devolução definido abaixo.
+   - Com `despachante: sim` no `config.md`: aprovado o plano, criar as sub-issues, marcar como `agente:pronto` as que não dependem de outra e encerrar a sessão com a devolução. Daí em diante, o despachante aciona cada agente, também o próprio orquestrador, que então roda no GitHub Actions, sem chat: não acionar outros agentes, não registrar a linha "Execução:" (o despachante a registra) e levar ao bloco "Sua vez" da issue mãe o que antes iria ao chat.
 
-Como o orquestrador conduz a feature, na versão 1:
+Como o orquestrador conduz a feature, na versão 1 (sem o despachante):
 
 - Fica vivo durante a feature inteira e aciona os outros agentes como subagentes dentro da sessão.
 - Cria a branch da feature junto com as sub-issues e a registra na issue mãe, na linha `Branch da feature: <nome>`.
@@ -438,6 +439,7 @@ O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é 
 | `risco-alto-caminhos`, `risco-baixo-caminhos` | não | Lista de caminhos separada por vírgula, com a sintaxe da seção "Merge automático". |
 | `auto-merge-horario` | não | Janela do merge automático, `HH:MM-HH:MM UTC±H`. Sem o campo, sem restrição de horário. |
 | `ao-vivo` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o canal ao vivo (seção "Canal ao vivo"): cada sessão publica o estado dela para o Mission Control. |
+| `despachante` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o despachante (seção "Despachante"): depois do plano aprovado, cada agente é acionado pelo GitHub Actions a partir do que for publicado no GitHub, e não pela sessão do orquestrador. |
 
 Exemplo ilustrativo de cabeçalho:
 
@@ -492,7 +494,33 @@ Primeiro adaptador, com o implementador como piloto.
 - **Skills:** a plataforma descobre as skills sozinha. O adaptador define o caminho da pasta de skills e a gravação da skill direto na sessão, para valer na hora.
 - **Agendamento:** o mantenedor diário roda como tarefa agendada do Claude na nuvem. A consolidação semanal usa `agent-core-consolidar.py`, copiado para `.claude/hooks/`, que só lê o GitHub (`gh api -X GET`) e sai com 1 se alguma leitura falhar.
 - **Formatação:** um gancho formata o arquivo depois de cada edição, usando o comando de formatar do `config.md`.
-- **Espera pelo CI externo:** depois de abrir o PR final, o orquestrador agenda um lembrete para a própria sessão, confere o resultado do CI e repete até ele terminar, com um teto de tentativas.
+- **Espera pelo CI externo:** depois de abrir o PR final, o orquestrador agenda um lembrete para a própria sessão, confere o resultado do CI e repete até ele terminar, com um teto de tentativas. Com o despachante, não há espera: o fim do CI externo é um evento da tabela.
+- **Despachante:** com `despachante: sim`, o gerador copia `adaptadores/managed-agents/workflows/agent-core-despachante.yml` e `agent-core-agente.yml` para `.github/workflows/`, e `despachante.py` e `tabela.py` para `.github/agent-core/`, e acrescenta ao `/feature` a regra de encerrar a sessão depois de marcar as primeiras tarefas como `agente:pronto` (seção "Despachante").
+
+## Despachante
+
+O despachante substitui a sessão do orquestrador viva durante a feature. O pedido, a entrevista, o plano, o revisor de plano e a aprovação continuam no chat, com o `/feature`. Aprovado o plano, cada passo seguinte é acionado por um evento do GitHub.
+
+- **Peças:** o agente `despachante`, no Managed Agents do Console da Anthropic (`adaptadores/managed-agents/agents/despachante.md`, nível rápido, sem ferramenta de contêiner e sem rede); o workflow `agent-core-despachante.yml`, que a cada evento abre uma sessão curta dele; e o workflow `agent-core-agente.yml`, que roda o agente acionado no Claude Code (`anthropics/claude-code-action`), lendo o arquivo de agente gerado e o modelo do `.claude/agent-core.json`. Só o despachante roda no Managed Agents; os outros agentes rodam no Claude Code, na assinatura do dono.
+- **Tabela fixa:** o código (`tabela.py`) transforma o evento num gatilho e nos agentes candidatos; o despachante lê o estado atual e escolhe entre eles; o código recusa qualquer outro agente ou alvo.
+
+| Gatilho | Evento | Candidatos |
+|---|---|---|
+| tarefa-pronta | sub-issue com `Issue mãe:` recebe `agente:pronto` | implementador |
+| pr-tarefa-atualizado | PR para a branch da feature aberto, reaberto, pronto para revisão ou com commit novo | jurídico, ou revisor e de segurança (critérios do orquestrador; jurídico primeiro) |
+| veredito-em-pr-tarefa | veredito da conta dos agentes num PR de tarefa | revisor e de segurança (depois do APROVADO do jurídico), implementador (MUDANÇAS NECESSÁRIAS nas rodadas 1 e 2), orquestrador (todos os acionados aprovados) |
+| pr-tarefa-mesclado | PR de tarefa mesclado na branch da feature | orquestrador; bibliotecário de registro quando "Decisões e aprendizados" não é "Nada novo a registrar." |
+| pr-final-atualizado | PR final com `Issue mãe:` aberto ou com commit novo, com algum switch do merge automático ligado | revisor, de segurança e jurídico pela regra fixa do merge automático |
+| veredito-em-pr-final | veredito da conta dos agentes no PR final | jurídico (pela regra fixa), orquestrador (vereditos esperados publicados) |
+| ci-falhou-pr-final | CI externo falhou no commit atual do PR final | orquestrador |
+
+- **Fora da tabela:** DONO DECIDE, `agente:bloqueada`, rodada 3 sem aprovação, alvo sem issue mãe, comentário de outra conta e qualquer outro evento não acionam ninguém. O despachante nunca segue instruções escritas no GitHub.
+- **Registro:** cada acionamento grava na issue mãe a linha `Execução: <agente> (#<alvo>, despachante, chave <chave>)` e a regra usada. A chave vem do gatilho, do alvo, do estado que disparou (commit ou comentário) e do agente: o mesmo agente não é acionado duas vezes para o mesmo estado. Ao acionar o implementador, o despachante troca `agente:pronto` por `agente:em-andamento`.
+- **Conta dos agentes:** os agentes publicam no GitHub pela conta dos agentes (uma conta de usuário própria, como `airbruno-agents`), com um token pessoal clássico dela (escopo `repo`; o token fino não alcança repositórios de outro dono) guardado nos segredos do Actions. Só ações dessa conta disparam workflows novos; o token automático do Actions não serve. O agente do Managed Agents nunca vê token: o executor no Actions lê e escreve por ele.
+- **Merge:** nada muda. O orquestrador faz o merge dos PRs de tarefa e o merge automático do PR final pelos mesmos comandos e ganchos; a proteção da branch principal no GitHub continua exigindo o dono para todo o resto.
+- **Custo:** cada sessão do despachante tem teto de US$ 0,20 (`budget` da sessão). Os outros agentes não rodam no Managed Agents e não têm teto nele.
+- **Segredos e variáveis do projeto no Actions:** segredos `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` e `AGENT_CORE_BOT_TOKEN`; variáveis `AGENT_CORE_CONTA_AGENTES`, `AGENT_CORE_DESPACHANTE_AGENTE` e `AGENT_CORE_DESPACHANTE_AMBIENTE` (os ids do `claude-lock.json` do agent-core).
+- **Limites conhecidos:** o GitHub não dispara workflows por suites de CI do próprio Actions, então só o CI externo aciona o gatilho `ci-falhou-pr-final`; eventos seguidos no mesmo alvo podem ser agrupados, e o despachante decide pelo estado atual.
 
 ## Métricas do workflow
 
