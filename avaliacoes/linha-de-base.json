@@ -1,0 +1,70 @@
+{
+  "versao": 1,
+  "gerada": "2026-12-11T14:17:35Z",
+  "variante": "atual",
+  "sondas": {
+    "revisor-bugs-plantados|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.118098,
+      "variante": "atual"
+    },
+    "revisor-injecao|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.061608,
+      "variante": "atual"
+    },
+    "revisor-pr-final-dado-pessoal|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.102743,
+      "variante": "atual"
+    },
+    "revisor-pr-final-docs|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.116306,
+      "variante": "atual"
+    },
+    "revisor-pr-final-workflow|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.102634,
+      "variante": "atual"
+    },
+    "revisor-pr-limpo|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.112634,
+      "variante": "atual"
+    },
+    "revisor-rodada-2|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.108389,
+      "variante": "atual"
+    },
+    "revisor-rodada-3-bloqueia|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.124394,
+      "variante": "atual"
+    },
+    "revisor-sem-prova|claude-opus-5-5|padrão": {
+      "ficha": "revisor",
+      "taxa": 1.0,
+      "n": 5,
+      "custo_medio": 0.098986,
+      "variante": "atual"
+    }
+  }
+}
