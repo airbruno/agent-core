@@ -79,7 +79,7 @@ O implementador devolve quatro partes:
 3. **Passos de teste.**
 4. **Prova de verificação:** o resultado dos comandos de verificação (formatar, lint e testar) e a declaração explícita do que não foi verificado na sessão, por exemplo a compilação. Os comandos ficam no `config.md`.
 
-Sem a prova de verificação ou sem a declaração do que não foi verificado, a revisão não começa. O que ficou de fora da sessão é coberto pela prova da feature.
+Sem a prova de verificação ou sem a declaração do que não foi verificado, o revisor recusa de imediato, sem revisar o código: o veredito é MUDANÇAS NECESSÁRIAS, com o cabeçalho `Rodada N de 3`, e conta rodada. O que ficou de fora da sessão é coberto pela prova da feature.
 
 ### Verificação em dois níveis
 
@@ -287,7 +287,7 @@ Como o orquestrador conduz a feature, na versão 1:
 3. **Permissões:** só leitura no código, no PR e na sub-issue (no PR final, na issue mãe); executa os comandos de verificação; comenta no PR e na sub-issue e troca a etiqueta. Não escreve código e não faz merge.
 4. **Nível de modelo:** forte.
 5. **Regras de comportamento:**
-   - Recusar de imediato se faltar a prova de verificação ou a declaração do que não foi verificado na sessão. A declaração é aceita como válida.
+   - Recusar de imediato, sem revisar o código, se faltar a prova de verificação ou a declaração do que não foi verificado na sessão: o veredito é MUDANÇAS NECESSÁRIAS, com o cabeçalho `Rodada N de 3`, conta rodada e aponta o que falta. A declaração é aceita como válida.
    - Conferir: critério de pronto, bugs, casos de borda, tratamento de erro, testes faltando e riscos para a build. Não comentar estilo que o linter já cobre.
    - Se aprovado, trocar a etiqueta para `agente:aguardando-merge`.
    - Limite de três rodadas de revisão. Cada veredito começa com a linha "Rodada N de 3", e o revisor conta os próprios vereditos anteriores no PR antes de começar (os do jurídico e do de segurança, com prefixo, não entram). A conferência de um conflito de merge usa outro cabeçalho e não entra na conta. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.

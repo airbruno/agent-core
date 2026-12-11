@@ -11,7 +11,7 @@ O implementador devolve quatro partes:
 3. **Passos de teste.**
 4. **Prova de verificação:** o resultado dos comandos de verificação (formatar, lint e testar) e a declaração explícita do que não foi verificado na sessão, por exemplo a compilação. Os comandos ficam no `config.md`.
 
-Sem a prova de verificação ou sem a declaração do que não foi verificado, a revisão não começa. O que ficou de fora da sessão é coberto pela prova da feature.
+Sem a prova de verificação ou sem a declaração do que não foi verificado, o revisor recusa de imediato, sem revisar o código: o veredito é MUDANÇAS NECESSÁRIAS, com o cabeçalho `Rodada N de 3`, e conta rodada. O que ficou de fora da sessão é coberto pela prova da feature.
 
 ## Destino do PR
 
