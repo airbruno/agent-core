@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "origin": {
+    "base_url": "https://api.anthropic.com",
+    "organization_id": "7696522a-a8d6-458f-9004-22ab8beb1640",
+    "workspace_id": "wrkspc_01Y4MUoWPX1D5BpCyzJrgpTj"
+  },
+  "resources": {
+    "./agents/despachante.md": {
+      "kind": "agent",
+      "id": "agent_0188cDUeYNK2kX31z5kjzKaS",
+      "version": "1",
+      "hash": "91f810f564d278bf3e779a2f289e9ca7",
+      "stamp": "1"
+    },
+    "./environments/despachante.yaml": {
+      "kind": "environment",
+      "id": "env_01JVnBEkwavsN9SZX37gc1df",
+      "hash": "d6280ae11a8ebac55f52baedcebd91a1",
+      "stamp": "2026-12-11T18:43:53.063618Z"
+    }
+  }
+}

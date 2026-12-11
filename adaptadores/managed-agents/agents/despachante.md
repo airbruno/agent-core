@@ -31,7 +31,7 @@ tools:
           type: string
           enum: [orquestrador, implementador, revisor, juridico, seguranca, bibliotecario-de-registro]
         numero: {type: integer, description: Número do alvo do gatilho.}
-        regra: {type: string, description: A regra da tabela que justifica o acionamento, em uma frase.}
+        regra: {type: string, description: "A regra da tabela que justifica o acionamento, em uma frase."}
       required: [agente, numero, regra]
     permission_policy: {type: always_allow}
 ---
