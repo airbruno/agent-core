@@ -76,7 +76,9 @@ class TestFichas(unittest.TestCase):
             for p in ["ler:pr-final", "ler:issue-mae", "comentar:pr-final"]:
                 self.assertIn(p, fichas[nome]["permitido"], nome)
             self.assertIn("Revisão do PR final", fichas[nome]["corpo"], nome)
-        self.assertIn("Risco: baixo|médio|alto", fichas["orquestrador"]["corpo"])
+        self.assertIn("Tópicos: nenhum|<tópicos>", fichas["orquestrador"]["corpo"])
+        for nome in ["revisor", "seguranca", "juridico", "orquestrador", "revisor-de-plano"]:
+            self.assertNotIn("Risco:", fichas[nome]["corpo"], nome)
 
     def test_vereditos_do_pr_final_com_linha_fixa(self):
         fichas = {f["agente"]: f for f in gerar.ler_fichas()}
@@ -85,10 +87,10 @@ class TestFichas(unittest.TestCase):
         self.assertIn("`Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`", fichas["juridico"]["corpo"])
         self.assertIn("`Jurídico: sim|não`", fichas["revisor"]["corpo"])
 
-    def test_revisor_de_plano_confere_risco_e_divisao(self):
+    def test_revisor_de_plano_confere_topicos_e_divisao(self):
         corpo = {f["agente"]: f for f in gerar.ler_fichas()}["revisor-de-plano"]["corpo"]
-        self.assertIn("linha `Risco:`", corpo)
-        self.assertIn("ficar abaixo de um limite", corpo)
+        self.assertIn("linha `Tópicos:`", corpo)
+        self.assertIn("tirar uma parte de um tópico", corpo)
 
 
 class TestEsforco(unittest.TestCase):
@@ -181,40 +183,51 @@ class TestConfig(unittest.TestCase):
 
     def test_campos_do_merge_automatico(self):
         cfg, _ = gerar.ler_config(self.escrever(
-            self.BASE + "arquivos-de-risco: package-lock.json\nauto-merge-baixo: sim\nauto-merge-medio: sim\n"
-            "risco-alto-caminhos: package-lock.json, functions/**, src/features/*/pagamento.ts\n"
-            "risco-baixo-caminhos: docs/, docs/**/*.md, README.md\nauto-merge-horario: 22:00-06:00 UTC-3\n"))
-        self.assertEqual(cfg["auto-merge-baixo"], "sim")
-        self.assertEqual(cfg["auto-merge-medio"], "sim")
-        self.assertEqual(cfg["risco-alto-caminhos"], ["package-lock.json", "functions/**", "src/features/*/pagamento.ts"])
-        self.assertEqual(cfg["risco-baixo-caminhos"], ["docs/", "docs/**/*.md", "README.md"])
+            self.BASE + "arquivos-de-risco: package-lock.json\nauto-merge: sim\n"
+            "caminhos-financeiro: functions/**, src/features/*/pagamento.ts\ncaminhos-dependencias: package-lock.json\n"
+            "caminhos-texto: docs/, docs/**/*.md, README.md\nauto-merge-horario: 22:00-06:00 UTC-3\n"))
+        self.assertEqual(cfg["auto-merge"], "sim")
+        self.assertEqual(cfg["caminhos-financeiro"], ["functions/**", "src/features/*/pagamento.ts"])
+        self.assertEqual(cfg["caminhos-dependencias"], ["package-lock.json"])
+        self.assertEqual(cfg["caminhos-texto"], ["docs/", "docs/**/*.md", "README.md"])
         self.assertEqual(cfg["auto-merge-horario"], "22:00-06:00 UTC-3")
         for horario in ["08:00-20:00 UTC", "00:00-23:59 UTC+14", "09:30-18:00 UTC-12"]:
             gerar.ler_config(self.escrever(self.BASE + f"auto-merge-horario: {horario}\n"))
-        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "auto-merge-baixo: nao\nauto-merge-medio: nao\n"))
-        self.assertEqual(cfg["auto-merge-medio"], "nao")
+        for valor in ["nao", "texto"]:
+            cfg, _ = gerar.ler_config(self.escrever(self.BASE + f"auto-merge: {valor}\n"))
+            self.assertEqual(cfg["auto-merge"], valor)
+        for topico in gerar.TOPICOS:
+            cfg, _ = gerar.ler_config(self.escrever(self.BASE + f"auto-merge: sim\ncaminhos-{topico}: src/x/\n"))
+            self.assertEqual(cfg[f"caminhos-{topico}"], ["src/x/"])
+
+    def test_recusa_campos_da_regra_antiga_com_a_migracao(self):
+        for campo, novo in [("auto-merge-baixo: sim", "auto-merge: texto"), ("auto-merge-medio: sim", "auto-merge: sim"),
+                            ("risco-alto-caminhos: src/", "caminhos-<tópico>"),
+                            ("risco-baixo-caminhos: docs/", "caminhos-texto")]:
+            with self.assertRaisesRegex(gerar.ErroGerador, f"regra antiga.*{re.escape(novo)}", msg=campo):
+                gerar.ler_config(self.escrever(self.BASE + campo + "\n"))
 
     def test_recusa_campos_do_merge_automatico(self):
         casos = [
-            ("auto-merge-baixo: Sim\n", "'sim' ou 'nao'"),
-            ("auto-merge-baixo: não\n", "'sim' ou 'nao'"),
-            ("auto-merge-baixo:\n", "'sim' ou 'nao'"),
-            ("auto-merge-medio: true\n", "'sim' ou 'nao'"),
-            ("auto-merge-medio: sim\nrisco-alto-caminhos: functions/**\n", "exige auto-merge-baixo: sim"),
-            ("auto-merge-baixo: sim\nauto-merge-medio: sim\n", "risco-alto-caminhos não vazia"),
-            ("auto-merge-baixo: sim\nauto-merge-medio: sim\narquivos-de-risco: a.lock, b.lock\n"
-             "risco-alto-caminhos: a.lock\n", "inclua os arquivos-de-risco: b.lock"),
-            ("risco-baixo-caminhos: **\n", "amplo demais"),
-            ("risco-baixo-caminhos: *\n", "amplo demais"),
-            ("risco-baixo-caminhos: *.md\n", "amplo demais"),
-            ("risco-baixo-caminhos: docs, **/*.md\n", "amplo demais"),
-            ("risco-alto-caminhos: /etc/x\n", "caminho fora do formato"),
-            ("risco-alto-caminhos: ../fora\n", "caminho fora do formato"),
-            ("risco-alto-caminhos: a//b\n", "caminho fora do formato"),
-            ("risco-alto-caminhos: src/**.ts\n", "caminho fora do formato"),
-            ("risco-alto-caminhos: src/?.ts\n", "caminho fora do formato"),
-            ("risco-baixo-caminhos: docs/{a,b}\n", "caminho fora do formato"),
-            ("risco-alto-caminhos: a\\b\n", "caminho fora do formato"),
+            ("auto-merge: Sim\n", "'nao', 'texto' ou 'sim'"),
+            ("auto-merge: não\n", "'nao', 'texto' ou 'sim'"),
+            ("auto-merge:\n", "'nao', 'texto' ou 'sim'"),
+            ("auto-merge: medio\n", "'nao', 'texto' ou 'sim'"),
+            ("auto-merge: sim\n", "ao menos um campo caminhos-<tópico>"),
+            ("auto-merge: sim\ncaminhos-texto: docs/\n", "ao menos um campo caminhos-<tópico>"),
+            ("caminhos-financeiros: src/\n", "campo desconhecido"),
+            ("caminhos-saude: src/\n", "campo desconhecido"),
+            ("caminhos-texto: **\n", "amplo demais"),
+            ("caminhos-texto: *\n", "amplo demais"),
+            ("caminhos-texto: *.md\n", "amplo demais"),
+            ("caminhos-texto: docs, **/*.md\n", "amplo demais"),
+            ("caminhos-financeiro: /etc/x\n", "caminho fora do formato"),
+            ("caminhos-financeiro: ../fora\n", "caminho fora do formato"),
+            ("caminhos-dados-pessoais: a//b\n", "caminho fora do formato"),
+            ("caminhos-financeiro: src/**.ts\n", "caminho fora do formato"),
+            ("caminhos-financeiro: src/?.ts\n", "caminho fora do formato"),
+            ("caminhos-texto: docs/{a,b}\n", "caminho fora do formato"),
+            ("caminhos-efeito-externo: a\\b\n", "caminho fora do formato"),
             ("auto-merge-horario: 8:00-20:00 UTC-3\n", "HH:MM-HH:MM UTC"),
             ("auto-merge-horario: 08:00-24:00 UTC\n", "HH:MM-HH:MM UTC"),
             ("auto-merge-horario: 08:00-20:00\n", "HH:MM-HH:MM UTC"),
@@ -223,32 +236,38 @@ class TestConfig(unittest.TestCase):
             ("auto-merge-horario: 08:00-08:00 UTC\n", "início e fim iguais"),
         ]
         for extra, motivo in casos:
-            with self.assertRaisesRegex(gerar.ErroGerador, motivo, msg=extra):
+            with self.assertRaisesRegex(gerar.ErroGerador, re.escape(motivo), msg=extra):
                 gerar.ler_config(self.escrever(self.BASE + extra))
 
-    def test_recusa_caminho_baixo_na_lista_fixa(self):
+    def test_recusa_caminho_de_texto_na_lista_fixa(self):
         for caminho in [".claude/", ".Claude/skills/x.md", "docs/.claude/", ".github/**/*.md", "CLAUDE.md",
                         "docs/Agents.md", ".mcp.json", "config.md", "ci_scripts/", "app/ci_scripts/notas.md",
                         ".husky/", ".githooks/", ".vscode/", ".devcontainer/", ".gitattributes", ".gitmodules",
                         ".npmrc", ".agent-core/", "docs/requirements-dev.txt", "docs/constraints.txt",
                         "docs/CMakeLists.txt"]:
-            with self.assertRaisesRegex(gerar.ErroGerador, "lista fixa de alto risco|manifesto", msg=caminho):
-                gerar.ler_config(self.escrever(self.BASE + f"risco-baixo-caminhos: {caminho}\n"))
-        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "risco-baixo-caminhos: docs/, docs/config.md, notas/\n"))
-        self.assertEqual(cfg["risco-baixo-caminhos"], ["docs/", "docs/config.md", "notas/"])
+            with self.assertRaisesRegex(gerar.ErroGerador, "lista fixa do tópico governanca-dos-agentes|manifesto",
+                                        msg=caminho):
+                gerar.ler_config(self.escrever(self.BASE + f"caminhos-texto: {caminho}\n"))
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "caminhos-texto: docs/, docs/config.md, notas/\n"))
+        self.assertEqual(cfg["caminhos-texto"], ["docs/", "docs/config.md", "notas/"])
 
     def test_contrato_traz_a_lista_fixa_e_o_exemplo_novo(self):
         raiz = ADAPTADOR.parent.parent
         contrato = (raiz / "docs" / "CONTRATO.md").read_text(encoding="utf-8")
-        secao = contrato.split("Lista fixa de alto risco", 1)[1].split("\n\n", 2)[1]
+        secao = contrato.split("Lista fixa do tópico governanca-dos-agentes", 1)[1].split("\n\n", 2)[1]
         for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
             self.assertIn(nome, secao, nome)
         resultado = (raiz / "contratos" / "resultado.md").read_text(encoding="utf-8")
         for nome in gerar.FIXA_PASTAS + gerar.FIXA_ARQUIVOS_EM_QUALQUER_PASTA + gerar.FIXA_ARQUIVOS_NA_RAIZ:
             self.assertIn(nome, resultado, nome)
         exemplo = contrato.split("Exemplo ilustrativo de cabeçalho", 1)[1].split("```", 2)[1]
-        for campo in ["auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos"]:
+        for campo in ["auto-merge", "caminhos-texto", "caminhos-financeiro"]:
             self.assertIn(f"\n{campo}: ", exemplo, campo)
+        for campo in gerar.CAMPOS_ANTIGOS:
+            self.assertNotIn(f"\n{campo}: ", exemplo, campo)
+        # A lista de tópicos do contrato é a do gerador, na mesma ordem.
+        lista = contrato.split("### Tópicos sensíveis", 1)[1].split("\n### ", 1)[0]
+        self.assertEqual(re.findall(r"^\| `([a-z-]+)` \|", lista, re.M), gerar.TOPICOS)
         # auto-merge-horario fica sem uso (decisão do dono, #9): o exemplo não o sugere.
         self.assertNotIn("\nauto-merge-horario: ", exemplo)
 
@@ -344,11 +363,12 @@ class TestGeracao(unittest.TestCase):
 
     def test_campos_do_merge_automatico_nao_mudam_a_geracao(self):
         exemplo = (self.proj / "config.md").read_text()
-        self.assertIn("auto-merge-baixo: nao\n", exemplo)
+        self.assertIn("auto-merge: nao\n", exemplo)
         com = self.rodar()
         sem_texto = "".join(l for l in exemplo.splitlines(keepends=True)
-                            if not l.startswith(("auto-merge-", "risco-alto-caminhos:", "risco-baixo-caminhos:")))
+                            if not l.startswith(("auto-merge", "caminhos-")))
         self.assertNotIn("auto-merge", sem_texto)
+        self.assertNotIn("caminhos-", sem_texto)
         (self.proj / "config.md").write_text(sem_texto)
         sem = self.rodar()
         self.assertEqual(com, sem)

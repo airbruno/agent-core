@@ -76,9 +76,9 @@ class TestClassificar(unittest.TestCase):
         final = pr(base="main", corpo="Issue mãe: #1")
         ev = {"action": "synchronize", "pull_request": final}
         self.assertIsNone(tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\n"))
-        g = tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\nauto-merge-baixo: sim\n")
+        g = tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\nauto-merge: texto\n")
         self.assertEqual(g["gatilho"], "pr-final-atualizado")
-        cfg_corpo = "projeto: x\n\nauto-merge-baixo: sim\n"  # fora do cabeçalho não vale
+        cfg_corpo = "projeto: x\n\nauto-merge: texto\n"  # fora do cabeçalho não vale
         self.assertIsNone(tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal=cfg_corpo))
 
     def test_pr_mesclado_bibliotecario_so_com_decisoes(self):

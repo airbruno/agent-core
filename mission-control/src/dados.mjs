@@ -31,7 +31,7 @@ export const GRUPOS = [
     { id: 'parcela-espera-dono', rotulo: 'Lead time gasto esperando você', unidade: 'fracao', melhor: 'menor' },
     { id: 'espera-pelo-dono', rotulo: 'Tempo de espera por você', unidade: 'horas', melhor: 'menor', p90: true },
     { id: 'chamadas-por-feature', rotulo: 'Chamadas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
-    { id: 'merge-automatico', rotulo: 'Entregas pelo merge automático', unidade: 'fracao', melhor: 'maior', detalhe: 'nivel' },
+    { id: 'merge-automatico', rotulo: 'Entregas pelo merge automático', unidade: 'fracao', melhor: 'maior', detalhe: 'topico' },
     { id: 'fila-sua-vez', rotulo: 'Fila esperando você', unidade: 'inteiro', melhor: 'menor', tendencia: false, detalhe: 'acao' },
     { id: 'item-mais-antigo', rotulo: 'Item mais antigo na fila', unidade: 'horas', melhor: 'menor', tendencia: false },
   ] },
@@ -146,7 +146,7 @@ export function avaliarMeta(def, valor, meta) {
 }
 
 // Estados de feature em que o próximo passo é do dono do projeto.
-const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'alto-risco', 'bloqueada'];
+const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'topico-sensivel', 'bloqueada'];
 // Feature já entregue: aparece na lista, mas não conta como em andamento.
 const FEATURE_ENTREGUE = ['mesclado-automaticamente'];
 
@@ -193,12 +193,12 @@ const TIPOS_ATENCAO = tabela({
   'revisao-sem-veredito': 'Revisão sem veredito',
   'ci-demorado': 'CI demorado',
 });
-const ROTULO_NIVEL = tabela({ 'baixo': 'Risco baixo', 'médio': 'Risco médio', 'alto': 'Risco alto' });
+const ROTULO_TOPICO = tabela({ 'nenhum': 'Sem tópico sensível', 'ilegivel': 'Tópico não lido' }); // os demais mostram o nome do tópico
 const ESTADOS_FEATURE = tabela({
   'em-andamento': ['Em andamento', 'ok'],
   'aguardando-plano': ['Plano aguardando a sua aprovação', 'atencao'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
-  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
+  'topico-sensivel': ['Tópico sensível, aguardando o seu merge', 'atencao'],
   'bloqueada': ['Bloqueada', 'erro'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
   'mesclado-automaticamente': ['Mesclado automaticamente', 'ok'],
@@ -207,7 +207,7 @@ const ESTADOS_PR = tabela({
   'em-revisao': ['Em revisão', 'ok'],
   'aprovado': ['Aprovado', 'ok'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
-  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
+  'topico-sensivel': ['Tópico sensível, aguardando o seu merge', 'atencao'],
   'prova-pendente': ['Prova da feature em andamento', 'atencao'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
 });
@@ -519,7 +519,7 @@ function montarGrupos(metricas, nomeProjeto, umProjeto, metas = METAS, dias = 7)
             rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
               : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo)
                 : def.detalhe === 'agente' ? nomeDoAgente(d.rotulo)
-                  : def.detalhe === 'nivel' ? (ROTULO_NIVEL[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
+                  : def.detalhe === 'topico' ? (ROTULO_TOPICO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
             valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
           })),
         };

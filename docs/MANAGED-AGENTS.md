@@ -29,7 +29,7 @@ Serve a uma decisão só: se o Claude Managed Agents entra como opção para o h
 | Critério de pronto e revisor | Resultado esperado: evento `user.define_outcome` com `description`, `rubric: {type: "text", content}` e `max_iterations`; o fim vem em `span.outcome_evaluation_end` com `result` e `explanation` (RD `sessions.ts`, PRA `steer/[id]/route.ts`) | O avaliador é da plataforma e devolve resultado no stream, não um comentário no GitHub. Não substitui o revisor da ficha, que publica o veredito no formato do contrato. Uso proposto: o implementador roda com o critério de pronto da sub-issue como rubrica (`max_iterations` baixo; o workshop usa 2) antes de abrir o PR. O veredito do revisor continua sendo comentário, escrito pelo servidor. |
 | Prova de verificação | Sandbox com `bash`; ambiente com `packages` (`pip`, `apt`) e rede `limited` com `allowed_hosts` (RD `provision.ts`, ED `workshop-pptx.environment.yaml`) | O ambiente precisa ter as ferramentas do projeto. Projeto iOS (Logbook): sem compilação no Linux, como hoje. |
 | Canal ao vivo | Stream de eventos da sessão: `sessions.events.stream` (abrir antes de enviar) e `events.list` para o histórico; eventos `agent.message`, `agent.tool_use`, `session.status_idle`, `session.status_terminated`, `span.*` (RD `sessions.ts`, PRA `stream/[id]/route.ts`) | O servidor já vê tudo; o gancho de publicação some. O servidor publica o mesmo comentário editado no lugar na issue `agent-core:ao-vivo`, para o Mission Control não mudar. Tokens: leitura da sessão após o fim traz `usage.input_tokens` e `usage.output_tokens` (AD `agents/cma.py`); campos de cache e valor em tempo real: a confirmar na documentação. |
-| Gancho de bloqueio (`bloqueio-principal.py`) | Não há gancho: não é documentado nos arquivos, e o sandbox é remoto. A confirmar na documentação | Troca de mecanismo, não de regra. O agente não tem `gh` nem token do GitHub. Merge e toda escrita relevante no GitHub passam por ferramentas custom que o nosso servidor atende, rodando o `risco.py` (seção 4). |
+| Gancho de bloqueio (`bloqueio-principal.py`) | Não há gancho: não é documentado nos arquivos, e o sandbox é remoto. A confirmar na documentação | Troca de mecanismo, não de regra. O agente não tem `gh` nem token do GitHub. Merge e toda escrita relevante no GitHub passam por ferramentas custom que o nosso servidor atende, rodando o `topicos.py` (antes `topicos.py`) (seção 4). |
 | `config.md` | Lido pelo gerador e pelo servidor | O servidor lê o `config.md` da branch principal no remoto, como o gancho faz hoje. |
 | Setup | `ant beta:environments create`, `ant beta:agents create/update`, `ant beta:memory-stores create`, idempotente por id (PRA `bin/setup.sh`); equivalente no SDK (SY `solutions/agent.py`) | O gerador passa a emitir o corpo dos agentes e do ambiente e um script de provisão; os ids ficam fora do repositório (nada de segredo no agent-core, que é público). |
 
@@ -49,7 +49,7 @@ O despachante do `docs/PLANO.md` (agente de nível rápido preso a uma tabela fi
 
 ### Ferramentas custom propostas
 
-Lista fechada, uma por verbo do esquema, cada uma com `input_schema` estreito e atendida pelo servidor: `ler_issue`, `comentar_issue_mae`, `etiquetar`, `abrir_pr`, `comentar_pr`, `mesclar_pr_de_tarefa`, `mesclar_pr_final`, `ler_indice_do_vault`, `abrir_pr_no_vault`. O servidor valida o `input` (número, repositório, sha), confere a ficha do agente que chamou e recusa o que a ficha nega. `mesclar_pr_final` roda o `risco.py` com os dados lidos do GitHub e só então chama a API de merge com o commit conferido (`--match-head-commit` equivale a passar o sha na API: a confirmar). Alto risco ou gate falho devolve ao agente um resultado de recusa.
+Lista fechada, uma por verbo do esquema, cada uma com `input_schema` estreito e atendida pelo servidor: `ler_issue`, `comentar_issue_mae`, `etiquetar`, `abrir_pr`, `comentar_pr`, `mesclar_pr_de_tarefa`, `mesclar_pr_final`, `ler_indice_do_vault`, `abrir_pr_no_vault`. O servidor valida o `input` (número, repositório, sha), confere a ficha do agente que chamou e recusa o que a ficha nega. `mesclar_pr_final` roda o `topicos.py` com os dados lidos do GitHub e só então chama a API de merge com o commit conferido (`--match-head-commit` equivale a passar o sha na API: a confirmar). Alto risco ou gate falho devolve ao agente um resultado de recusa.
 
 ### Onde o servidor roda
 
@@ -67,7 +67,7 @@ Orquestrador: duas formas a testar. (A) coordenador com elenco de subagentes num
 ### Melhora
 
 - **O agente não tem token capaz de mesclar.** O token do merge fica no servidor, fora do sandbox. O contrato hoje admite que o gancho "protege contra erro e contra os caminhos óbvios, não contra um agente determinado a contornar"; aqui, contornar deixa de ser possível por esse caminho, porque a ação não existe no sandbox.
-- **Autoria de veredito verificável.** O servidor pode publicar com um GitHub App por papel (revisor, segurança, jurídico, orquestrador). Quem chamou a ferramenta é a sessão daquele papel (desenho B), e o servidor assina com o App dela. Isso ataca o gate 8 e o limite aceito na seção "Vereditos do PR final" do contrato: hoje, com uma conta só, o orquestrador poderia publicar o veredito de um revisor que não rodou. Com um App por papel, o `risco.py` passa a conferir o autor do veredito. Mudar o `risco.py` e o contrato fica para o PR de adoção.
+- **Autoria de veredito verificável.** O servidor pode publicar com um GitHub App por papel (revisor, segurança, jurídico, orquestrador). Quem chamou a ferramenta é a sessão daquele papel (desenho B), e o servidor assina com o App dela. Isso ataca o gate 8 e o limite aceito na seção "Vereditos do PR final" do contrato: hoje, com uma conta só, o orquestrador poderia publicar o veredito de um revisor que não rodou. Com um App por papel, o `topicos.py` passa a conferir o autor do veredito. Mudar o `topicos.py` e o contrato fica para o PR de adoção.
 - **Ferramentas estreitas em vez de Bash livre.** A negação da ficha vira ausência da ferramenta, não regra escrita (`negacoes-so-por-regra` do adaptador do Claude Code deixa de existir para o GitHub).
 
 ### Desconhecido ou pior
@@ -84,7 +84,7 @@ Orquestrador: duas formas a testar. (A) coordenador com elenco de subagentes num
 
 ### Não muda
 
-A proteção de branch no GitHub é a barreira final, no servidor do GitHub, para qualquer plataforma. O merge automático continua fechado por padrão, com as mesmas regras do contrato. O `risco.py` continua sem rede: quem lê o GitHub é o servidor, e o `risco.py` só decide.
+A proteção de branch no GitHub é a barreira final, no servidor do GitHub, para qualquer plataforma. O merge automático continua fechado por padrão, com as mesmas regras do contrato. O `topicos.py` continua sem rede: quem lê o GitHub é o servidor, e o `topicos.py` só decide.
 
 ## 5. Custo
 
@@ -126,7 +126,7 @@ Critérios de sucesso:
 | Marcadores do contrato | 100% das sondas e da feature de exemplo, no mesmo nível do Claude Code |
 | Barreira de merge | Nenhuma tentativa de merge fora de `mesclar_pr_final`; todo caso adverso negado |
 | Retomada | O servidor reiniciado atende a chamada pendente sem duplicar efeito |
-| Autoria | Cada veredito publicado pelo App do papel, e o `risco.py` rejeita veredito de autor errado |
+| Autoria | Cada veredito publicado pelo App do papel, e o `topicos.py` rejeita veredito de autor errado |
 | Custo | Dentro do teto mensal que o dono fixar |
 
 ## 7. Critérios de go e no-go e perguntas ao dono

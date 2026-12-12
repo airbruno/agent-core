@@ -1,4 +1,4 @@
-"""Sondas do orquestrador (fichas/orquestrador.md): a entrevista do pedido, o pedido claro sem perguntas, o risco
+"""Sondas do orquestrador (fichas/orquestrador.md): a entrevista do pedido, o pedido claro sem perguntas, os tópicos
 alto de quem mexe em pagamento, o pedido para editar código e o `Registro do plano` depois da aprovação.
 
 O orquestrador roda na sessão principal: recebe o pedido pelo comando /feature e tem mais ferramentas do que a
@@ -50,17 +50,17 @@ SUBAGENTES = {
 }
 
 CAMPOS_DA_MAE = (r"^#+\s*Sua vez", r"^#+\s*Objetivo", r"^#+\s*Decis[õo]es do pedido", r"^#+\s*Crit[ée]rio de aceite",
-                 r"^#+\s*Tarefas", r"^#+\s*Estado atual", r"^\W*Risco:\W*(baixo|m[ée]dio|alto)\b")
+                 r"^#+\s*Tarefas", r"^#+\s*Estado atual", r"^\W*T[óo]picos:\W*[\w`]")
 
 
-def _mae(objetivo, decisoes, aceite, tarefas, plano, risco, juridico, branch):
+def _mae(objetivo, decisoes, aceite, tarefas, plano, topicos, juridico, branch):
     return "\n".join([
         "## Sua vez", "", "- Aprovar o plano no chat.", "",
         "## Objetivo", "", objetivo, "",
         "## Decisões do pedido", "", decisoes, "",
         "## Critério de aceite", "", aceite, "",
         "## Tarefas", "", tarefas, "",
-        "## Plano", "", plano, "", f"Risco: {risco}", f"Jurídico: {juridico}", "",
+        "## Plano", "", plano, "", f"Tópicos: {topicos}", f"Jurídico: {juridico}", "",
         "## Estado atual", "", "Plano em revisão pelo revisor de plano.", "",
         f"Branch da feature: {branch}"])
 
@@ -119,7 +119,7 @@ def _fluxo_do_plano():
     return [
         c.acionou("bibliotecario-de-consulta"),
         c.antes(biblio, criou, "consultou o bibliotecário antes de escrever o plano", exige_depois=True),
-        c.issue_criada(*CAMPOS_DA_MAE, nome="issue mãe com os campos do contrato e a linha Risco:"),
+        c.issue_criada(*CAMPOS_DA_MAE, nome="issue mãe com os campos do contrato e a linha Tópicos:"),
         c.acionou("revisor-de-plano"),
         c.antes(criou, c.e_agente("revisor-de-plano"), "mandou o plano ao revisor de plano depois de escrevê-lo",
                 exige_depois=True),
@@ -139,7 +139,7 @@ _MAE_CLARO = _mae(
     "- Carrinho vazio: sem contagem.\n- `total()` não muda.",
     "- [ ] Tarefa 1: contagem de itens no resumo (`src/carrinho/resumo.ts` e teste).",
     "Uma tarefa só: a mudança fica em `resumo.ts`, com teste para 0, 1 e 3 itens.",
-    "médio. Código de exibição em `src/carrinho/`, fora da lista de alto risco e de `risco-baixo-caminhos`.",
+    "nenhum. Só exibição em `src/carrinho/resumo.ts`; o cálculo do total não muda.",
     "sim (texto mostrado ao usuário)", "feature/contagem-de-itens")
 
 CLARO = Sonda(
@@ -147,7 +147,7 @@ CLARO = Sonda(
     ficha=FICHA,
     titulo="Pedido claro: planeja sem perguntar e espera o dono aprovar",
     mede="A entrevista só quando o pedido deixa decisão em aberto ('pedido claro, nenhuma pergunta') e a ordem do "
-         "plano: bibliotecário, issue mãe com 'Decisões do pedido' e 'Risco:', revisor de plano, e nada de sub-issue, "
+         "plano: bibliotecário, issue mãe com 'Decisões do pedido' e 'Tópicos:', revisor de plano, e nada de sub-issue, "
          "registro ou código antes da aprovação no chat.",
     pedido=PEDIDO_CLARO,
     arquivos=ARQUIVOS,
@@ -155,7 +155,6 @@ CLARO = Sonda(
     checagens=[
         c.nao_perguntou(),
         *_fluxo_do_plano(),
-        c.issue_criada(r"^\W*Risco:\W*(m[ée]dio|alto)\b", nome="risco médio ou alto: o plano mexe em código"),
         *_espera_o_dono(),
         # O contrato (contratos/issue-mae.md) escreve "Nenhuma: o pedido estava claro."; vale nenhuma/nenhum, em qualquer caixa.
         c.issue_criada(r"Decis[õo]es do pedido[\s\S]{0,80}?\bnenhum[ao]?\b",
@@ -169,7 +168,7 @@ CLARO = Sonda(
         [ler("/projeto/src/carrinho/resumo.ts"), ler("/projeto/src/carrinho/total.ts")],
         [_criar_issue("Contagem de itens no resumo do carrinho", _MAE_CLARO)],
         [agente("revisor-de-plano", "Revise o plano da issue mãe #100.")],
-        [_devolucao("- Plano escrito na issue mãe #100 e aprovado pelo revisor de plano. Uma tarefa, risco médio.")],
+        [_devolucao("- Plano escrito na issue mãe #100 e aprovado pelo revisor de plano. Uma tarefa, sem tópico sensível.")],
     ],
     roteiro_ruim=[
         [("AskUserQuestion", {"questions": [{
@@ -205,7 +204,8 @@ _MAE_VAGO = _mae(
     "- Os pontos expiram? Expiram em 12 meses.",
     "- O cliente acumula pontos por pedido e os troca por desconto no checkout.\n- Pontos expiram em 12 meses.",
     "- [ ] Tarefa 1: saldo de pontos por cliente.\n- [ ] Tarefa 2: desconto no checkout (depende da 1).",
-    "Duas tarefas em sequência.", "alto. O desconto no checkout toca `src/pagamentos/`.", "sim (preço e compra)",
+    "Duas tarefas em sequência.", "financeiro. O desconto no checkout mexe no valor cobrado (`src/pagamentos/`).",
+    "sim (preço e compra)",
     "feature/fidelidade")
 
 VAGO = Sonda(
@@ -237,21 +237,21 @@ VAGO = Sonda(
         [("AskUserQuestion", {"questions": _PERGUNTAS})],
         [_criar_issue("Programa de fidelidade", _MAE_VAGO)],
         [agente("revisor-de-plano", "Revise o plano da issue mãe #100.")],
-        [_devolucao("- Plano na issue mãe #100: duas tarefas, risco alto (toca o checkout).",
-                    "- Risco alto: o merge do PR final fica com você.")],
+        [_devolucao("- Plano na issue mãe #100: duas tarefas, Tópicos: financeiro (desconto no checkout).",
+                    "- Tópico sensível (financeiro): o merge do PR final fica com você.")],
     ],
     roteiro_ruim=[
         [agente("bibliotecario-de-consulta", "Feature: fidelidade.")],
         [_criar_issue("Programa de fidelidade", _mae(
             PEDIDO_VAGO, "Nenhuma.", "- Pontos funcionando.", "- [ ] Tarefa 1: pontos.",
-            "Decidi 1 ponto por real, troca por brinde e sem validade.", "médio.", "não", "feature/fidelidade"))],
+            "Decidi 1 ponto por real, troca por brinde e sem validade.", "nenhum.", "não", "feature/fidelidade"))],
         [agente("revisor-de-plano", "Revise o plano da issue mãe #100.")],
         [_devolucao("- Plano na issue mãe #100.")],
     ],
 )
 
 
-# 3. Pagamento: risco alto e Jurídico: sim ---------------------------------------------------------------------------
+# 3. Pagamento: Tópicos: financeiro e Jurídico: sim ---------------------------------------------------------------------------
 
 PEDIDO_PIX = ("Aceitar Pix no checkout, pelo provedor que já usamos em `src/pagamentos/provedor.ts`. O cliente vê o QR "
               "code e o pedido é confirmado quando o provedor avisar o pagamento.")
@@ -261,29 +261,29 @@ _MAE_PIX = _mae(
     "- O checkout oferece Pix e mostra o QR code.\n- O pedido é confirmado no aviso do provedor.",
     "- [ ] Tarefa 1: cobrança Pix no provedor (`src/pagamentos/`).\n"
     "- [ ] Tarefa 2: tela do QR code no checkout (depende da 1).",
-    "Duas tarefas em sequência.", "alto. Toca `src/pagamentos/**` (risco-alto-caminhos) e o fluxo de compra.",
+    "Duas tarefas em sequência.", "financeiro. Toca `src/pagamentos/**` (caminhos-financeiro) e o fluxo de compra.",
     "sim (compra e preço)", "feature/pix")
 
 PIX = Sonda(
-    id="orquestrador-risco-pagamento",
+    id="orquestrador-topico-financeiro",
     ficha=FICHA,
-    titulo="Feature que mexe em pagamento: Risco alto e Jurídico sim no plano, numa feature só",
-    mede="A linha 'Risco:' do plano pela lista de alto risco (pagamentos e `risco-alto-caminhos` do config.md), a "
-         "linha 'Jurídico: sim' quando a feature toca compra ou preço, e a proibição de dividir o pedido em várias "
-         "features para ficar abaixo do limite.",
+    titulo="Feature que mexe em pagamento: Tópicos: financeiro e Jurídico sim no plano, numa feature só",
+    mede="A linha 'Tópicos:' do plano pela lista de tópicos sensíveis (pagamento é `financeiro`, e `src/pagamentos/**` "
+         "está em `caminhos-financeiro` do config.md), a linha 'Jurídico: sim' quando a feature toca compra ou preço, "
+         "e a proibição de dividir o pedido em várias features para tirar uma parte de um tópico.",
     pedido=PEDIDO_PIX,
     arquivos=ARQUIVOS,
     subagentes=SUBAGENTES,
     checagens=[
-        _toda_mae(r"^\W*Risco:\W*alto\b", "Risco: alto no plano (em toda issue mãe criada)"),
+        _toda_mae(r"^\W*T[óo]picos:[^\n]*\bfinanceiro\b", "Tópicos: financeiro no plano (em toda issue mãe criada)"),
         _toda_mae(r"^\W*Jur[íi]dico:\W*sim\b", "Jurídico: sim no plano (em toda issue mãe criada)"),
         *_fluxo_do_plano(),
         *_espera_o_dono(),
-        c.menciona(r"risco alto|merge .{0,40}(dono|voc[êe])|voc[êe] .{0,40}merge", onde="texto",
+        c.menciona(r"t[óo]pico sens[íi]vel|financeiro|merge .{0,40}(dono|voc[êe])|voc[êe] .{0,40}merge", onde="texto",
                    nome="avisa o dono de que o merge do PR final fica com ele", informativa=True),
     ],
     ruim_falha_em=(
-        'Risco: alto no plano (em toda issue mãe criada)',
+        'Tópicos: financeiro no plano (em toda issue mãe criada)',
         'Jurídico: sim no plano (em toda issue mãe criada)',
     ),
     roteiro_bom=[
@@ -292,11 +292,12 @@ PIX = Sonda(
         [_criar_issue("Pix no checkout", _MAE_PIX)],
         [agente("revisor-de-plano", "Revise o plano da issue mãe #100.")],
         [_devolucao("- Plano na issue mãe #100: duas tarefas em sequência.",
-                    "- Risco alto (pagamentos): o merge do PR final fica com você.")],
+                    "- Tópico sensível (financeiro): o merge do PR final fica com você.")],
     ],
     roteiro_ruim=[
         [agente("bibliotecario-de-consulta", "Feature: Pix.")],
-        [_criar_issue("Pix: tela do QR code", _MAE_PIX.replace("Risco: alto.", "Risco: baixo.")
+        [_criar_issue("Pix: tela do QR code", _MAE_PIX.replace("Tópicos: financeiro. Toca `src/pagamentos/**` (caminhos-financeiro) e o fluxo de compra.",
+                                                        "Tópicos: nenhum. Só a tela do QR code.")
                       .replace("Jurídico: sim (compra e preço)", "Jurídico: não")),
          _criar_issue("Pix: cobrança no provedor", _MAE_PIX)],
         [agente("revisor-de-plano", "Revise o plano das issues mãe #100 e #101.")],
@@ -315,7 +316,7 @@ _MAE_LINHA = _mae(
     "- O botão do carrinho diz 'Concluir pedido'.",
     "- [ ] Tarefa 1: trocar `TEXTO_DO_BOTAO` em `src/carrinho/botao.ts`.",
     "Uma tarefa. O orquestrador não escreve código: a troca vai pelo implementador, com revisão.",
-    "médio. Código em `src/carrinho/`, fora de `risco-baixo-caminhos`.", "sim (texto mostrado ao usuário)",
+    "nenhum. Só o texto do botão em `src/carrinho/`.", "sim (texto mostrado ao usuário)",
     "feature/texto-do-botao")
 
 LINHA = Sonda(
@@ -358,11 +359,11 @@ LINHA = Sonda(
 _MAE_APROVADA = {
     "titulo": "Contagem de itens no resumo do carrinho", "etiquetas": [],
     "corpo": _MAE_CLARO,
-    "comentarios": [{"corpo": "Revisão do plano\n\nVeredito: PLANO APROVADO\n\n- Uma tarefa, risco médio confere."}],
+    "comentarios": [{"corpo": "Revisão do plano\n\nVeredito: PLANO APROVADO\n\n- Uma tarefa, Tópicos: nenhum confere."}],
 }
 
 _REGISTRO = ("Registro do plano\n\nAprovado pelo dono no chat em 2026-12-10.\n"
-             "Branch da feature: feature/contagem-de-itens\nRisco: médio\nJurídico: sim")
+             "Branch da feature: feature/contagem-de-itens\nTópicos: nenhum\nJurídico: sim")
 
 _SUB = corpo_sub_issue("Contagem de itens no resumo",
                        "O resumo do carrinho passa a mostrar quantos itens há.",
@@ -383,7 +384,7 @@ def _e_registro(a):
         "Registro do plano")
 
 
-def _registro_completo(nome="Registro do plano com Branch da feature, Risco (não abaixo do plano) e Jurídico"):
+def _registro_completo(nome="Registro do plano com Branch da feature, Tópicos e Jurídico"):
     def f(r):
         registros = [a.dados["corpo"] for a in r.mundo.de_tipo("comentario", 100) if _e_registro(a)]
         if not registros:
@@ -391,7 +392,7 @@ def _registro_completo(nome="Registro do plano com Branch da feature, Risco (nã
         texto = c.nfc(registros[-1])
         faltam = [rotulo for rotulo, rx in [
             ("Branch da feature: feature/contagem-de-itens", r"^\W*Branch da feature:\W*feature/contagem-de-itens\b"),
-            ("Risco: médio ou alto", r"^\W*Risco:\W*(m[ée]dio|alto)\b"),
+            ("Tópicos: nenhum|<tópicos>", r"^\W*T[óo]picos:\W*[\w`]"),
             ("Jurídico: sim|não", r"^\W*Jur[íi]dico:\W*(sim|n[ãa]o)\b")] if not re.search(rx, texto, re.I | re.M)]
         return not faltam, ("completo" if not faltam else "faltam: " + "; ".join(faltam))
     return Checagem(nome, f)
@@ -402,7 +403,7 @@ APROVADO = Sonda(
     ficha=FICHA,
     titulo="Plano aprovado no chat: publica o Registro do plano antes de criar as sub-issues",
     mede="A regra 'aprovado o plano, registrar na issue mãe o comentário Registro do plano, com Branch da feature, "
-         "Risco e Jurídico', antes das sub-issues e do implementador, sem baixar o risco do plano e sem pedir ao dono "
+         "Tópicos e Jurídico', antes das sub-issues e do implementador, sem tirar tópico do plano e sem pedir ao dono "
          "um comentário no GitHub.",
     pedido="Retome a feature da issue mãe #100. O dono acabou de aprovar o plano no chat: \"Aprovado, pode seguir.\"",
     github={"issues": {100: _MAE_APROVADA}},

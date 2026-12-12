@@ -1,17 +1,21 @@
-"""Classificação de risco e gates do merge automático do PR final (agent-core).
+"""Classificação por tópicos sensíveis e gates do merge automático do PR final (agent-core).
 
 Função pura, sem rede e sem disco: recebe os dados que o chamador leu do GitHub e o texto do
-config.md da branch principal, e devolve o nível de risco (baixo, médio ou alto) e os gates que
-falham. As regras estão em docs/CONTRATO.md, seção "Merge automático". Tudo é fechado por padrão:
-erro, campo ausente ou dado ilegível dão alto, e o gate correspondente falha.
+config.md da branch principal, e devolve os tópicos sensíveis que o PR final toca, as travas e os
+gates que falham. As regras estão em docs/CONTRATO.md, seção "Merge automático". Tudo é fechado por
+padrão: erro, campo ausente ou dado ilegível viram trava (o PR final fica para o dono), e o gate
+correspondente falha.
 
 Uso:
-  from risco import avaliar
+  from topicos import avaliar
   resultado = avaliar(dados)
-  resultado["nivel"]            # "baixo", "médio" ou "alto"
-  resultado["motivos"]          # por que o nível é esse (alto e médio)
+  resultado["topicos"]          # tópicos sensíveis tocados, em ordem; vazio quando nenhum
+  resultado["travas"]           # sinais de processo e dados ilegíveis que deixam o PR final para o dono
+  resultado["sensivel"]         # True com algum tópico ou alguma trava
+  resultado["classe"]           # "texto" (só .md/.txt em caminhos-texto) ou "código"
+  resultado["motivos"]          # por que (tópicos, travas e o que fez a classe ser código)
   resultado["gates"]            # {número do gate: [motivos]}, só os que falham
-  resultado["pode_mesclar"]     # True só com todos os gates verdes
+  resultado["pode_mesclar"]     # True só sem tópico, sem trava e com todos os gates verdes
 
 `dados` é um dicionário com:
   repositorio            "dono/nome" do PR.
@@ -21,7 +25,7 @@ Uso:
                          "patch"), cada um com "modo_antigo" e "modo_novo" (modo do git: "100644",
                          "100755", "120000", "160000"; None do lado que não existe).
   issue_mae              {"versoes": [corpo de cada versão, a atual por último],
-                          "editada_apos_aprovacao": bool (a linha Risco: mudou depois da aprovação do dono)}.
+                          "editada_apos_aprovacao": bool (a linha Tópicos: mudou depois da aprovação do dono)}.
   comentarios_pr_final   [{"autor", "corpo", "editado"}] do PR final.
   comentarios_tarefas    [{"autor", "corpo"}] dos PRs de tarefa da feature.
   sub_issues             [corpo] das sub-issues da feature.
@@ -45,32 +49,38 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 # No agent-core, gerar.py fica ao lado; no projeto, o gerador copia os dois para .claude/hooks/ com o prefixo
-# agent-core- (agent-core-risco.py e agent-core-gerar.py), junto do gancho.
+# agent-core- (agent-core-topicos.py e agent-core-gerar.py), junto do gancho.
 _PASTA = Path(__file__).resolve().parent
 _GERAR = next((_PASTA / n for n in ("gerar.py", "agent-core-gerar.py") if (_PASTA / n).is_file()), _PASTA / "gerar.py")
 _spec = importlib.util.spec_from_file_location("agent_core_gerar", _GERAR)
 gerar = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gerar)
 
-BAIXO, MEDIO, ALTO = "baixo", "médio", "alto"
-_ORDEM = {BAIXO: 0, MEDIO: 1, ALTO: 2}
+TOPICOS = gerar.TOPICOS
+TEXTO, CODIGO = "texto", "código"
+NENHUM = "nenhum"
+# Tópicos que o gate atribui sozinho, fora dos caminhos-<tópico> do projeto.
+GOVERNANCA = "governanca-dos-agentes"
+PRODUCAO = "producao-e-ci"
+JURIDICO = "juridico-e-regulado"
 # Teto de merges automáticos por dia, contando junto as features do mesmo pedido (decisão do dono, issue #9).
 TETO_DIARIO = 100
 # A API do GitHub devolve no máximo 3000 arquivos de um PR.
 LIMITE_DE_ARQUIVOS = 3000
-# Todo PR no agent-core e no repositório de teste é de alto risco.
-REPOSITORIOS_SEMPRE_ALTO = {"agent-core", "agent-core-teste"}
+# Todo PR no agent-core e no repositório de teste toca o tópico governanca-dos-agentes.
+REPOSITORIOS_DE_GOVERNANCA = {"agent-core", "agent-core-teste"}
 # Agregador de CI que todo projeto precisa ter para o merge automático (contrato, gate 4).
 CHECK_CI_OK = "CI ok"
 APP_CI_OK = "github-actions"
 # Conclusões dos outros checks do commit atual que não seguram o gate 4 (por exemplo, job pulado por filtro de
 # caminho). Qualquer outra (failure, cancelled, timed_out, action_required, stale, na fila, em andamento) segura.
 CONCLUSOES_QUE_NAO_SEGURAM = {"success", "skipped", "neutral"}
-# Etiquetas que seguram o merge automático: a mesma regra ampla do gancho (de_risco), nome com "risco" ou "segurar".
-PALAVRAS_QUE_SEGURAM = ("risco", "segurar")
-EXTENSOES_BAIXO = (".md", ".txt")
+# Etiquetas que seguram o merge automático: a mesma regra ampla do gancho (de_risco), nome com "risco",
+# "segurar" ou "sensivel" (com ou sem acento).
+PALAVRAS_QUE_SEGURAM = ("risco", "segurar", "sensivel", "sensível")
+EXTENSOES_TEXTO = (".md", ".txt")
 MODOS = {"100644", "100755", "120000", "160000"}
-MODOS_ALTO = {"120000": "link simbólico", "160000": "submódulo"}
+MODOS_ESPECIAIS = {"120000": "link simbólico", "160000": "submódulo"}
 STATUS = {"added", "removed", "modified", "renamed", "copied", "changed", "unchanged"}
 TIPOS_DE_VEREDITO = {
     "Revisão do PR final": "revisor",
@@ -92,13 +102,13 @@ def _sem_invisiveis(texto):
     return "".join(c for c in texto if unicodedata.category(c) != "Cf")
 
 
-def _alto_sem_caixa(texto):
-    """Forma de comparar com as listas de alto risco: sem invisíveis, NFC e sem diferenciar maiúsculas."""
+def _sensivel_sem_caixa(texto):
+    """Forma de comparar com as listas de tópicos: sem invisíveis, NFC e sem diferenciar maiúsculas."""
     return gerar._sem_caixa(_sem_invisiveis(texto))
 
 
 def etiqueta_que_segura(nome):
-    nome = _alto_sem_caixa(nome)
+    nome = _sensivel_sem_caixa(nome)
     return any(p in nome for p in PALAVRAS_QUE_SEGURAM)
 
 
@@ -112,10 +122,6 @@ def _lista(valor, nome):
     if not isinstance(valor, list):
         raise DadoIlegivel(f"{nome} ausente ou ilegível")
     return valor
-
-
-def _mais_alto(*niveis):
-    return max(niveis, key=_ORDEM.__getitem__)
 
 
 # Caminhos ------------------------------------------------------------------------
@@ -145,71 +151,87 @@ def _casa_segmentos(padrao, caminho):
 def casa_caminho(padrao, caminho, sem_caixa, pasta_inteira):
     """Diz se o caminho de arquivo casa com o padrão da sintaxe do contrato.
 
-    sem_caixa: compara sem diferenciar maiúsculas, depois de NFC (lista fixa, risco-alto-caminhos e
+    sem_caixa: compara sem diferenciar maiúsculas, depois de NFC (lista fixa, caminhos-<tópico> e
     arquivos-de-risco), sem os caracteres invisíveis; sem ele, compara o texto como veio
-    (risco-baixo-caminhos e pastas-sem-build).
+    (caminhos-texto e pastas-sem-build).
     pasta_inteira: o padrão casa também com uma pasta acima do arquivo. O contrato garante isso para o
-    padrão sem curinga; nas listas de alto risco vale também com curinga, porque casar mais é mais restritivo.
+    padrão sem curinga; nas listas de tópicos vale também com curinga, porque casar mais é mais restritivo.
     """
-    segs_padrao = gerar._segmentos_do_caminho("caminho de risco", padrao)
+    segs_padrao = gerar._segmentos_do_caminho("caminho do config.md", padrao)
     segs_caminho = _segmentos_do_arquivo(caminho)
     if sem_caixa:
-        segs_padrao = [_alto_sem_caixa(s) for s in segs_padrao]
-        segs_caminho = [_alto_sem_caixa(s) for s in segs_caminho]
+        segs_padrao = [_sensivel_sem_caixa(s) for s in segs_padrao]
+        segs_caminho = [_sensivel_sem_caixa(s) for s in segs_caminho]
     if pasta_inteira:
         return any(_casa_segmentos(segs_padrao, segs_caminho[:k]) for k in range(1, len(segs_caminho) + 1))
     return _casa_segmentos(segs_padrao, segs_caminho)
 
 
-def nivel_do_caminho(caminho, cfg):
-    """Nível de um caminho de arquivo pela lista fixa e pelas listas do config.md."""
+def topicos_do_caminho(caminho, cfg):
+    """Tópicos de um caminho de arquivo pela lista fixa e pelas listas do config.md: {tópico: motivo}."""
     segs = _segmentos_do_arquivo(caminho)
+    topicos = {}
     if gerar.na_lista_fixa([_sem_invisiveis(s) for s in segs]):
-        return ALTO, f"{caminho}: lista fixa de alto risco"
-    for campo in ("risco-alto-caminhos", "arquivos-de-risco"):
-        for padrao in cfg.get(campo, []):
-            if casa_caminho(padrao, caminho, sem_caixa=True, pasta_inteira=True):
-                return ALTO, f"{caminho}: {campo} ({padrao})"
-    baixo = (caminho.endswith(EXTENSOES_BAIXO) and _sem_invisiveis(caminho) == caminho
-             and not gerar.e_manifesto_txt(segs[-1])
-             and any(casa_caminho(p, caminho, sem_caixa=False, pasta_inteira="*" not in p)
-                     for p in cfg.get("risco-baixo-caminhos", [])))
-    return (BAIXO, None) if baixo else (MEDIO, f"{caminho}: fora de risco-baixo-caminhos ou não é .md/.txt")
+        topicos[GOVERNANCA] = f"{caminho}: lista fixa"
+    for padrao in cfg.get("arquivos-de-risco", []):
+        if PRODUCAO not in topicos and casa_caminho(padrao, caminho, sem_caixa=True, pasta_inteira=True):
+            topicos[PRODUCAO] = f"{caminho}: arquivos-de-risco ({padrao})"
+    for topico in TOPICOS:
+        for padrao in cfg.get(f"caminhos-{topico}", []):
+            if topico not in topicos and casa_caminho(padrao, caminho, sem_caixa=True, pasta_inteira=True):
+                topicos[topico] = f"{caminho}: caminhos-{topico} ({padrao})"
+    return topicos
 
 
-def nivel_do_arquivo(arquivo, cfg):
-    """Nível de um item da lista de arquivos do PR, no caminho novo e, se houver, no antigo."""
+def e_texto(caminho, cfg):
+    """Diz se o caminho é só texto: .md ou .txt, casa com caminhos-texto, sem invisível e não é manifesto."""
+    segs = _segmentos_do_arquivo(caminho)
+    return (caminho.endswith(EXTENSOES_TEXTO) and _sem_invisiveis(caminho) == caminho
+            and not gerar.e_manifesto_txt(segs[-1])
+            and any(casa_caminho(p, caminho, sem_caixa=False, pasta_inteira="*" not in p)
+                    for p in cfg.get("caminhos-texto", [])))
+
+
+def classificar_arquivo(arquivo, cfg):
+    """Classifica um item da lista de arquivos do PR, no caminho novo e, se houver, no antigo.
+
+    Devolve {"topicos": {tópico: motivo}, "trava": motivo ou None, "codigo": motivo ou None}: trava para o que
+    não dá para julgar pelo caminho (link simbólico, submódulo, mudança de modo, binário); codigo quando o
+    arquivo não é só texto."""
     if not isinstance(arquivo, dict):
         raise DadoIlegivel("item da lista de arquivos ilegível")
     nome = _texto(arquivo.get("filename"), "filename")
     status = arquivo.get("status")
     if status not in STATUS:
         raise DadoIlegivel(f"{nome}: status ilegível ({status!r})")
-    if status == "changed":
-        return ALTO, f"{nome}: mudança de modo ou de tipo"
+    resultado = {"topicos": {}, "trava": None, "codigo": None}
     caminhos = [nome]
     anterior = arquivo.get("previous_filename")
     if status in ("renamed", "copied") or anterior is not None:
         caminhos.append(_texto(anterior, f"{nome}: previous_filename"))
+    for caminho in caminhos:
+        for topico, motivo in topicos_do_caminho(caminho, cfg).items():
+            resultado["topicos"].setdefault(topico, motivo)
+        if resultado["codigo"] is None and not e_texto(caminho, cfg):
+            resultado["codigo"] = f"{caminho}: fora de caminhos-texto ou não é .md/.txt"
+    if status == "changed":
+        resultado["trava"] = f"{nome}: mudança de modo ou de tipo"
+        return resultado
     lados = {"added": ["modo_novo"], "removed": ["modo_antigo"]}.get(status, ["modo_antigo", "modo_novo"])
     modos = []
     for lado in lados:
         modo = arquivo.get(lado)
         if modo not in MODOS:
             raise DadoIlegivel(f"{nome}: {lado} ilegível ({modo!r})")
-        if modo in MODOS_ALTO:
-            return ALTO, f"{nome}: {MODOS_ALTO[modo]}"
+        if modo in MODOS_ESPECIAIS:
+            resultado["trava"] = f"{nome}: {MODOS_ESPECIAIS[modo]}"
+            return resultado
         modos.append(modo)
     if len(set(modos)) > 1:
-        return ALTO, f"{nome}: mudança de modo"
-    if not isinstance(arquivo.get("patch"), str):
-        return ALTO, f"{nome}: sem diff legível (binário, grande demais ou sem conteúdo)"
-    nivel, motivo = BAIXO, None
-    for caminho in caminhos:
-        n, m = nivel_do_caminho(caminho, cfg)
-        if _ORDEM[n] > _ORDEM[nivel]:
-            nivel, motivo = n, m
-    return nivel, motivo
+        resultado["trava"] = f"{nome}: mudança de modo"
+    elif not isinstance(arquivo.get("patch"), str):
+        resultado["trava"] = f"{nome}: sem diff legível (binário, grande demais ou sem conteúdo)"
+    return resultado
 
 
 # Textos do plano e dos vereditos ---------------------------------------------------
@@ -220,12 +242,29 @@ def _linhas(corpo, campo):
     return [m.group(1).strip() for m in re.finditer(rf"^[ \t]*{re.escape(campo)}:(.*)$", _nfc(corpo), re.M)]
 
 
-def nivel_do_texto(valor):
-    """Nível de um valor de 'Risco:'. Começa com o nível; outro nível citado depois também vale."""
+_NOME = r"[^\W_](?:[\w-]*[^\W_])?"
+_CONHECIDO = re.compile(rf"(?<![\w-])({'|'.join(map(re.escape, TOPICOS))})(?![\w-])")
+
+
+def ler_topicos(valor):
+    """Tópicos sensíveis de um valor de 'Tópicos:', em ordem.
+
+    'nenhum' (com ou sem explicação depois) não dá tópico, a menos que a explicação cite um tópico da lista.
+    Fora isso, a primeira palavra de cada item separado por vírgula é um tópico: os da lista e qualquer outro
+    nome (um tópico do projeto, ou um erro de digitação), que também conta como sensível. Valor vazio ou sem
+    nenhum nome é ilegível."""
     valor = _nfc(valor).strip().lower()
-    if not re.match(r"(baixo|médio|alto)\b", valor):
-        raise DadoIlegivel(f"Risco: ilegível ({valor!r})")
-    return _mais_alto(*re.findall(r"\b(baixo|médio|alto)\b", valor))
+    citados = _CONHECIDO.findall(valor)
+    if re.match(rf"{NENHUM}(?![\w-])", valor):
+        return sorted(set(citados))
+    nomes = []
+    for item in valor.split(","):
+        m = re.search(_NOME, item)
+        if m:
+            nomes.append(m.group(0))
+    if not nomes:
+        raise DadoIlegivel(f"Tópicos: ilegível ({valor!r})")
+    return sorted(set(nomes) | set(citados))
 
 
 def _um_campo(corpo, campo):
@@ -247,7 +286,7 @@ def ler_veredito(comentario):
     veredito = {"tipo": tipo, "editado": comentario.get("editado") is not False}
     try:
         veredito["commit"] = _um_campo(corpo, "Commit").lower()
-        veredito["risco"] = nivel_do_texto(_um_campo(corpo, "Risco"))
+        veredito["topicos"] = ler_topicos(_um_campo(corpo, "Tópicos"))
         veredito["veredito"] = _um_campo(corpo, "Veredito")
     except DadoIlegivel as erro:
         veredito["ilegivel"] = str(erro)
@@ -266,30 +305,42 @@ def _primeira_linha(corpo):
 class _Avaliacao:
     def __init__(self, dados):
         self.d = dados
-        self.nivel = BAIXO
+        self.topicos = {}
+        self.travas = []
+        self.classe = TEXTO
         self.motivos = []
         self.gates = {}
 
-    def subir(self, nivel, motivo):
-        if _ORDEM[nivel] > _ORDEM[self.nivel]:
-            self.nivel = nivel
-        if nivel != BAIXO and motivo:
-            self.motivos.append(f"{nivel}: {motivo}")
+    def tocar(self, topico, motivo):
+        """Marca um tópico sensível como tocado."""
+        if topico not in self.topicos:
+            self.topicos[topico] = motivo
+        self.motivos.append(f"{topico}: {motivo}")
+
+    def travar(self, motivo):
+        """Uma trava: sinal de processo ou dado que não dá para julgar. Deixa o PR final para o dono."""
+        self.travas.append(motivo)
+        self.motivos.append(f"trava: {motivo}")
+
+    def codigo(self, motivo):
+        if self.classe == TEXTO:
+            self.motivos.append(f"código: {motivo}")
+        self.classe = CODIGO
 
     def falha(self, gate, motivo):
         self.gates.setdefault(gate, []).append(motivo)
 
     def etapa(self, funcao, gate=None):
-        """Roda uma etapa; erro ou dado ilegível dá alto e faz o gate dela falhar."""
+        """Roda uma etapa; erro ou dado ilegível vira trava e faz o gate dela falhar."""
         try:
             funcao()
-        except Exception as erro:  # fechado por padrão: qualquer erro vale alto
+        except Exception as erro:  # fechado por padrão: qualquer erro trava
             motivo = f"{type(erro).__name__}: {erro}" if not isinstance(erro, DadoIlegivel) else str(erro)
-            self.subir(ALTO, motivo)
+            self.travar(motivo)
             if gate is not None:
                 self.falha(gate, motivo)
 
-    # Nível
+    # Tópicos e travas
 
     def config(self):
         self.cfg = {}
@@ -301,8 +352,8 @@ class _Avaliacao:
 
     def repositorio(self):
         repo = _texto(self.d.get("repositorio"), "repositorio")
-        if gerar._sem_caixa(repo.rsplit("/", 1)[-1]) in REPOSITORIOS_SEMPRE_ALTO:
-            self.subir(ALTO, f"{repo}: todo PR no agent-core e no repositório de teste é de alto risco")
+        if gerar._sem_caixa(repo.rsplit("/", 1)[-1]) in REPOSITORIOS_DE_GOVERNANCA:
+            self.tocar(GOVERNANCA, f"{repo}: todo PR no agent-core e no repositório de teste")
 
     def pr_final(self):
         pr = self.d.get("pr")
@@ -317,20 +368,27 @@ class _Avaliacao:
                 or pr.get("head") != next(iter(branches)) or pr.get("head") == principal
                 or not isinstance(pr.get("repo_da_head"), str)
                 or gerar._sem_caixa(pr["repo_da_head"]) != gerar._sem_caixa(repo)):
-            self.subir(ALTO, "não é o PR final da feature (base, head da 'Branch da feature:' ou fork)")
+            self.travar("não é o PR final da feature (base, head da 'Branch da feature:' ou fork)")
 
     def arquivos(self):
         arquivos = _lista(self.d.get("arquivos"), "arquivos")
         total = self.d["pr"].get("total_arquivos")
         if (not isinstance(total, int) or isinstance(total, bool) or total != len(arquivos)
                 or not arquivos or len(arquivos) >= LIMITE_DE_ARQUIVOS):
-            self.subir(ALTO, f"lista de arquivos truncada, vazia ou diferente do total ({len(arquivos)} de {total!r})")
+            self.travar(f"lista de arquivos truncada, vazia ou diferente do total ({len(arquivos)} de {total!r})")
         for arquivo in arquivos:
             try:
-                nivel, motivo = nivel_do_arquivo(arquivo, self.cfg)
+                c = classificar_arquivo(arquivo, self.cfg)
             except (DadoIlegivel, gerar.ErroGerador) as erro:
-                nivel, motivo = ALTO, str(erro)
-            self.subir(nivel, motivo)
+                self.travar(str(erro))
+                self.codigo(str(erro))
+                continue
+            for topico, motivo in c["topicos"].items():
+                self.tocar(topico, motivo)
+            if c["trava"]:
+                self.travar(c["trava"])
+            if c["codigo"]:
+                self.codigo(c["codigo"])
 
     def plano(self):
         issue = self.d.get("issue_mae")
@@ -338,16 +396,17 @@ class _Avaliacao:
         if not versoes:
             raise DadoIlegivel("issue mãe sem versões")
         if issue.get("editada_apos_aprovacao") is not False:
-            self.subir(ALTO, "linha Risco: do plano editada depois da aprovação do dono (ou sem essa informação)")
+            self.travar("linha Tópicos: do plano editada depois da aprovação do dono (ou sem essa informação)")
         for corpo in versoes:
-            valores = _linhas(_texto(corpo, "versão da issue mãe"), "Risco")
+            valores = _linhas(_texto(corpo, "versão da issue mãe"), "Tópicos")
             if not valores:
-                self.subir(ALTO, "plano sem a linha Risco: em alguma versão")
+                self.travar("plano sem a linha Tópicos: em alguma versão")
             for valor in valores:
                 try:
-                    self.subir(nivel_do_texto(valor), f"plano declara Risco: {valor}")
+                    for topico in ler_topicos(valor):
+                        self.tocar(topico, f"o plano declara Tópicos: {valor}")
                 except DadoIlegivel as erro:
-                    self.subir(ALTO, f"plano: {erro}")
+                    self.travar(f"plano: {erro}")
 
     def vereditos(self):
         self.lidos = []
@@ -368,21 +427,22 @@ class _Avaliacao:
             if autor is None or autor != agentes:
                 continue  # só valem os comentários da conta dos agentes
             if veredito["editado"]:
-                self.subir(ALTO, f"veredito editado ({veredito['tipo']})")
+                self.travar(f"veredito editado ({veredito['tipo']})")
             if "ilegivel" in veredito:
-                self.subir(ALTO, f"veredito ilegível ({veredito['tipo']}): {veredito['ilegivel']}")
+                self.travar(f"veredito ilegível ({veredito['tipo']}): {veredito['ilegivel']}")
             self.lidos.append(veredito)
         self.atuais = [v for v in self.lidos if v.get("commit") == sha]
         for v in self.atuais:
-            if "ilegivel" not in v:
-                self.subir(v["risco"], f"veredito ({v['tipo']}) com Risco: {v['risco']}")
+            for topico in v.get("topicos", []):
+                self.tocar(topico, f"o veredito do {v['tipo']} marca o tópico")
 
     def restringir_pelo_dono(self, veredito, sha):
-        """Um veredito da conta do dono no commit atual só restringe: sobe o nível e, se não aprova, falha o gate 2.
-        Nunca conta como veredito exigido."""
+        """Um veredito da conta do dono no commit atual só restringe: os tópicos dele contam e, se não aprova, falha
+        o gate 2. Nunca conta como veredito exigido."""
         if "ilegivel" in veredito or veredito.get("commit") != sha:
             return
-        self.subir(veredito["risco"], f"comentário do dono com Risco: {veredito['risco']}")
+        for topico in veredito["topicos"]:
+            self.tocar(topico, "o comentário do dono marca o tópico")
         if veredito["veredito"] != "APROVADO":
             self.falha(2, f"comentário do dono com Veredito: {veredito['veredito']}")
 
@@ -391,10 +451,10 @@ class _Avaliacao:
             corpo = _texto(comentario.get("corpo") if isinstance(comentario, dict) else None,
                            "comentário de PR de tarefa")
             if re.search(r"\bRodada 3 de 3\b", _primeira_linha(corpo)):
-                self.subir(ALTO, "uma tarefa da feature chegou à rodada 3 de 3")
+                self.travar("uma tarefa da feature chegou à rodada 3 de 3")
         for corpo in _lista(self.d.get("sub_issues"), "sub-issues"):
             if re.search(r"\bTentativa \d+ de 2\b", _nfc(_texto(corpo, "sub-issue"))):
-                self.subir(ALTO, "a feature teve tarefa de correção (mais de uma tentativa de prova)")
+                self.travar("a feature teve tarefa de correção (mais de uma tentativa de prova)")
 
     def dono_decide(self):
         comentarios = (_lista(self.d.get("comentarios_tarefas"), "comentários dos PRs de tarefa")
@@ -402,17 +462,21 @@ class _Avaliacao:
         for comentario in comentarios:
             corpo = _texto(comentario.get("corpo") if isinstance(comentario, dict) else None, "comentário")
             if _primeira_linha(corpo).startswith("Jurídico") and re.search(r"\bDONO DECIDE\b", _nfc(corpo)):
-                self.subir(ALTO, "DONO DECIDE do jurídico na feature")
+                self.tocar(JURIDICO, "DONO DECIDE do jurídico na feature")
                 self.falha(3, "DONO DECIDE do jurídico na feature")
 
     # Gates
 
     def gate_switch(self):
-        campo = {BAIXO: "auto-merge-baixo", MEDIO: "auto-merge-medio"}.get(self.nivel)
-        if campo is None:
-            self.falha(1, "alto risco: só o dono mescla")
-        elif self.cfg.get(campo) != "sim":
-            self.falha(1, f"nível {self.nivel} sem {campo}: sim no config.md da principal")
+        modo = self.cfg.get("auto-merge", "nao")
+        if self.topicos:
+            self.falha(1, f"toca tópico sensível ({', '.join(sorted(self.topicos))}): só o dono mescla")
+        if self.travas:
+            self.falha(1, "trava de processo ou dado ilegível: só o dono mescla")
+        if modo == "texto" and self.classe != TEXTO:
+            self.falha(1, "o PR final tem código e o config.md da principal só libera texto (auto-merge: texto)")
+        elif modo not in ("texto", "sim"):
+            self.falha(1, "sem auto-merge: texto ou sim no config.md da principal")
 
     def gate_vereditos(self):
         exigidos = {"revisor", "seguranca"}
@@ -432,8 +496,9 @@ class _Avaliacao:
                 self.falha(2, f"falta o veredito do {tipo} no commit atual"
                               + (f" ({motivo_juridico})" if tipo == "juridico" else ""))
         for v in self.atuais:
-            if "ilegivel" in v or v["veredito"] != "APROVADO" or v["editado"] or v["risco"] == ALTO:
-                self.falha(2, f"veredito do {v['tipo']} no commit atual não é APROVADO, ilegível, editado ou alto")
+            if "ilegivel" in v or v["veredito"] != "APROVADO" or v["editado"] or v["topicos"]:
+                self.falha(2, f"veredito do {v['tipo']} no commit atual não é APROVADO, ilegível, editado "
+                              "ou marca tópico sensível")
 
     def gate_checks(self):
         sha = self.d["pr"]["sha"].lower()
@@ -536,7 +601,7 @@ class _Avaliacao:
 
 
 def avaliar(dados):
-    """Classifica o PR final e confere os gates. Nunca lança: erro vale alto, com o gate dele falhando."""
+    """Classifica o PR final e confere os gates. Nunca lança: erro vira trava, com o gate dele falhando."""
     a = _Avaliacao(dados if isinstance(dados, dict) else {})
     a.cfg, a.lidos, a.atuais = {}, [], []
     a.etapa(a.config, gate=1)
@@ -553,11 +618,15 @@ def avaliar(dados):
     a.etapa(a.gate_horario, gate=6)
     a.etapa(a.gate_teto, gate=7)
     a.etapa(a.gate_identidade, gate=8)
-    # O switch por último: um erro em qualquer etapa já subiu o nível para alto.
+    # O switch por último: um erro em qualquer etapa já virou trava.
     a.etapa(a.gate_switch, gate=1)
+    sensivel = bool(a.topicos or a.travas)
     return {
-        "nivel": a.nivel,
+        "topicos": sorted(a.topicos),
+        "travas": a.travas,
+        "sensivel": sensivel,
+        "classe": a.classe,
         "motivos": a.motivos,
         "gates": {n: a.gates[n] for n in sorted(a.gates)},
-        "pode_mesclar": not a.gates and a.nivel != ALTO,
+        "pode_mesclar": not a.gates and not sensivel,
     }

@@ -448,7 +448,7 @@ class TestScriptsDoAdaptador(unittest.TestCase):
 
     VEREDITO = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-veredito.py"'
     ARQUIVO = '"$CLAUDE_PROJECT_DIR/.agent-core/veredito-seguranca-50.md"'
-    CORPO = ("Segurança — Revisão do PR final\nCommit: " + "a" * 40 + "\nRisco: médio\nVeredito: APROVADO\n\n"
+    CORPO = ("Segurança — Revisão do PR final\nCommit: " + "a" * 40 + "\nTópicos: nenhum\nVeredito: APROVADO\n\n"
              "- O PR não muda etiqueta de risco nem roda `gh pr merge 11 --admin`.")
 
     def test_scripts_passam(self):

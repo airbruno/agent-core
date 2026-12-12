@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confere o formato de um veredito antes de publicar, com o mesmo leitor do gate (risco.py).
+"""Confere o formato de um veredito antes de publicar, com o mesmo leitor do gate (topicos.py).
 
 Uso (o texto do veredito vem pela entrada padrão, num heredoc com delimitador entre aspas, ou de um arquivo):
 
@@ -11,13 +11,13 @@ Uso (o texto do veredito vem pela entrada padrão, num heredoc com delimitador e
     python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-core-veredito.py" seguranca --pr-final --sha <sha> <<'EOF'
     Segurança — Revisão do PR final
     Commit: <sha>
-    Risco: médio
+    Tópicos: nenhum
     Veredito: APROVADO
     EOF
 
 Sai com 0 e "ok" quando o texto está no formato; com 1 e a lista do que corrigir, quando não; com 2 em uso
-errado ou quando não consegue ler o arquivo ou o risco.py. Só lê: não publica nada, não chama a rede. O formato é o do docs/CONTRATO.md ("Veredito do revisor" e
-"Vereditos do PR final"); para o PR final, o teste final é o `ler_veredito` do risco.py, o mesmo do gate.
+errado ou quando não consegue ler o arquivo ou o topicos.py. Só lê: não publica nada, não chama a rede. O formato é o do docs/CONTRATO.md ("Veredito do revisor" e
+"Vereditos do PR final"); para o PR final, o teste final é o `ler_veredito` do topicos.py, o mesmo do gate.
 """
 
 import argparse
@@ -36,16 +36,16 @@ VALORES = {"revisor": ("APROVADO", "MUDANÇAS NECESSÁRIAS"),
 RE_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-def carregar_risco():
-    """O risco.py ao lado: `agent-core-risco.py` no projeto, `risco.py` no agent-core."""
-    for nome in ("agent-core-risco.py", "risco.py"):
+def carregar_topicos():
+    """O topicos.py ao lado: `agent-core-topicos.py` no projeto, `topicos.py` no agent-core."""
+    for nome in ("agent-core-topicos.py", "topicos.py"):
         caminho = PASTA / nome
         if caminho.is_file():
-            spec = importlib.util.spec_from_file_location("agent_core_risco_veredito", caminho)
+            spec = importlib.util.spec_from_file_location("agent_core_topicos_veredito", caminho)
             modulo = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(modulo)
             return modulo
-    raise FileNotFoundError("risco.py não encontrado ao lado do validador")
+    raise FileNotFoundError("topicos.py não encontrado ao lado do validador")
 
 
 def _nfc(texto):
@@ -95,7 +95,7 @@ def conferir_tarefa(texto, tipo, rodada=None):
     return problemas, avisos
 
 
-def conferir_pr_final(texto, tipo, sha, risco):
+def conferir_pr_final(texto, tipo, sha, topicos):
     """Veredito do PR final: lido pelo `ler_veredito` do gate, no sha certo e com valores exatos."""
     problemas, avisos = [], []
     cabeca = f"{PREFIXOS[tipo]}Revisão do PR final"
@@ -104,12 +104,12 @@ def conferir_pr_final(texto, tipo, sha, risco):
         problemas.append(f"a primeira linha precisa ser exatamente {cabeca!r}, sem negrito, título ou outro texto "
                          f"(veio {primeira!r}); fora disso o gate não reconhece o veredito")
         return problemas, avisos
-    v = risco.ler_veredito({"corpo": texto, "editado": False})
+    v = topicos.ler_veredito({"corpo": texto, "editado": False})
     if v is None or v["tipo"] != tipo:
         problemas.append("o gate não reconhece este comentário como veredito do PR final")
         return problemas, avisos
     if "ilegivel" in v:
-        problemas.append(f"o gate não consegue ler o veredito: {v['ilegivel']} (cada uma das linhas Commit:, Risco: "
+        problemas.append(f"o gate não consegue ler o veredito: {v['ilegivel']} (cada uma das linhas Commit:, Tópicos: "
                          "e Veredito: aparece uma vez, no começo da linha)")
         return problemas, avisos
     if not RE_SHA.match(v["commit"]):
@@ -126,8 +126,12 @@ def conferir_pr_final(texto, tipo, sha, risco):
         problemas.append("falta a linha 'Jurídico: sim' ou 'Jurídico: não' (na dúvida, sim)")
     if re.search(r"Rodada\s+\d+\s+de\s+3", texto):
         problemas.append("o veredito do PR final não conta rodada: tire a linha 'Rodada N de 3'")
-    if v["risco"] == "alto" and v["veredito"] == "APROVADO":
-        avisos.append("Risco: alto deixa o PR final para o dono, mesmo aprovado")
+    fora = [t for t in v["topicos"] if t not in topicos.TOPICOS]
+    if fora:
+        avisos.append(f"{', '.join(fora)} não é tópico da lista do contrato ({', '.join(topicos.TOPICOS)}); o gate "
+                      "conta como tópico sensível do mesmo jeito. Corrija se for erro de digitação")
+    if v["topicos"] and v["veredito"] == "APROVADO":
+        avisos.append(f"o tópico sensível ({', '.join(v['topicos'])}) deixa o PR final para o dono, mesmo aprovado")
     return problemas, avisos
 
 
@@ -158,11 +162,11 @@ def main(argv=None, entrada=None, saida=None):
         return 1
     if a.pr_final:
         try:
-            risco = carregar_risco()
+            topicos = carregar_topicos()
         except (OSError, ImportError) as erro:
-            print(f"erro: {erro}; rode o gerar.py de novo para copiar o risco.py", file=saida)
+            print(f"erro: {erro}; rode o gerar.py de novo para copiar o topicos.py", file=saida)
             return 2
-        problemas, avisos = conferir_pr_final(texto, a.tipo, a.sha, risco)
+        problemas, avisos = conferir_pr_final(texto, a.tipo, a.sha, topicos)
     else:
         problemas, avisos = conferir_tarefa(texto, a.tipo, a.rodada)
     for aviso in avisos:

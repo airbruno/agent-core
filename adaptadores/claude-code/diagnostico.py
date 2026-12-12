@@ -510,7 +510,7 @@ class Contexto:
         self.branch = dados.get("branch_feature")
         # Sem os comentários (leitura falhou), rodada, veredito, Motivo e registro do plano não são verificáveis.
         self.comentarios_lidos = dados.get("comentarios_lidos", True)
-        self.switches = "sim" in (self.cfg.get("auto-merge-baixo"), self.cfg.get("auto-merge-medio"))
+        self.switches = self.cfg.get("auto-merge") in ("texto", "sim")
         self.vez_texto = secao(self.mae.get("corpo"), "Sua vez")
         self.retomar = "retomar esta feature" in self.vez_texto            # calcular.mjs:689
         self.esperando = bool(self.vez_texto) and "nada pendente" not in self.vez_texto.lower()  # :700
@@ -605,9 +605,9 @@ def _registros_do_plano(ctx):
         if _editado(c):
             invalidos.append("o registro foi editado")
             continue
-        campos = {k: valores_de(corpo, k) for k in ("Branch da feature", "Risco", "Jurídico")}
+        campos = {k: valores_de(corpo, k) for k in ("Branch da feature", "Tópicos", "Jurídico")}
         if any(len(v) != 1 for v in campos.values()):
-            invalidos.append("falta uma única linha de Branch da feature, Risco ou Jurídico")
+            invalidos.append("falta uma única linha de Branch da feature, Tópicos ou Jurídico")
             continue
         if campos["Branch da feature"][0].strip("`").strip() != ctx.branch:
             invalidos.append("a branch do registro não é a da feature")
@@ -839,13 +839,13 @@ def regra_pr_final(ctx):
             a.append(_achado("registro-do-plano-ausente", "alta",
                              "O merge automático está ligado, mas a issue mãe não tem o comentário 'Registro do plano': "
                              "sem ele nada mescla sozinho.",
-                             "O orquestrador registra o plano aprovado (Branch da feature, Risco e Jurídico); "
+                             "O orquestrador registra o plano aprovado (Branch da feature, Tópicos e Jurídico); "
                              "sem isso, o dono faz o merge.", ctx.link(ctx.mae["numero"]), "orquestrador"))
         elif invalidos:
             a.append(_achado("registro-do-plano-invalido", "alta",
                              f"Registro do plano inválido ({'; '.join(sorted(set(invalidos)))}): o merge automático "
                              "é negado.", "Registro editado não se conserta: o orquestrador publica um registro novo "
-                             "(que só pode subir o risco).", ctx.link(ctx.mae["numero"]), "orquestrador"))
+                             "(que só pode acrescentar tópicos).", ctx.link(ctx.mae["numero"]), "orquestrador"))
     return a
 
 

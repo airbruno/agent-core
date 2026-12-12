@@ -70,19 +70,19 @@ function githubFalso() {
   const config = Buffer.from('projeto: demo\nversao-agent-core: v5\n').toString('base64');
   const mae = { number: 2, title: 'Feature demo', state: 'open', created_at: '2026-12-01T10:00:00Z', closed_at: null, updated_at: '2026-12-04T10:00:00Z',
     labels: [], html_url: 'https://github.com/airbruno/demo/issues/2',
-    body: '## Sua vez\n- Fazer merge do PR final [#7](https://github.com/airbruno/demo/pull/7)\n\n## Objetivo\nx\nRisco: baixo\n\n## Tarefas\n- #3 a\n' };
+    body: '## Sua vez\n- Fazer merge do PR final [#7](https://github.com/airbruno/demo/pull/7)\n\n## Objetivo\nx\nTópicos: nenhum\n\n## Tarefas\n- #3 a\n' };
   const tarefa = { number: 3, title: 'Tarefa a', state: 'closed', created_at: '2026-12-01T11:00:00Z', closed_at: '2026-12-02T11:00:00Z', updated_at: '2026-12-02T11:00:00Z',
     labels: [], html_url: 'https://github.com/airbruno/demo/issues/3', body: '## Critério de pronto\ny' };
   const sha = 'c'.repeat(40);
   const prFinal = { number: 7, title: 'Feature #2', state: 'open', created_at: '2026-12-03T10:00:00Z', updated_at: '2026-12-04T10:00:00Z', merged_at: null,
     base: { ref: 'main' }, head: { sha, ref: 'feature/2-demo' }, html_url: 'https://github.com/airbruno/demo/pull/7', body: 'Feature #2' };
-  // Marcadores do merge automático (risco baixo): sem eles, o PR final seria "alto risco".
+  // Marcadores do merge automático (sem tópico sensível): sem eles, o PR final seria "tópico sensível".
   const comentario = (numero, body, editado = false) => ({ issue_url: `https://api.github.com/repos/airbruno/demo/issues/${numero}`, body,
     created_at: '2026-12-04T08:00:00Z', updated_at: editado ? '2026-12-04T08:05:00Z' : '2026-12-04T08:00:00Z', user: { login: 'agentes' }, author_association: 'COLLABORATOR' });
   const comentarios = [
-    comentario(2, 'Registro do plano\nBranch da feature: feature/2-demo\nRisco: baixo\nJurídico: não'),
-    comentario(7, `Revisão do PR final\nCommit: ${sha}\nRisco: baixo\nVeredito: APROVADO\nJurídico: não`),
-    comentario(7, `Classificação de risco: baixo\nCommit: ${sha}`),
+    comentario(2, 'Registro do plano\nBranch da feature: feature/2-demo\nTópicos: nenhum\nJurídico: não'),
+    comentario(7, `Revisão do PR final\nCommit: ${sha}\nTópicos: nenhum\nVeredito: APROVADO\nJurídico: não`),
+    comentario(7, `Classificação de tópicos: nenhum\nCommit: ${sha}`),
   ];
   const rotas = {
     '/repos/airbruno/demo': { name: 'demo', full_name: 'airbruno/demo', owner: { login: 'airbruno' } },
@@ -128,7 +128,7 @@ test('fonte ao vivo: descobre, calcula e reaproveita o ETag na leitura seguinte'
   assert.deepEqual(r2.doc.escopos.demo.features, e.features);
 });
 
-test('fonte ao vivo: classificação editada ou ausente deixa o PR final em alto risco; a branch vem da head', async () => {
+test('fonte ao vivo: classificação editada ou ausente deixa o PR final em tópico sensível; a branch vem da head', async () => {
   const agora = () => new Date('2026-12-04T12:00:00Z');
   const estado = async (mudar) => {
     const { fetchFn, rotas, comentario } = githubFalso();
@@ -139,12 +139,12 @@ test('fonte ao vivo: classificação editada ou ausente deixa o PR final em alto
   };
   assert.equal(await estado(() => {}), 'aguardando-merge');
   const sha = 'c'.repeat(40);
-  assert.equal(await estado((rotas, comentario) => { rotas['/repos/airbruno/demo/issues/comments'][2] = comentario(7, `Classificação de risco: baixo\nCommit: ${sha}`, true); }), 'alto-risco');
-  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/issues/comments'].pop(); }), 'alto-risco');
-  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].updated_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].created_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { const x = rotas['/repos/airbruno/demo/issues/comments'][2]; delete x.created_at; delete x.updated_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/pulls'][0].head.ref = 'feature/9-outra'; }), 'alto-risco');
+  assert.equal(await estado((rotas, comentario) => { rotas['/repos/airbruno/demo/issues/comments'][2] = comentario(7, `Classificação de tópicos: nenhum\nCommit: ${sha}`, true); }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/issues/comments'].pop(); }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].updated_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].created_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { const x = rotas['/repos/airbruno/demo/issues/comments'][2]; delete x.created_at; delete x.updated_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/pulls'][0].head.ref = 'feature/9-outra'; }), 'topico-sensivel');
 });
 
 test('fonte ao vivo: mudança no GitHub aparece na leitura seguinte', async () => {

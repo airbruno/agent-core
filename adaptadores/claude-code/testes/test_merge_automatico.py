@@ -32,11 +32,12 @@ COMANDO = f"gh pr merge 42 -R dono/app --squash --match-head-commit {SHA}"
 
 CONFIG = (
     "projeto: app\nplataforma: claude-code\nversao-agent-core: v6\nbranch-principal: main\n"
-    "arquivos-de-risco: package-lock.json\nauto-merge-baixo: sim\nauto-merge-medio: sim\n"
-    "risco-alto-caminhos: package-lock.json, src/pagamentos/**\nrisco-baixo-caminhos: docs/\n\n# Particularidades\n"
+    "arquivos-de-risco: package-lock.json\nauto-merge: sim\n"
+    "caminhos-financeiro: src/pagamentos/**\ncaminhos-dependencias: package-lock.json\ncaminhos-texto: docs/\n"
+    "\n# Particularidades\n"
 )
-PLANO = "## Plano\nRisco: baixo, só documentação\nBranch da feature: feature/guia\n"
-REGISTRO = "Registro do plano\nBranch da feature: feature/guia\nRisco: baixo\nJurídico: não\n"
+PLANO = "## Plano\nTópicos: nenhum, só documentação\nBranch da feature: feature/guia\n"
+REGISTRO = "Registro do plano\nBranch da feature: feature/guia\nTópicos: nenhum\nJurídico: não\n"
 
 
 def comentario(n, autor, corpo, criado="2026-12-06T10:00:00Z", atualizado=None):
@@ -45,11 +46,11 @@ def comentario(n, autor, corpo, criado="2026-12-06T10:00:00Z", atualizado=None):
 
 
 def veredito(cabecalho, extra=""):
-    return f"{cabecalho}\nCommit: {SHA}\nRisco: baixo\nVeredito: APROVADO\n{extra}"
+    return f"{cabecalho}\nCommit: {SHA}\nTópicos: nenhum\nVeredito: APROVADO\n{extra}"
 
 
 def api_base():
-    """O GitHub de um PR final de baixo risco, com todos os gates verdes."""
+    """O GitHub de um PR final sem tópico sensível, só texto, com todos os gates verdes."""
     conteudo = base64.b64encode(CONFIG.encode()).decode()
     return {
         f"{R}/contents/config.md": {"encoding": "base64", "content": conteudo},
@@ -236,7 +237,7 @@ class TestNegaPorPadrao(unittest.TestCase):
         self.assertEqual(api.chamadas, [])
 
     def test_sem_switch_nada_libera_e_so_le_o_config(self):
-        texto = CONFIG.replace("auto-merge-baixo: sim\nauto-merge-medio: sim\n", "")
+        texto = CONFIG.replace("auto-merge: sim\n", "")
 
         def mudar(d):
             d[f"{R}/contents/config.md"]["content"] = base64.b64encode(texto.encode()).decode()
@@ -328,10 +329,10 @@ class TestNegaPorPadrao(unittest.TestCase):
             "registro de outra conta": [registro(REGISTRO, autor="dono")],
             "registro editado": [registro(REGISTRO, atualizado="2026-12-06T11:00:00Z")],
             "sem Jurídico": [registro(REGISTRO.replace("Jurídico: não\n", ""))],
-            "sem Risco": [registro(REGISTRO.replace("Risco: baixo\n", ""))],
+            "sem Tópicos": [registro(REGISTRO.replace("Tópicos: nenhum\n", ""))],
             "sem branch": [registro(REGISTRO.replace("Branch da feature: feature/guia\n", ""))],
             "branch de outra feature": [registro(REGISTRO.replace("feature/guia", "feature/outra"))],
-            "dois Risco": [registro(REGISTRO + "Risco: baixo\n")],
+            "dois Tópicos": [registro(REGISTRO + "Tópicos: nenhum\n")],
             "um bom e um de outra branch": [registro(REGISTRO), registro(REGISTRO.replace("feature/guia", "x"))],
             "cabeçalho diferente": [registro(REGISTRO.replace("Registro do plano", "Plano aprovado"))],
         }
@@ -347,8 +348,8 @@ class TestNegaPorPadrao(unittest.TestCase):
                       "Registro\u00a0do plano\n" + REGISTRO.split("\n", 1)[1],
                       "registro do plano\n" + REGISTRO.split("\n", 1)[1]]:
             with self.subTest(corpo=corpo[:30]):
-                # Um registro malformado com Risco: alto não pode ser ignorado em favor do registro baixo.
-                ruim = corpo.replace("Risco: baixo", "Risco: alto")
+                # Um registro malformado com Tópicos: financeiro não pode ser ignorado em favor do registro baixo.
+                ruim = corpo.replace("Tópicos: nenhum", "Tópicos: financeiro")
                 self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].append(
                     comentario(7, "agentes", ruim)))))
 
@@ -361,7 +362,7 @@ class TestNegaPorPadrao(unittest.TestCase):
                 self.assertIn("editado", motivo)
 
     def test_registro_completo_com_cabecalho_em_negrito_nega(self):
-        """Revisor da #21: um registro completo e de risco baixo, mas com o cabeçalho em negrito, junto do válido."""
+        """Revisor da #21: um registro completo e sem tópico, mas com o cabeçalho em negrito, junto do válido."""
         negrito = "**Registro do plano**\n" + REGISTRO.split("\n", 1)[1]
         self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].append(comentario(7, "agentes", negrito)))))
         self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(0, comentario(7, "agentes", negrito)))))
@@ -408,10 +409,10 @@ class TestNegaPorPadrao(unittest.TestCase):
                 self.assertIn("juridico", motivo or "")
 
     def test_registro_entra_nas_versoes_do_plano(self):
-        # Risco alto no registro sobe o nível, mesmo com o texto da issue em baixo.
+        # Um tópico no registro conta, mesmo com o texto da issue em nenhum.
         motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
-            0, comentario(7, "agentes", REGISTRO.replace("Risco: baixo", "Risco: alto")))))
-        self.assertIn("nível alto", motivo)
+            0, comentario(7, "agentes", REGISTRO.replace("Tópicos: nenhum", "Tópicos: financeiro")))))
+        self.assertIn("tópicos: financeiro", motivo)
         # Jurídico: sim no registro exige o jurídico, mesmo sem a linha no texto atual da issue mãe.
         motivo = avaliar(api=com(lambda d: d[f"{R}/issues/comments"][0].__setitem__(
             0, comentario(7, "agentes", REGISTRO.replace("Jurídico: não", "Jurídico: sim")))))
@@ -422,9 +423,9 @@ class TestNegaPorPadrao(unittest.TestCase):
             d[f"{R}/issues/comments"][0][0] = comentario(7, "agentes", REGISTRO.replace("Jurídico: não", "Jurídico: sim"))
             d[f"{R}/issues/comments"][0].append(comentario(42, "agentes", veredito("Jurídico — Revisão do PR final")))
         self.assertIsNone(avaliar(api=com(com_juridico)))
-        # O texto atual da issue mãe só sobe o risco.
-        self.assertIn("nível alto", avaliar(api=com(lambda d: d[f"{R}/issues/7"].__setitem__(
-            "body", PLANO.replace("Risco: baixo", "Risco: alto")))))
+        # O texto atual da issue mãe só acrescenta tópicos.
+        self.assertIn("tópicos: financeiro", avaliar(api=com(lambda d: d[f"{R}/issues/7"].__setitem__(
+            "body", PLANO.replace("Tópicos: nenhum", "Tópicos: financeiro")))))
 
     def test_issue_mae_fechada(self):
         for estado in ["closed", None]:
@@ -435,7 +436,7 @@ class TestNegaPorPadrao(unittest.TestCase):
         # Vereditos, checks e árvores no sha do comando; o head do PR já está em outro commit.
         self.assertIsNotNone(avaliar(api=com(lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("sha", "e" * 40))))
 
-    def test_mapeamento_da_api_para_o_risco(self):
+    def test_mapeamento_da_api_para_os_topicos(self):
         casos = {
             "PR de fork": lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("repo", {"full_name": "outro/app"}),
             "fork apagado": lambda d: d[f"{R}/pulls/42"]["head"].__setitem__("repo", None),
@@ -468,7 +469,7 @@ class TestUmNegativoPorGate(unittest.TestCase):
         self.assertIn(f"gate {gate}:", motivo)
 
     def test_gate_1_switch(self):
-        texto = CONFIG.replace("auto-merge-medio: sim\n", "")
+        texto = CONFIG.replace("auto-merge: sim\n", "auto-merge: texto\n")
 
         def mudar(d):
             d[f"{R}/contents/config.md"]["content"] = base64.b64encode(texto.encode()).decode()
@@ -495,7 +496,7 @@ class TestUmNegativoPorGate(unittest.TestCase):
             {"event": "unlabeled", "label": {"name": "risco:alto"}, "actor": {"login": "agentes"}}), 5)
 
     def test_gate_6_horario(self):
-        texto = CONFIG.replace("risco-baixo", "auto-merge-horario: 13:00-20:00 UTC-3\nrisco-baixo")
+        texto = CONFIG.replace("caminhos-texto", "auto-merge-horario: 13:00-20:00 UTC-3\ncaminhos-texto")
         self.nega(lambda d: d[f"{R}/contents/config.md"].__setitem__(
             "content", base64.b64encode(texto.encode()).decode()), 6)
 
@@ -1015,13 +1016,13 @@ class TestRodada2Da25(_Avaliador22, unittest.TestCase):
 
 
 class TestGerador(unittest.TestCase):
-    def test_copia_risco_e_gerar_junto_do_gancho(self):
+    def test_copia_topicos_e_gerar_junto_do_gancho(self):
         pasta = Path(tempfile.mkdtemp())
         try:
             shutil.copy(ADAPTADOR / "testes" / "config-exemplo.md", pasta / "config.md")
             manifesto = gerar.gerar(pasta, checar_versao=False, saida=lambda *a: None)
             hooks = pasta / ".claude" / "hooks"
-            for nome in ["agent-core-bloqueio-principal.py", "agent-core-risco.py", "agent-core-gerar.py"]:
+            for nome in ["agent-core-bloqueio-principal.py", "agent-core-topicos.py", "agent-core-gerar.py"]:
                 self.assertTrue((hooks / nome).is_file(), nome)
                 self.assertIn(f".claude/hooks/{nome}", manifesto["arquivos"])
             self.assertEqual(manifesto["podem-mesclar-pr-final"], ["orquestrador"])
@@ -1029,14 +1030,14 @@ class TestGerador(unittest.TestCase):
             comando = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             self.assertIn("--podem-mesclar-pr-final orquestrador", comando)
             self.assertGreater(gerar.TIMEOUT_GANCHO, bloqueio.PRAZO_LIBERACAO + 10)
-            # O gancho copiado carrega o risco.py copiado, que carrega o gerar.py copiado.
+            # O gancho copiado carrega o topicos.py copiado, que carrega o gerar.py copiado.
             gancho = carregar("gancho_copiado", hooks / "agent-core-bloqueio-principal.py")
-            risco = gancho.MergeAutomatico("main", None).carregar_risco()
-            self.assertTrue(Path(risco.__file__).name == "agent-core-risco.py")
-            self.assertTrue(Path(risco.gerar.__file__).name == "agent-core-gerar.py")
+            topicos = gancho.MergeAutomatico("main", None).carregar_topicos()
+            self.assertTrue(Path(topicos.__file__).name == "agent-core-topicos.py")
+            self.assertTrue(Path(topicos.gerar.__file__).name == "agent-core-gerar.py")
             # A autoproteção cobre os dois módulos.
             av = gancho.Avaliador("main", ["orquestrador"])
-            for nome in ["agent-core-risco.py", "agent-core-gerar.py"]:
+            for nome in ["agent-core-topicos.py", "agent-core-gerar.py"]:
                 self.assertIsNotNone(av.avaliar({"tool_name": "Write", "cwd": str(pasta),
                                                  "tool_input": {"file_path": str(hooks / nome)}}))
         finally:

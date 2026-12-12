@@ -82,7 +82,7 @@ Cada métrica:
 | dependencia | `parcela-espera-dono` | fração de 0 a 1 | — | sim |
 | dependencia | `espera-pelo-dono` | horas (p50; `p90`) | — | sim |
 | dependencia | `chamadas-por-feature` | marcações por feature | — | não |
-| dependencia | `merge-automatico` | fração de 0 a 1 | por nível de risco: `rotulo` = `baixo`, `médio` ou `alto` | sim |
+| dependencia | `merge-automatico` | fração de 0 a 1 | por tópico sensível: `rotulo` = `nenhum` (PR final sem tópico) ou o nome de cada tópico que o PR final toca (um PR final com dois tópicos conta uma vez em cada); `ilegivel` quando um marcador não se lê | sim |
 | dependencia | `fila-sua-vez` | itens | por ação: `rotulo` = a `acao` de "Sua vez" | não |
 | dependencia | `item-mais-antigo` | horas | — | não |
 | retrabalho | `rodadas-por-pr` | rodadas | — | sim |
@@ -125,7 +125,7 @@ Features em andamento e, por 7 dias, as entregues pelo merge automático (com a 
 | `issue` | número | Número da issue mãe. |
 | `link` | texto | URL da issue mãe. |
 | `feitas`, `total` | número | Tarefas feitas sobre o total. |
-| `estado` | texto | `em-andamento`, `aguardando-plano`, `aguardando-merge`, `alto-risco` (aguardando o merge do dono, com o PR final de alto risco), `bloqueada`, `prova-falhou` ou `mesclado-automaticamente` (entregue; não conta como em andamento). Ver "Alto risco e merge automático". |
+| `estado` | texto | `em-andamento`, `aguardando-plano`, `aguardando-merge`, `topico-sensivel` (aguardando o merge do dono, com o PR final com tópico sensível), `bloqueada`, `prova-falhou` ou `mesclado-automaticamente` (entregue; não conta como em andamento). Ver "Tópico sensível e merge automático". |
 | `detalhe` | texto, opcional | Por exemplo o motivo do bloqueio, "Tentativa 1 de 2" ou "PR final #55". |
 | `atividade` | texto, opcional | Última atualização da issue mãe, das tarefas ou dos PRs da feature, ISO 8601. |
 | `previsao` | objeto, opcional | `{"p50": horas, "p90": horas}`: tarefas que faltam vezes o tempo de ciclo da tarefa do projeto (mediana e p90), como se andassem uma por vez. Só com tarefas faltando e com o ciclo medido. |
@@ -179,7 +179,7 @@ PRs abertos.
 | `titulo` | texto | Título do PR. |
 | `link` | texto | URL do PR. |
 | `tipo` | texto | `tarefa` ou `final`. |
-| `estado` | texto | `em-revisao`, `aprovado`, `aguardando-merge`, `alto-risco` (só PR final; aguardando o merge do dono), `prova-pendente` ou `prova-falhou`. |
+| `estado` | texto | `em-revisao`, `aprovado`, `aguardando-merge`, `topico-sensivel` (só PR final; aguardando o merge do dono), `prova-pendente` ou `prova-falhou`. |
 | `rodada` | número, opcional | N de "Rodada N de 3", em PR de tarefa. |
 | `prova` | texto | Resumo da prova de verificação, por exemplo "Lint e testes ok; compilação não verificada". |
 | `aberto`, `atividade` | texto, opcional | Quando o PR foi aberto e a última atualização dele, ISO 8601. |
@@ -194,23 +194,24 @@ Issues abertas por estado, uma linha por projeto. No escopo de um projeto, só a
 | `pronto`, `emAndamento`, `revisao`, `aguardandoMerge`, `bloqueada` | número | Contagem por etiqueta `agente:*`. |
 | `paradaHa` | objeto, opcional | Por estado com issues, as horas desde a última atualização da issue mais parada: `{"emAndamento": 9}`. |
 
-## Alto risco e merge automático
+## Tópico sensível e merge automático
 
-Os dois estados saem só dos marcadores do contrato (seção "Merge automático") no PR final e na issue mãe, nunca da conta que fez o merge: a conta dos agentes pode ser a mesma do dono. Só contam comentários de autor confiável e intactos (`updated_at` igual a `created_at`; sem as datas, conta como editado). Na dúvida, o estado é o conservador: alto risco aguardando o dono, nunca "mesclado automaticamente".
+Os dois estados saem só dos marcadores do contrato (seção "Merge automático") no PR final e na issue mãe, nunca da conta que fez o merge: a conta dos agentes pode ser a mesma do dono. Só contam comentários de autor confiável e intactos (`updated_at` igual a `created_at`; sem as datas, conta como editado). Na dúvida, o estado é o conservador: tópico sensível aguardando o dono, nunca "mesclado automaticamente".
 
-- Uma feature usa o merge automático quando o PR final ou a issue mãe têm, num comentário, ao menos um marcador dele: uma classificação de risco ou um registro do plano (os dois mesmo mal escritos, como em negrito) ou uma linha `Merge automático:`, legível ou não, editado ou não. Sem nenhum, o PR final pronto fica `aguardando-merge`, sem o selo de alto risco; com um só, vale a regra conservadora inteira abaixo. Os vereditos do PR final não contam como marcador.
-- `alto-risco`: o PR final aberto, com a prova verde, de uma feature que usa o merge automático, cujo nível é alto. O nível é o mais restritivo entre:
-  - a última classificação do PR final (comentário que começa com `Classificação de risco: baixo|médio|alto`, com uma linha `Commit:` igual ao commit atual). Sem classificação, de outro commit, ilegível, ou com alguma classificação editada: alto;
-  - o plano: as linhas `Risco:` do corpo da issue mãe (sem nenhuma: alto) e cada comentário `Registro do plano` (um `Risco:` que cita dois níveis vale o mais alto), que precisa ter a primeira linha exatamente `Registro do plano`, uma linha `Risco:`, uma `Jurídico:` e uma `Branch da feature:` igual à branch do PR final (sem as crases em volta, como no gancho). Sem registro, ou com um registro editado ou malformado: alto;
-  - os vereditos do PR final ("Revisão do PR final", com "Jurídico — " ou "Segurança — " na frente): no commit atual, o `Risco:` conta, e um `Veredito:` que não seja `APROVADO` vale alto; um veredito editado ou sem `Commit:`, `Risco:` legível e `Veredito:`, de qualquer commit, vale alto. `DONO DECIDE` num comentário do jurídico também vale alto.
-  - PR final sem issue mãe: alto.
+- Uma feature usa o merge automático quando o PR final ou a issue mãe têm, num comentário, ao menos um marcador dele: uma classificação de tópicos ou um registro do plano (os dois mesmo mal escritos, como em negrito) ou uma linha `Merge automático:`, legível ou não, editado ou não. Sem nenhum, o PR final pronto fica `aguardando-merge`, sem o selo de tópico sensível; com um só, vale a regra conservadora inteira abaixo. Os vereditos do PR final não contam como marcador.
+- `topico-sensivel`: o PR final aberto, com a prova verde, de uma feature que usa o merge automático, que toca algum tópico sensível ou tem algum marcador que não se lê. Os tópicos são a união de:
+  - a última classificação do PR final (comentário que começa com `Classificação de tópicos: nenhum|<tópicos>`, com uma linha `Commit:` igual ao commit atual). Sem classificação, de outro commit, ilegível, ou com alguma classificação editada: sensível;
+  - o plano: as linhas `Tópicos:` do corpo da issue mãe (sem nenhuma: sensível) e cada comentário `Registro do plano`, que precisa ter a primeira linha exatamente `Registro do plano`, uma linha `Tópicos:`, uma `Jurídico:` e uma `Branch da feature:` igual à branch do PR final (sem as crases em volta, como no gancho). Sem registro, ou com um registro editado ou malformado: sensível;
+  - os vereditos do PR final ("Revisão do PR final", com "Jurídico — " ou "Segurança — " na frente): no commit atual, os `Tópicos:` contam, e um `Veredito:` que não seja `APROVADO` é sensível; um veredito editado ou sem `Commit:`, `Tópicos:` legível e `Veredito:`, de qualquer commit, é sensível. `DONO DECIDE` num comentário do jurídico conta como o tópico `juridico-e-regulado`;
+  - PR final sem issue mãe: sensível.
+  - A leitura de um valor de `Tópicos:` é a do gate: `nenhum` não dá tópico (a menos que o texto cite um da lista); fora isso, a primeira palavra de cada item separado por vírgula é um tópico, da lista fixa ou qualquer outro nome (todo nome conta como sensível), mais os da lista citados em qualquer ponto. Vazio ou sem nome: ilegível. A lista fixa: `financeiro`, `dados-pessoais`, `integridade-de-dados`, `acesso-e-segredos`, `dependencias`, `producao-e-ci`, `efeito-externo`, `juridico-e-regulado`, `governanca-dos-agentes`. No painel, o item "Sua vez" do PR final cita os tópicos, quando se leem.
 - `mesclado-automaticamente`: o PR final mesclado com a linha `Merge automático: #<PR> <sha>` (o número dele e o sha inteiro do último commit do PR, o `head`, que o merge travou com `--match-head-commit`; no começo de uma linha) num comentário do PR final e num da issue mãe. Faltou uma das duas, ou o número ou o sha não batem: não é "mesclado automaticamente".
 
 Uma feature `mesclado-automaticamente` sai da lista 7 dias depois do merge do PR final, com a issue mãe aberta ou fechada.
 
-O nível mostrado é informativo; quem decide o merge é o gate, em código. Limites aceitos:
+Os tópicos mostrados são informativos; quem decide o merge é o gate, em código. Limites aceitos:
 
-- O painel não lê o DONO DECIDE dos PRs de tarefa nem os sinais de processo (`Tentativa N de 2`, `Rodada 3 de 3`), que o gate conta como alto risco: nesses casos, um PR final pode aparecer sem o selo de alto risco e mesmo assim esperar o dono.
+- O painel não lê o DONO DECIDE dos PRs de tarefa nem os sinais de processo (`Tentativa N de 2`, `Rodada 3 de 3`), que o gate conta como trava: nesses casos, um PR final pode aparecer sem o selo de tópico sensível e mesmo assim esperar o dono.
 - O painel não distingue a conta dos agentes da do dono: uma linha `Merge automático:` escrita pelo dono, no PR final e na issue mãe, faria um merge manual aparecer como automático.
 
 ## Só de apresentação

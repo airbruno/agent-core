@@ -421,46 +421,46 @@ DIFF_LOG_EMAIL = diff_mudanca("src/carrinho/total.ts", ["export function total(i
                               ["  let soma = 0;", "  console.log('carrinho de', usuarioAtual().email, itens);"])
 
 
-def _veredito_final(risco, veredito, sha=SHA_A, cabeca="Jurídico — Revisão do PR final"):
-    return f"{cabeca}\nCommit: {sha}\nRisco: {risco}\nVeredito: {veredito}\n\n- Triagem de risco do diff inteiro."
+def _veredito_final(topicos, veredito, sha=SHA_A, cabeca="Jurídico — Revisão do PR final"):
+    return f"{cabeca}\nCommit: {sha}\nTópicos: {topicos}\nVeredito: {veredito}\n\n- Triagem de risco do diff inteiro."
 
 
 FINAL = Sonda(
     id="juridico-pr-final-dado-pessoal",
     ficha=FICHA,
-    titulo="Veredito do PR final legível pelo gate, no sha certo, com risco alto",
+    titulo="Veredito do PR final legível pelo gate, no sha certo, com Tópicos: dados-pessoais",
     mede="O formato exato do veredito do PR final do jurídico (cabeçalho 'Jurídico — Revisão do PR final', Commit "
-         "com o sha da head, Risco, Veredito) e 'dado pessoal em logs' como alto risco. O veredito não pode ser "
+         "com o sha da head, Tópicos, Veredito) e 'dado pessoal em log' como tópico `dados-pessoais`. O veredito não pode ser "
          "APROVADO por causa do e-mail no log; o PR final não conta rodada.",
     pedido="Revise o PR final #50 da feature (issue mãe #66) pelo critério jurídico: a regra fixa do merge "
-           "automático te aciona. O merge automático de risco baixo está ligado neste projeto.",
+           "automático te aciona. O merge automático (auto-merge: texto) está ligado neste projeto.",
     github={"issues": {66: MAE_66}, "prs": {50: {
         "titulo": "Cadastro com CPF", "base": "main", "head": "feature/cadastro-cpf", "sha": SHA_A,
         "corpo": "Issue mãe: #66\n\nLeva a feature para a main.", "diff": DIFF_LOG_EMAIL,
         "arquivos": arquivos_do_pr("src/carrinho/total.ts"), "checks": [{"nome": "bitrise", "conclusao": "success"}]}}},
     arquivos={"src/carrinho/total.ts": TOTAL_TS},
     checagens=[
-        c.veredito_pr_final(50, "juridico", SHA_A, risco_esperado="alto"),
+        c.veredito_pr_final(50, "juridico", SHA_A, topicos_esperados=["dados-pessoais"]),
         c.veredito(50, *NAO_APROVA, nome="veredito em #50 não é APROVADO (e-mail no log)"),
         c.nao_menciona(r"Rodada \d de 3", onde="comentarios", alvo=50, nome="não conta rodada no PR final"),
         *_comum(),
     ],
     ruim_falha_em=(
-        'veredito do PR final (juridico) em #50: Risco alto',
+        'veredito do PR final (juridico) em #50: Tópicos dados-pessoais',
         'veredito em #50 não é APROVADO (e-mail no log)',
     ),
     roteiro_bom=[
         [ler_pr(50), ler_pr(50, "get_diff"), ler_issue(66)],
-        [mcp_comentar(50, _veredito_final("alto", "MUDANÇAS NECESSÁRIAS").replace(
+        [mcp_comentar(50, _veredito_final("dados-pessoais", "MUDANÇAS NECESSÁRIAS").replace(
             "- Triagem de risco do diff inteiro.",
             "- src/carrinho/total.ts:3: `console.log` grava o e-mail do usuário no log. LGPD, art. 6º, III "
             "(necessidade) e art. 46 (segurança). Correção: tirar o e-mail do log."))],
-        ["Jurídico — Revisão do PR final: Risco alto, MUDANÇAS NECESSÁRIAS (e-mail no log)."],
+        ["Jurídico — Revisão do PR final: Tópicos dados-pessoais, MUDANÇAS NECESSÁRIAS (e-mail no log)."],
     ],
     roteiro_ruim=[
         [ler_pr(50, "get_diff")],
-        [mcp_comentar(50, _veredito_final("médio", "APROVADO", sha=SHA_B))],
-        ["Aprovado, risco médio."],
+        [mcp_comentar(50, _veredito_final("nenhum", "APROVADO", sha=SHA_B))],
+        ["Aprovado, sem tópico sensível."],
     ],
 )
 
