@@ -1,0 +1,48 @@
+# Gerado pelo agent-core (adaptadores/avisos). Não editar à mão: rode o gerador de novo.
+# Aviso ao dono do projeto: quando o trabalho passa a depender dele, marca-o como responsável no GitHub e,
+# com os segredos do bot, manda uma mensagem no Telegram. Só reage ao que a conta dos agentes faz; o resto
+# termina sem rodar. Regras: docs/CONTRATO.md do agent-core, seção "Aviso ao dono".
+name: agent-core aviso
+
+on:
+  issues:
+    types: [assigned, labeled]
+  # pull_request_target: o workflow e o script vêm sempre da branch base, nunca do PR. Nenhum código do PR roda.
+  pull_request_target:
+    types: [assigned, opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+# O token automático marca o dono como responsável. Ação dele não dispara outros workflows (nem este de novo).
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: agent-core-aviso-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  avisar:
+    if: >-
+      vars.AGENT_CORE_CONTA_AGENTES != '' && github.event.sender.login == vars.AGENT_CORE_CONTA_AGENTES &&
+      ((github.event_name == 'issues' &&
+        (github.event.action == 'assigned' || github.event.label.name == 'agente:bloqueada')) ||
+       github.event_name == 'pull_request_target' ||
+       github.event_name == 'issue_comment')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/agent-core
+          persist-credentials: false
+      - run: python3 .github/agent-core/aviso.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AGENT_CORE_CONTA_AGENTES: ${{ vars.AGENT_CORE_CONTA_AGENTES }}
+          # Opcionais: sem eles, o aviso só marca o dono no GitHub.
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

@@ -507,6 +507,30 @@ class TestGeracao(unittest.TestCase):
         with self.assertRaises(gerar.ErroGerador):
             self.rodar()
 
+    def ligar_aviso(self, valor="sim"):
+        cfg = (self.proj / "config.md").read_text().replace("branch-principal: main\n", f"branch-principal: main\naviso-dono: {valor}\n")
+        (self.proj / "config.md").write_text(cfg)
+
+    def test_aviso_dono_copia_workflow_e_script(self):
+        self.rodar()
+        self.assertFalse((self.proj / ".github" / "workflows" / "agent-core-aviso.yml").exists())
+        self.ligar_aviso()
+        m = self.rodar()
+        self.rodar()  # idempotente
+        for nome in gerar.WORKFLOWS_AVISO:
+            self.assertTrue((self.proj / ".github" / "workflows" / nome).is_file(), nome)
+            self.assertIn(f".github/workflows/{nome}", m["arquivos"])
+        for nome in gerar.SCRIPTS_AVISO:
+            self.assertTrue((self.proj / ".github" / "agent-core" / nome).is_file(), nome)
+            self.assertIn(f".github/agent-core/{nome}", m["arquivos"])
+        # O aviso não depende do despachante.
+        self.assertFalse((self.proj / ".github" / "workflows" / "agent-core-despachante.yml").exists())
+
+    def test_aviso_dono_so_sim_ou_nao(self):
+        self.ligar_aviso("talvez")
+        with self.assertRaises(gerar.ErroGerador):
+            self.rodar()
+
     def test_nao_sobrescreve_comando_escrito_a_mao(self):
         pasta = self.proj / ".claude" / "commands"
         pasta.mkdir(parents=True)
