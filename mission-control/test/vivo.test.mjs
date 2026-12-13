@@ -42,9 +42,32 @@ test('github: erros por status', async () => {
   assert.equal(secundario.ate, 61_000);
   assert.equal((await com(429)).codigo, 'limite');
   assert.equal((await com(500)).codigo, 'rede');
-  const semRede = await criarGitHub({ token: 't', fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
+  const semRede = await criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
   assert.equal(semRede.codigo, 'rede');
   assert.equal(await criarGitHub({ token: 't', fetchFn: async () => resp(404, {}) }).get('/x'), null);
+});
+
+test('github: pedido perdido ou lento é repetido duas vezes; abortar não repete', async () => {
+  let n = 0;
+  const instavel = criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { n += 1; if (n < 3) throw new TypeError('rede caiu'); return resp(200, { ok: 1 }); } });
+  assert.deepEqual(await instavel.get('/x'), { ok: 1 });
+  assert.equal(n, 3);
+  let m = 0;
+  const morto = criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { m += 1; throw new TypeError('offline'); } });
+  assert.equal((await morto.get('/x').catch((e) => e)).codigo, 'rede');
+  assert.equal(m, 3);
+  // Tempo limite: o pedido que não responde é abortado e repetido.
+  let k = 0;
+  const lento = criarGitHub({ token: 't', esperaRede: 1, tempoLimite: 20, fetchFn: (url, op) => { k += 1; return k === 1 ? new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))) : resp(200, [1]); } });
+  assert.deepEqual(await lento.get('/x'), [1]);
+  // abortar() (aba oculta) não vira nova tentativa
+  let a = 0;
+  const gh = criarGitHub({ token: 't', esperaRede: 1, fetchFn: (url, op) => { a += 1; return new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))); } });
+  const p = gh.get('/x').catch((e) => e);
+  await new Promise((ok) => setTimeout(ok, 5));
+  gh.abortar();
+  assert.equal((await p).codigo, 'rede');
+  assert.equal(a, 1);
 });
 
 test('emParalelo respeita o limite e a ordem', async () => {
@@ -166,6 +189,27 @@ test('fonte ao vivo: erros viram resultado, sem lançar e sem o token', async ()
   assert.equal(vazio.erro, 'caminho');
   const invalido = await criarFonte({ token: 't', dono: '../x', fetchFn: async () => { throw new Error('não devia chamar'); } }).ler();
   assert.equal(invalido.erro, 'caminho');
+});
+
+test('fonte ao vivo: conexão ruim no vault não derruba a leitura; projeto que falha mostra a última leitura boa', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const semVault = async (url, op) => { if (url.includes('knowledge-vault')) throw new TypeError('rede'); return fetchFn(url, op); };
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: semVault, agora, esperaRede: 1 }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.avisos.some((a) => /vault/.test(a)));
+
+  let cair = false;
+  const instavel = async (url, op) => { if (cair && url.includes('/repos/airbruno/demo/')) throw new TypeError('rede'); return fetchFn(url, op); };
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: instavel, agora, esperaRede: 1 });
+  const boa = await fonte.ler();
+  assert.equal(boa.ok, true, boa.mensagem);
+  cair = true;
+  rotas['/repos/airbruno/demo/pulls'] = [];
+  const ruim = await fonte.ler({ completo: true });
+  assert.equal(ruim.ok, true, ruim.mensagem);
+  assert.deepEqual(ruim.doc.escopos.demo.prs, boa.doc.escopos.demo.prs); // a leitura anterior, não um projeto vazio
+  assert.ok(ruim.avisos.some((a) => /airbruno\/demo: não consegui ler agora; mostrando a leitura de/.test(a)));
 });
 
 test('fonte ao vivo: vault fora do alcance do token só tira as notas', async () => {
@@ -301,7 +345,7 @@ test('PR aberto antigo continua aparecendo; tarefa antiga citada pela mãe é li
 
 test('github: pedido que não responde vira erro de rede pelo tempo limite; abortar larga os pedidos', async () => {
   const preso = (url, op) => new Promise((_, falha) => { op.signal.addEventListener('abort', () => falha(new DOMException('abortado', 'AbortError'))); });
-  const e = await criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 20 }).get('/x').catch((x) => x);
+  const e = await criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 20, esperaRede: 1 }).get('/x').catch((x) => x);
   assert.equal(e.codigo, 'rede');
   assert.match(e.message, /demorou/);
   const gh = criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 60_000 });

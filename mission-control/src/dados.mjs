@@ -649,13 +649,21 @@ export function resumoDoDia(doc) {
     escopos[id] = { i: CAMPOS_ISSUES.map((c) => e.issues.reduce((a, l) => a + (l[c] ?? 0), 0)), m };
   }
   const versoes = Object.fromEntries(doc.projetos.filter((p) => ehTexto(p.versao)).map((p) => [p.id, p.versao]));
-  return { dia: doc.geradoEm.slice(0, 10), escopos, versoes };
+  // `parcial`: leitura de 30 dias, sem indicadores; ao juntar, os do mesmo dia são mantidos.
+  return { dia: doc.geradoEm.slice(0, 10), escopos, versoes, ...(semana ? {} : { parcial: true }) };
 }
 
 // Junta o resumo do dia ao histórico: um por dia (o mais novo vence), no máximo `maximo` dias.
+// Um resumo `parcial` (janela de 30 dias) não apaga os indicadores que a janela de 7 já gravou no dia.
 export function juntarHistorico(historico, resumo, maximo = 90) {
-  const validos = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h) && ehTexto(h.dia) && ehObjeto(h.escopos) && h.dia !== resumo.dia);
-  return [...validos, resumo].sort((a, b) => (a.dia < b.dia ? -1 : 1)).slice(-maximo);
+  const lista = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h) && ehTexto(h.dia) && ehObjeto(h.escopos));
+  const { parcial, ...novo } = resumo;
+  const doDia = lista.find((h) => h.dia === resumo.dia);
+  if (parcial && doDia) {
+    novo.escopos = Object.fromEntries(Object.entries(novo.escopos).map(([id, e]) => [id, { ...e, m: ehObjeto(doDia.escopos[id]?.m) ? doDia.escopos[id].m : e.m }]));
+  }
+  const validos = lista.filter((h) => h.dia !== resumo.dia);
+  return [...validos, novo].sort((a, b) => (a.dia < b.dia ? -1 : 1)).slice(-maximo);
 }
 
 // Séries do histórico para um escopo: os dias, as issues por estado e cada indicador, já em texto para a tela.

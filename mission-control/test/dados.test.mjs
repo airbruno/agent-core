@@ -342,7 +342,7 @@ test('histórico local: um resumo por dia, no máximo 90, e as séries por escop
   const ontem = { ...hoje, dia: '2026-12-03', versoes: { ...hoje.versoes, logbook: 'v5' } };
   let h = juntarHistorico([ontem, { lixo: true }, { ...hoje, escopos: {} }], hoje);
   assert.deepEqual(h.map((x) => x.dia), ['2026-12-03', '2026-12-04']);
-  assert.equal(h[1], hoje); // o resumo novo do mesmo dia vence
+  assert.deepEqual(h[1], hoje); // o resumo novo do mesmo dia vence
   const s = serieDoHistorico(h, 'logbook');
   assert.deepEqual(s.dias, ['03/12/2026', '04/12/2026']);
   assert.deepEqual(s.trocas, ['', 'v6']);
@@ -351,7 +351,14 @@ test('histórico local: um resumo por dia, no máximo 90, e as séries por escop
   assert.equal(h.length, 90);
   // janela de 30 dias: os indicadores não entram no histórico
   doc.periodo.dias = 30;
-  assert.deepEqual(resumoDoDia(doc).escopos.geral.m, {});
+  const mensal = resumoDoDia(doc);
+  assert.deepEqual(mensal.escopos.geral.m, {});
+  // ... e uma leitura de 30 dias não apaga os indicadores que a de 7 já gravou no mesmo dia
+  const juntos = juntarHistorico([hoje], mensal);
+  assert.equal(juntos.length, 1);
+  assert.equal(juntos[0].escopos.geral.m.autonomia, 0.58);
+  assert.ok(!('parcial' in juntos[0]));
+  assert.deepEqual(juntarHistorico([], mensal)[0].escopos.geral.m, {});
 });
 
 test('agente próprio do projeto passa na validação e ganha rótulo pelo nome', async () => {

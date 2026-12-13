@@ -69,6 +69,7 @@ const banco = (() => {
     const r = fn(t.objectStore('sessoes'));
     t.oncomplete = () => ok(r?.result);
     t.onerror = () => falha(t.error);
+    t.onabort = () => falha(t.error ?? new Error('transação abortada')); // cota cheia: não fica pendente para sempre
   });
   return {
     async listar() {
@@ -185,6 +186,7 @@ function desenharMarkdown(alvo, texto) {
 const estado = {
   doc: null, fonte: null, gh: null, exemplo: true, lidoEm: null, erro: null,
   aoVivo: [], merges: null, // { lista, lidoEm }
+  apagamentos: 0, // conta os "apagar tudo": uma resposta em curso não regrava a sessão apagada
   vista: 'visao', chaveVista: null,
   eventos: { projeto: '', nivel: '', limite: 300, contem: '' },
   prEscolhido: null,
@@ -946,6 +948,7 @@ async function perguntar(texto) {
   s.historico.push(resposta);
   acrescentarUsuario(s.mensagens, [{ type: 'text', text: texto.trim() }]);
   const controle = new AbortController();
+  const apagamentos = estado.apagamentos;
   estado.rodando = { controle, sessao: s.id };
   desenharAgente();
 
@@ -994,8 +997,9 @@ async function perguntar(texto) {
     s.atualizadaEm = Date.now();
     estado.rodando = null;
     clearTimeout(gravacaoPendente);
-    await banco.salvar(s);
-    desenharAgente();
+    desenharAgente(); // o botão volta a "Enviar" mesmo se a gravação falhar
+    // Apagadas as sessões no meio da resposta: esta não volta para o aparelho.
+    if (apagamentos === estado.apagamentos) await banco.salvar(s).catch(() => { /* sem armazenamento */ });
   }
 }
 
@@ -1036,6 +1040,10 @@ function salvarConfig(evento) {
 }
 
 async function apagarChaves() {
+  // Para o agente antes de apagar: ele não segue gastando com a chave nem regrava a sessão apagada.
+  estado.apagamentos += 1;
+  estado.rodando?.controle.abort();
+  clearTimeout(gravacaoPendente);
   esquecer(CHAVES.chave);
   esquecer(CHAVES.caderno);
   esquecer(CHAVES.sessao);

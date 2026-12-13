@@ -107,7 +107,9 @@ export async function rodarAgente({ chave, modelo, sistema, ferramentas, mensage
     }
 
     const conteudo = paraEcoar(r.content);
-    mensagens.push({ role: 'assistant', content: conteudo });
+    // Resposta sem nenhum bloco (uma recusa pode vir assim) não entra no histórico: a API recusa um
+    // assistente vazio no meio da conversa, e a sessão ficaria inutilizável.
+    if (conteudo.length) mensagens.push({ role: 'assistant', content: conteudo });
     textoFinal = conteudo.filter((b) => b.type === 'text').map((b) => b.text).join('');
 
     if (r.stop_reason === 'refusal') {

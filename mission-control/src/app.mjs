@@ -309,9 +309,13 @@ function agendar() {
 async function ciclo(opcoes) {
   clearTimeout(temporizador);
   temporizador = null;
-  await atualizar(opcoes);
-  agendar();
-  if (!temporizadorAoVivo && !aoVivoLendo) cicloAoVivo();
+  // Um erro ao desenhar não pode parar a leitura periódica.
+  try {
+    await atualizar(opcoes);
+  } finally {
+    agendar();
+    if (!temporizadorAoVivo && !aoVivoLendo) cicloAoVivo();
+  }
 }
 
 // ---------- Agentes agora (canal ao vivo) ----------
@@ -358,9 +362,14 @@ async function cicloAoVivo() {
   clearTimeout(temporizadorAoVivo);
   temporizadorAoVivo = null;
   if (aoVivoLendo) return;
-  await lerAoVivo();
-  agendarAoVivo();
-  ligarRelogio();
+  // Aba oculta, configuração a corrigir ou limite da API: o canal espera a leitura principal voltar.
+  if (fonte && (document.visibilityState !== 'visible' || ['parado', 'limite'].includes(estado.situacao))) return;
+  try {
+    await lerAoVivo();
+  } finally {
+    agendarAoVivo();
+    ligarRelogio();
+  }
 }
 
 // Relógio de 1 s: cronômetros, "há N s" e barras que ainda crescem. Não pede nada ao GitHub.
@@ -405,6 +414,7 @@ function aplicarSelo(esperando = aoVivo.sessoes.filter((s) => s.situacao === 'es
 function aoMudarVisibilidade() {
   if (document.visibilityState === 'visible') {
     if (fonte) ciclo(); // reabriu: atualiza já, depois segue no ritmo
+    else { ligarRelogio(); tique(); } // exemplo: os cronômetros voltam a andar
   } else {
     clearTimeout(temporizador);
     temporizador = null;
@@ -1594,9 +1604,10 @@ function iniciar() {
   });
   document.addEventListener('visibilitychange', aoMudarVisibilidade);
   window.addEventListener('online', () => { if (fonte && document.visibilityState === 'visible') ciclo(); });
+  // Sem conexão: só marca o estado. O laço continua agendado (com a espera crescente das falhas),
+  // porque o evento "online" nem sempre chega, como no app instalado do iPhone.
   window.addEventListener('offline', () => {
-    if (!fonte) return;
-    clearTimeout(temporizador);
+    if (!fonte || !['ao-vivo', 'pausado'].includes(estado.situacao)) return;
     estado.situacao = 'reconectando';
     desenharCabecalho();
   });

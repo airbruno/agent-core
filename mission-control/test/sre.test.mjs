@@ -186,6 +186,22 @@ test('rodarAgente roda ferramentas, devolve resultado a cada chamada e para no f
   assert.equal(r.uso.saida, 84);
 });
 
+test('chamar recusa o stream que acaba sem message_stop', async () => {
+  const cortado = eventosDe({ texto: 'resposta pela met' }).filter((e) => e.type !== 'message_stop' && e.type !== 'message_delta');
+  await assert.rejects(chamar({ chave: CHAVE, modelo: 'claude-opus-5-5', sistema: 'S', mensagens: [], tentativas: 0, fetchFn: async () => resposta(cortado) }),
+    (e) => e instanceof ErroClaude && e.codigo === 'rede' && /cortada/.test(e.message));
+});
+
+test('rodarAgente não grava resposta vazia no histórico', async () => {
+  const mensagens = [{ role: 'user', content: 'x' }];
+  const r = await rodarAgente({ chave: CHAVE, modelo: 'claude-opus-5-5', sistema: 'S', ferramentas: [], mensagens, executar: async () => '',
+    fetchFn: async () => resposta(eventosDe({ parar: 'refusal' })) });
+  assert.equal(r.fim, 'recusa');
+  assert.equal(mensagens.length, 1);
+  acrescentarUsuario(mensagens, [{ type: 'text', text: 'de novo' }]);
+  assert.deepEqual(mensagens.map((m) => m.role), ['user']);
+});
+
 test('rodarAgente para na recusa sem rodar ferramentas e deixa o histórico válido', async () => {
   let rodou = false;
   const mensagens = [{ role: 'user', content: 'x' }];
@@ -317,6 +333,7 @@ test('ferramentas com GitHub: issue, diff e vault pelo cliente injetado', async 
       if (caminho === '/repos/airbruno/knowledge-vault/contents/notas/ci.md') return { type: 'file', content: Buffer.from('CI ok ✓').toString('base64') };
       return null;
     },
+    async paginar(caminho, params) { const r = await this.get(caminho, params); return Array.isArray(r) ? r : []; },
   };
   const ctx = contexto({ gh });
   const issue = JSON.parse(await executarFerramenta('ler_issue', { projeto: 'logbook', numero: 18 }, ctx));
@@ -328,6 +345,42 @@ test('ferramentas com GitHub: issue, diff e vault pelo cliente injetado', async 
   await assert.rejects(executarFerramenta('ler_memoria', { caminho: '../x.md' }, ctx));
   assert.equal(await diffDoPr(gh, 'airbruno/logbook', 99), null);
   assert.equal(decodificarConteudo(Buffer.from('é').toString('base64')), 'é');
+});
+
+test('ler_issue lê todas as páginas de comentários e devolve os últimos', async () => {
+  const comentarios = Array.from({ length: 130 }, (_, i) => ({ user: { login: 'bot' }, created_at: '2026-12-04T00:00:00Z', body: `c${i}` }));
+  const gh = {
+    async get(caminho) { return caminho.endsWith('/issues/18') ? { number: 18, title: 'T', state: 'open', labels: [], body: '', user: { login: 'b' } } : null; },
+    async paginar(caminho) { assert.ok(caminho.endsWith('/issues/18/comments')); return comentarios; },
+  };
+  const issue = JSON.parse(await executarFerramenta('ler_issue', { projeto: 'logbook', numero: 18 }, contexto({ gh })));
+  assert.equal(issue.totalDeComentarios, 130);
+  assert.equal(issue.comentarios.at(-1).texto, 'c129');
+  assert.equal(issue.comentarios[0].texto, 'c100');
+});
+
+test('merges: falha de leitura vira aviso, não "nenhum merge", e ler_eventos lê os merges sem a tela', async () => {
+  const fim = Date.parse(doc.geradoEm);
+  const pedidos = [];
+  const gh = {
+    async get() { return null; },
+    async paginar(caminho, params, parar) {
+      pedidos.push(caminho);
+      if (caminho.includes('/logbook/')) throw new Error('rede');
+      const pr = { number: 7, title: 'PR', user: { login: 'b' }, merged_at: new Date(fim - 3_600_000).toISOString(), updated_at: new Date(fim - 3_600_000).toISOString(), html_url: 'https://github.com/x/y/pull/7', base: { ref: 'main' }, merge_commit_sha: 'abcdef123' };
+      const velho = { ...pr, number: 1, updated_at: new Date(fim - 400 * 3_600_000).toISOString() };
+      return [pr, velho].filter((p) => !(parar && parar(p)));
+    },
+  };
+  const ctx = contexto({ gh });
+  const r = JSON.parse(await executarFerramenta('listar_merges', { horas: 48 }, ctx));
+  assert.match(r.aviso, /logbook/);
+  assert.ok(r.merges.every((m) => m.numero === 7 && m.projeto !== 'logbook'));
+  assert.ok(r.merges.length > 0);
+  pedidos.length = 0;
+  const ev = await executarFerramenta('ler_eventos', { limite: 300 }, ctx);
+  assert.ok(pedidos.length > 0); // sem `ctx.merges`, a ferramenta lê
+  assert.match(ev, /aviso: não consegui ler os merges de logbook/);
 });
 
 test('Markdown: tabela, lista, código, citação e link só para o GitHub', () => {
