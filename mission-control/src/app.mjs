@@ -8,6 +8,7 @@
 import { validar, listarEscopos, montarEscopo, lerExemplo, formatarData, formatarPeriodo, lerMetas, metasEmTexto, exportarMarkdown,
   resumoDoDia, juntarHistorico, serieDoHistorico, METAS, nomeDoAgente } from './dados.mjs';
 import { criarFonte, listaDeRepos, PERIODOS } from './vivo.mjs';
+import { criarCacheGuardado, identidadeDoCache } from './cache.mjs';
 import { exemploAoVivo, contarSessoes, formatarDecorrido, faixasDaSessao, posicaoDaBarra } from './aovivo.mjs';
 
 // A CSP por <meta> não aceita frame-ancestors: a página se recusa a rodar emoldurada.
@@ -29,6 +30,7 @@ const ESPERA_MAXIMA_MS = 300_000;     // teto do recuo quando a rede falha
 const LIMITE_BAIXO = 300;             // chamadas restantes abaixo disso: espaça as leituras
 const ULTIMO_VALE_MS = 7 * 86_400_000; // a última leitura guardada some depois disso
 const GUARDAR_MS = 60_000;            // no máximo uma gravação da última leitura por minuto
+const GUARDAR_CACHE_MS = 60_000;      // e do cache de respostas do GitHub (IndexedDB)
 const HISTORICO_MS = 30 * 60_000;     // o resumo do dia é regravado no máximo a cada meia hora
 const AVISO_TOKEN_DIAS = 3;
 const ESTREITO = '(max-width: 700px)';
@@ -45,6 +47,7 @@ function esquecer(chave) {
   try { localStorage.removeItem(chave); } catch { /* sem armazenamento */ }
 }
 function apagarTudo() {
+  cacheGuardado.apagar();
   try {
     const chaves = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -63,6 +66,27 @@ function lerUltimo() {
   const idade = Date.now() - Date.parse(u.lidoEm);
   if (!(idade < ULTIMO_VALE_MS) || validar(u.doc).length || (u.doc.periodo.dias ?? 7) !== dias()) { esquecer(CHAVES.ultimo); return null; }
   return u;
+}
+
+// Cache das respostas do GitHub no aparelho (cache.mjs): ao abrir o app, a primeira leitura vale 304.
+const cacheGuardado = criarCacheGuardado();
+let cacheTentado = false;     // a fonte atual já tentou importar o guardado
+let cacheVersaoGuardada = -1;
+let cacheGuardadoEm = 0;
+const identidadeAtual = () => identidadeDoCache({ dono: dono(), repos: repos() });
+async function importarCacheGuardado() {
+  if (!fonte || cacheTentado) return;
+  cacheTentado = true;
+  const f = fonte;
+  const entradas = await cacheGuardado.ler(identidadeAtual());
+  if (entradas && f === fonte) f.importarCache(entradas);
+}
+function guardarCache({ agora = false } = {}) {
+  if (!fonte || !cacheTentado || fonte.versaoCache === cacheVersaoGuardada) return;
+  if (!agora && Date.now() - cacheGuardadoEm < GUARDAR_CACHE_MS) return;
+  cacheVersaoGuardada = fonte.versaoCache;
+  cacheGuardadoEm = Date.now();
+  cacheGuardado.gravar(identidadeAtual(), fonte.exportarCache());
 }
 
 // ---------- DOM ----------
@@ -181,6 +205,9 @@ function novaFonte() {
   ultimoUso = null;
   falhas = 0;
   quebradosVistos = null;
+  cacheTentado = false;
+  cacheVersaoGuardada = -1;
+  cacheGuardadoEm = 0;
   clearTimeout(temporizadorAoVivo);
   temporizadorAoVivo = null;
   aoVivo = { sessoes: [], lidoEm: null, canais: null, erro: null, exemplo: false };
@@ -210,6 +237,8 @@ async function atualizar({ avisoSeDerCerto = null, completo = false } = {}) {
   estado.carregando = true;
   desenharCabecalho();
 
+  await importarCacheGuardado();
+  if (minha !== geracao) return;
   const r = fonte ? await fonte.ler({ completo }) : await lerExemplo(EXEMPLO);
   if (minha !== geracao) return; // as configurações mudaram ou a aba saiu de vista no meio da leitura
 
@@ -228,13 +257,14 @@ async function atualizar({ avisoSeDerCerto = null, completo = false } = {}) {
       ? { tipo: 'info', mensagem: avisos.length === 1 ? avisos[0] : `${avisos.length} avisos nos dados`, extra: '', lista: avisos.length > 1 ? avisos : [], acao: doToken ? 'config' : null }
       : null);
     estado.doc = r.doc;
+    guardarCache();
     if (fonte && !r.igual) depoisDeLer(r.doc);
     desenhar();
     return;
   }
 
   // O GitHub recusou o token: a última leitura guardada não fica no aparelho.
-  if (r.recusado) { esquecer(CHAVES.ultimo); estado.doc = null; }
+  if (r.recusado) { esquecer(CHAVES.ultimo); cacheGuardado.apagar(); cacheVersaoGuardada = -1; estado.doc = null; }
   // O último documento bom continua na tela: o que já está aberto, senão o guardado.
   const ultimo = estado.doc ? { doc: estado.doc, lidoEm: estado.lidoEm } : (fonte && !r.recusado ? lerUltimo() : null);
   estado.doc = ultimo ? ultimo.doc : null;
@@ -421,6 +451,7 @@ function aoMudarVisibilidade() {
     clearTimeout(temporizadorAoVivo);
     temporizadorAoVivo = null;
     desligarRelogio();
+    guardarCache({ agora: true }); // o sistema pode fechar o app depois daqui
     // Larga a leitura em curso: ao voltar, começa outra em vez de esperar um pedido que o sistema suspendeu.
     if (estado.carregando) { geracao += 1; estado.carregando = false; fonte?.abortar(); }
     if (fonte && estado.situacao === 'ao-vivo') estado.situacao = 'pausado';
@@ -1509,7 +1540,7 @@ function salvarConfig(evento) {
   // Fonte nova (token, dono, repositórios ou o que muda a leitura): a última leitura guardada não vale mais.
   const mudouFonte = Boolean(token) || novoDono !== dono() || novosRepos !== repos()
     || outros.slice(1, 4).some(([k, v]) => v !== (guardado(k) ?? ''));
-  if (mudouFonte) esquecer(CHAVES.ultimo);
+  if (mudouFonte) { esquecer(CHAVES.ultimo); cacheGuardado.apagar(); }
   let salvou = guardar(CHAVES.dono, novoDono) && guardar(CHAVES.repos, novosRepos) && guardar(CHAVES.intervalo, intervalo);
   for (const [k, v] of outros) salvou = guardar(k, v) && salvou;
   if (token) salvou = guardar(CHAVES.token, token) && salvou;

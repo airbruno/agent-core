@@ -36,7 +36,7 @@ function desdeDe(agora, dias) {
 // Uma fonte guarda o cliente (com os ETags), a lista de projetos e a última leitura de cada um.
 // `dias`: janela (7 ou 30). `bots`, `ciExterno` e `vault`: configurações do aparelho (ver coletar.mjs).
 export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = () => new Date(), dias = DIAS_PERIODO, bots = [], ciExterno = [], vault = null, tempoLimite, esperaRede }) {
-  const gh = criarGitHub({ token, fetchFn, agora: () => agora().getTime(), ...(tempoLimite ? { tempoLimite } : {}), ...(esperaRede !== undefined ? { esperaRede } : {}) });
+  const gh = criarGitHub({ token, fetchFn, enxugado: true, agora: () => agora().getTime(), ...(tempoLimite ? { tempoLimite } : {}), ...(esperaRede !== undefined ? { esperaRede } : {}) });
   const janela = PERIODOS.includes(dias) ? dias : DIAS_PERIODO;
   let projetos = null;
   let avisosDescoberta = [];
@@ -181,5 +181,8 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
     esquecer: () => { gh.esquecer(); projetos = null; lidos.clear(); notasGuardadas = null; ultimo = null; canais.clear(); },
     abortar: () => gh.abortar(),
     estado: gh.estado,
+    get versaoCache() { return gh.versaoCache; },
+    exportarCache: () => gh.exportarCache(),
+    importarCache: (entradas) => gh.importarCache(entradas),
   };
 }

@@ -20,13 +20,31 @@ export class ErroGitHub extends Error {
   }
 }
 
+// Tira das respostas o que o painel nunca lê e que pesa (as dezenas de URLs da API em cada usuário,
+// os objetos de repositório dentro de PRs e execuções): o cache em memória e o guardado no aparelho
+// encolhem perto de dez vezes. Ficam `html_url` (os links da tela) e `issue_url` (o número do comentário).
+const FICA_URL = new Set(['html_url', 'issue_url']);
+const SAI = new Set(['url', '_links', 'reactions', 'performed_via_github_app', 'repo', 'repository', 'head_repository', 'head_commit', 'sub_issues_summary', 'issue_dependencies_summary']);
+export function enxugar(v) {
+  if (Array.isArray(v)) return v.map(enxugar);
+  if (!v || typeof v !== 'object') return v;
+  const o = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (SAI.has(k) || (k.endsWith('_url') && !FICA_URL.has(k))) continue;
+    o[k] = enxugar(x);
+  }
+  return o;
+}
+
 const proxima = (link) => /<([^>]+)>;\s*rel="next"/.exec(link ?? '')?.[1] ?? null;
 
 // Só aceita a própria API: um Link adulterado não leva o token para outro host.
 const daApi = (url, api) => url === api || url.startsWith(`${api}/`);
 
-export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now, espera5xx = 500, tempoLimite = 20_000, repeticoes = 2, esperaRede = 1000 } = {}) {
+// `enxugado`: as respostas saem sem o que o painel não usa (`enxugar`); só a fonte do painel liga.
+export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.now, espera5xx = 500, tempoLimite = 20_000, repeticoes = 2, esperaRede = 1000, enxugado = false } = {}) {
   const memoria = new Map(); // url -> { etag, dados, link }
+  let versao = 0;            // muda quando o cache muda: o app só regrava o guardado no aparelho quando há novidade
   let usadas = new Set();    // URLs pedidas no ciclo atual: o resto do cache é descartado ao fim
   const emCurso = new Set(); // AbortController de cada pedido em andamento
   // `expira`: validade do token (ms), quando o GitHub a informa e o navegador deixa ler o cabeçalho.
@@ -108,8 +126,8 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     if (!r.ok) throw Object.assign(new ErroGitHub('rede', `O GitHub respondeu HTTP ${r.status}.`), { semRepetir: true });
     let dados;
     try { dados = await r.json(); } catch { throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Resposta do GitHub ilegível.'); }
-    const item = { etag: r.headers?.get?.('etag') ?? null, dados, link: r.headers?.get?.('link') ?? '' };
-    if (item.etag) memoria.set(endereco, item);
+    const item = { etag: r.headers?.get?.('etag') ?? null, dados: enxugado ? enxugar(dados) : dados, link: r.headers?.get?.('link') ?? '' };
+    if (item.etag) { memoria.set(endereco, item); versao += 1; }
     return item;
   }
 
@@ -119,7 +137,16 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     // Início e fim de um ciclo de leitura: o fim descarta do cache as URLs que o ciclo não pediu.
     iniciarCiclo: () => { usadas = new Set(); },
     // `manter(url)`: URLs que o ciclo pulou de propósito (repositório sem mudança) e continuam valendo.
-    encerrarCiclo: (manter = null) => { for (const url of [...memoria.keys()]) if (!usadas.has(url) && !(manter && manter(url))) memoria.delete(url); },
+    encerrarCiclo: (manter = null) => { for (const url of [...memoria.keys()]) if (!usadas.has(url) && !(manter && manter(url))) { memoria.delete(url); versao += 1; } },
+    // Cache guardado no aparelho (cache.mjs): sai e entra como lista de [url, { etag, dados, link }].
+    get versaoCache() { return versao; },
+    exportarCache: () => [...memoria.entries()],
+    importarCache(entradas) {
+      for (const e of Array.isArray(entradas) ? entradas : []) {
+        const [u, item] = Array.isArray(e) ? e : [];
+        if (typeof u === 'string' && daApi(u, api) && item && typeof item.etag === 'string' && !memoria.has(u)) memoria.set(u, { etag: item.etag, dados: item.dados, link: String(item.link ?? '') });
+      }
+    },
     // Larga os pedidos em andamento (aba oculta ou configuração trocada).
     abortar: () => { abortadoEm += 1; for (const c of emCurso) c.abort(); },
     api,

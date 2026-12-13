@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { criarGitHub, emParalelo, ErroGitHub } from '../src/github.mjs';
 import { criarFonte, listaDeRepos } from '../src/vivo.mjs';
 import { idDoProjeto } from '../src/coletar.mjs';
@@ -123,7 +124,7 @@ function githubFalso() {
     pedidos.push(u.pathname + u.search);
     const dados = rotas[u.pathname.toLowerCase()]; // o GitHub não diferencia a caixa de dono e repositório
     if (dados === undefined) return resp(404, {});
-    const etag = `"${JSON.stringify(dados).length}"`;
+    const etag = `"${createHash('sha1').update(JSON.stringify(dados)).digest('hex')}"`; // muda com o conteúdo, como no GitHub
     if (op.headers['If-None-Match'] === etag) return resp(304, null);
     return resp(200, dados, { etag });
   };
@@ -562,4 +563,21 @@ test('canal ao vivo: cronômetro, faixas e posição das barras', async () => {
   assert.deepEqual(posicaoDaBarra(25, 75, 0, 100), { esquerda: 25, largura: 50 });
   assert.deepEqual(posicaoDaBarra(50, null, 0, 100), { esquerda: 50, largura: 50 });
   assert.equal(posicaoDaBarra(-10, 0, 0, 100).largura, 0.6); // barra mínima visível
+});
+
+test('fonte ao vivo: abrir o app com o cache guardado lê tudo com 304', async () => {
+  const { fetchFn } = githubFalso();
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const primeira = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  const r1 = await primeira.ler();
+  assert.equal(r1.ok, true, r1.mensagem);
+  const guardado = structuredClone(primeira.exportarCache());
+  const reaberta = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  reaberta.importarCache(guardado);
+  const r2 = await reaberta.ler();
+  assert.equal(r2.ok, true, r2.mensagem);
+  assert.deepEqual(r2.doc, r1.doc);
+  // tudo o que tem ETag volta como 304; só os 404 (sem ETag) se repetem
+  assert.ok(r2.uso.ciclo.semCusto > 0);
+  assert.equal(r2.uso.ciclo.semCusto, guardado.length);
 });

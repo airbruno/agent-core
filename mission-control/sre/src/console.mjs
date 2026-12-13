@@ -8,6 +8,7 @@
 
 import { lerExemplo, GRUPOS, formatarValor, calcularTendencia, nomeDoAgente } from '../../src/dados.mjs';
 import { criarFonte, listaDeRepos, PERIODOS } from '../../src/vivo.mjs';
+import { criarCacheGuardado, identidadeDoCache } from '../../src/cache.mjs';
 import { criarGitHub } from '../../src/github.mjs';
 import { exemploAoVivo, formatarDecorrido } from '../../src/aovivo.mjs';
 import { MODELOS, MODELO_INVESTIGADOR, MODOS_COMANDANTE, modoGravado, chaveValida, custo, somarUso, ErroClaude } from './claude.mjs';
@@ -202,7 +203,25 @@ const corDoProjeto = (id) => CORES[Math.max(0, (estado.doc?.projetos ?? []).find
 let temporizador = null;
 let temporizadorVivo = null;
 
+// O mesmo cache de respostas do painel clássico (cache.mjs): abrir o console também começa em 304.
+const cacheGuardado = criarCacheGuardado();
+let cacheTentado = false;
+let cacheVersaoGuardada = -1;
+let cacheGuardadoEm = 0;
+const identidadeAtual = () => identidadeDoCache({ dono: dono(), repos: guardado(CHAVES.repos) ?? '' });
+function guardarCache({ agora = false } = {}) {
+  const f = estado.fonte;
+  if (!f || !cacheTentado || f.versaoCache === cacheVersaoGuardada) return;
+  if (!agora && Date.now() - cacheGuardadoEm < 60_000) return;
+  cacheVersaoGuardada = f.versaoCache;
+  cacheGuardadoEm = Date.now();
+  cacheGuardado.gravar(identidadeAtual(), f.exportarCache());
+}
+
 function novaFonte() {
+  cacheTentado = false;
+  cacheVersaoGuardada = -1;
+  cacheGuardadoEm = 0;
   const token = guardado(CHAVES.token);
   estado.fonte?.abortar();
   estado.exemplo = !token;
@@ -216,8 +235,11 @@ function novaFonte() {
 async function carregar({ completo = false } = {}) {
   clearTimeout(temporizador);
   if (estado.fonte) {
-    const r = await estado.fonte.ler({ completo });
-    if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); } else estado.erro = r.mensagem;
+    const f = estado.fonte;
+    if (!cacheTentado) { cacheTentado = true; const entradas = await cacheGuardado.ler(identidadeAtual()); if (entradas && f === estado.fonte) f.importarCache(entradas); }
+    const r = await f.ler({ completo });
+    if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); guardarCache(); } else estado.erro = r.mensagem;
+    if (r.recusado) { cacheGuardado.apagar(); cacheVersaoGuardada = -1; }
   } else {
     const r = await lerExemplo('../exemplo/metricas.json');
     if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); } else estado.erro = r.mensagem;
@@ -1035,7 +1057,7 @@ function salvarConfig(evento) {
   if ($('campo-dono').value.trim()) guardar(CHAVES.dono, $('campo-dono').value.trim());
   guardar(CHAVES.repos, $('campo-repos').value.trim());
   $('config').close();
-  if (dadosMudaram) { novaFonte(); carregar({ completo: true }); }
+  if (dadosMudaram) { cacheGuardado.apagar(); novaFonte(); carregar({ completo: true }); }
   desenharAgente();
 }
 
@@ -1097,7 +1119,7 @@ function ligar() {
     desenharAgente();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { clearTimeout(temporizador); clearTimeout(temporizadorVivo); temporizadorVivo = null; return; }
+    if (document.hidden) { clearTimeout(temporizador); clearTimeout(temporizadorVivo); temporizadorVivo = null; guardarCache({ agora: true }); return; }
     carregar();
     lerVivo();
   });
