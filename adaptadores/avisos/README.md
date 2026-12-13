@@ -11,24 +11,30 @@ Regras: `docs/CONTRATO.md`, seção "Aviso ao dono". Aqui, só o que é cada arq
 O gerador do Claude Code copia o workflow para `.github/workflows/` e o script para `.github/agent-core/` quando o
 `config.md` traz `aviso-dono: sim`. Não depende do despachante.
 
-## Ligar, uma vez: o bot do Telegram
+## Ligar
 
 1. No Telegram, abrir uma conversa com o `@BotFather`, mandar `/newbot`, escolher um nome e um usuário terminado em
-   `bot`. Ele responde com o token do bot. Guardar o token só no gerenciador de senhas.
-2. Abrir uma conversa com o bot novo e mandar qualquer mensagem (o bot só fala com quem falou com ele antes).
-3. Pegar o chat id: abrir no navegador `https://api.telegram.org/bot<TOKEN>/getUpdates` e copiar o número em
-   `"chat":{"id": ...}`. Esse endereço tem o token: não compartilhar nem colar em chat nenhum.
+   `bot`. Ele responde com o token do bot. Depois, abrir o bot novo e mandar qualquer mensagem a ele.
+2. Na sua máquina, com o `gh` autenticado, de dentro do agent-core:
+
+   ```
+   python3 adaptadores/avisos/configurar.py ~/caminho/do/projeto [outro/projeto ...] [--repo dono/repo]
+   ```
+
+   O script pede o token em entrada oculta, acha o seu chat, grava `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` nos
+   segredos do Actions de cada repositório, põe `aviso-dono: sim` no `config.md` de cada pasta, roda o gerador e manda
+   uma mensagem de teste. Pasta sem `config.md` (como o próprio agent-core) só recebe os segredos; `--repo` grava os
+   segredos num repositório sem pasta local. Ele não grava o token em arquivo, não o imprime e não faz commit.
+3. Em cada projeto, fazer o commit e o PR com os arquivos gerados (alto risco: só o dono mescla).
 4. No app do GitHub no celular: Configurações → Notificações → ligar o push para "Participando" (é como chega a
    marcação como responsável).
 
-## Ligar, em cada projeto
+O aviso só reage ao que a conta dos agentes faz: o repositório precisa da variável `AGENT_CORE_CONTA_AGENTES` (já
+existe com o despachante). O script avisa quando ela falta.
 
-1. A conta dos agentes e a variável `AGENT_CORE_CONTA_AGENTES` (já existem com o despachante). Sem ela, o aviso não
-   faz nada: ele só reage ao que a conta dos agentes faz.
-2. Em Settings → Secrets and variables → Actions do projeto, os segredos `TELEGRAM_BOT_TOKEN` (o token do passo 1) e
-   `TELEGRAM_CHAT_ID` (o número do passo 3). Sem eles, o aviso só marca o dono no GitHub.
-3. No `config.md` do projeto: `aviso-dono: sim`. Rodar o gerador e fazer o PR com os arquivos gerados (alto risco:
-   só o dono mescla).
+| Arquivo extra | O que é |
+| --- | --- |
+| `configurar.py` | O script acima, roda na máquina do dono. Só biblioteca padrão e o `gh`. |
 
 ## Primeiro teste real
 

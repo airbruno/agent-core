@@ -268,10 +268,11 @@ class TestConfig(unittest.TestCase):
         setup = contrato.split("## Setup de um projeto", 1)[1].split("\n## ", 1)[0]
         lista = (raiz / "setup" / "perguntas.md").read_text(encoding="utf-8")
         self.assertEqual(perguntas(setup), perguntas(lista))
-        self.assertEqual(len(perguntas(lista)), 6)
-        self.assertIn("Seis perguntas", setup)
-        self.assertIn("Seis perguntas", lista)
+        self.assertEqual(len(perguntas(lista)), 7)
+        self.assertIn("Sete perguntas", setup)
+        self.assertIn("Sete perguntas", lista)
         self.assertIn("merge automático", perguntas(lista)[5].lower())
+        self.assertIn("aviso ao dono", perguntas(lista)[6].lower())
 
 
 class TestGeracao(unittest.TestCase):
