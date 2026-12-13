@@ -35,10 +35,14 @@ function desdeDe(agora, dias) {
 
 // Uma fonte guarda o cliente (com os ETags), a lista de projetos e a última leitura de cada um.
 // `dias`: janela (7 ou 30). `bots`, `ciExterno` e `vault`: configurações do aparelho (ver coletar.mjs).
-export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = () => new Date(), dias = DIAS_PERIODO, bots = [], ciExterno = [], vault = null, tempoLimite, esperaRede }) {
+export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = () => new Date(), dias = DIAS_PERIODO, bots = [], ciExterno = [], vault = null, tempoLimite, esperaRede, graphql = false }) {
   const gh = criarGitHub({ token, fetchFn, enxugado: true, agora: () => agora().getTime(), ...(tempoLimite ? { tempoLimite } : {}), ...(esperaRede !== undefined ? { esperaRede } : {}) });
   const janela = PERIODOS.includes(dias) ? dias : DIAS_PERIODO;
   let projetos = null;
+  // Experimental. A GraphQL não tem ETag: ela só lê o projeto que ainda não tem nada no cache (a primeira
+  // leitura no aparelho), e a REST, com 304, segue dali. Desliga sozinha na primeira falha que não é de rede.
+  let usarGraphql = graphql === true;
+  const lidosPelaGraphql = new Set(); // depois de uma leitura pela GraphQL, a seguinte é pela REST, que enche o cache
   let avisosDescoberta = [];
   let descobertoEm = 0;
   const lidos = new Map();   // repo -> { bruto, assinatura, lidoEm, desde }
@@ -59,7 +63,11 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
     if (guardado && !completo && guardado.assinatura === assinatura && guardado.desde === desde.getTime() && t.getTime() - guardado.lidoEm < validade) {
       return { bruto: guardado.bruto, pulado: true };
     }
-    const bruto = await coletarProjeto(gh, p, desde, inicioAnterior, dono, { bots });
+    // A lista de issues da leitura completa (a sonda, com per_page=3, não conta).
+    const pelaGraphql = usarGraphql && !lidosPelaGraphql.has(p.repo) && !gh.temCache(`${gh.api}/repos/${p.repo}/issues?per_page=100`);
+    const bruto = await coletarProjeto(gh, p, desde, inicioAnterior, dono, { bots, graphql: pelaGraphql });
+    if (bruto.graphqlFalhou) usarGraphql = false;
+    else if (pelaGraphql) lidosPelaGraphql.add(p.repo);
     lidos.set(p.repo, { bruto, assinatura, lidoEm: t.getTime(), desde: desde.getTime() });
     return { bruto, pulado: false };
   }

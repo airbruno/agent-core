@@ -3,6 +3,7 @@
 // Fonte das regras: docs/CONTRATO.md ("Métricas do workflow").
 
 import { emParalelo, ErroGitHub } from './github.mjs';
+import { listasPorGraphql } from './graphql.mjs';
 import { eMae, maeDoFinal, tarefasDaMae } from './calcular.mjs';
 
 export const REPOSITORIO_VAULT = 'knowledge-vault';
@@ -111,7 +112,10 @@ export function confiavel(publico, dono, usuario, associacao, bots = []) {
 }
 const minusculo = (t) => (t ?? '').toLowerCase();
 
-export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [] } = {}) {
+// `graphql`: lê as issues, os PRs, os comentários, as atribuições e os reviews pela GraphQL (experimental).
+// Se ela falhar por qualquer motivo que não seja a rede, o projeto é lido pela REST e o resultado traz
+// `graphqlFalhou`, para a fonte parar de tentar.
+export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [], graphql = false } = {}) {
   const { repo } = projeto;
   const bots = listaBots.map((b) => b.toLowerCase());
   const publico = projeto.publico === true;
@@ -136,7 +140,20 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'action_required' }, null, 'workflow_runs')),
   ]);
   actions.catch(() => {}); // a falha é lida mais abaixo
-  const [abertas, recentes, brutosPrs, brutosComentarios] = await Promise.all([
+  let pelaGraphql = null;
+  let graphqlFalhou = null;
+  if (graphql) {
+    try {
+      pelaGraphql = await listasPorGraphql(gh, repo, desde);
+    } catch (e) {
+      if (e instanceof ErroGitHub && e.codigo === 'rede') throw e; // a REST também cairia: vale a leitura anterior
+      graphqlFalhou = e instanceof ErroGitHub ? e.message : 'resposta inesperada';
+      avisos.push(`${repo}: a leitura pela GraphQL falhou (${graphqlFalhou}); li pela REST.`);
+    }
+  }
+  const [abertas, recentes, brutosPrs, brutosComentarios] = pelaGraphql
+    ? [pelaGraphql.abertas, pelaGraphql.recentes, pelaGraphql.prs, pelaGraphql.comentarios]
+    : await Promise.all([
     gh.paginar(`/repos/${repo}/issues`, { state: 'open' }),
     gh.paginar(`/repos/${repo}/issues`, { state: 'all', since: desdeIso }),
     // Abertos sem corte (PR aberto antigo continua aberto); fechados só até o início da margem.
@@ -164,10 +181,12 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   // Eventos e reviews não esperam as tarefas que faltam: começam com o que já se sabe.
   const brutosPrsConfiaveis = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association, bots));
   const eventos = {};
+  const deEventos = (lista) => lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee ? minusculo(e.assignee.login) : null }));
+  // Pela GraphQL, as atribuições já vieram com cada issue e PR: a REST só lê as que faltarem.
+  if (pelaGraphql) for (const [n, lista] of Object.entries(pelaGraphql.eventos)) eventos[n] = deEventos(lista);
   const lerEventos = (numeros) => emParalelo(numeros.filter((n) => !(n in eventos)), PARALELO, async (numero) => {
     eventos[numero] = null;
-    const lista = await gh.paginar(`/repos/${repo}/issues/${numero}/events`);
-    eventos[numero] = lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee ? minusculo(e.assignee.login) : null }));
+    eventos[numero] = deEventos(await gh.paginar(`/repos/${repo}/issues/${numero}/events`));
   });
   const numerosDeEventos = (iss) => {
     const ms = iss.filter(eMae);
@@ -175,10 +194,12 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     return [...fs.map((p) => p.numero), ...ms.map((m) => m.numero)];
   };
   const reviews = {};
-  const lerReviews = dono ? emParalelo(brutosPrsConfiaveis.filter((p) => p.state === 'open' && (minusculo(p.user?.login) === donoMin || (p.assignees ?? []).some((a) => minusculo(a.login) === donoMin))), PARALELO, async (p) => {
-    const lista = await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.number}/reviews`));
-    reviews[p.number] = lista.map((r) => ({ usuario: minusculo(r.user?.login), estado: r.state, quando: data(r.submitted_at) }));
-  }) : Promise.resolve();
+  const deReviews = (lista) => lista.map((r) => ({ usuario: minusculo(r.user?.login), estado: r.state, quando: data(r.submitted_at) }));
+  const seus = dono ? brutosPrsConfiaveis.filter((p) => p.state === 'open' && (minusculo(p.user?.login) === donoMin || (p.assignees ?? []).some((a) => minusculo(a.login) === donoMin))) : [];
+  const lerReviews = emParalelo(seus, PARALELO, async (p) => {
+    if (pelaGraphql?.reviews[p.number]) { reviews[p.number] = deReviews(pelaGraphql.reviews[p.number]); return; }
+    reviews[p.number] = deReviews(await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.number}/reviews`)));
+  });
   const primeirosEventos = lerEventos(numerosDeEventos(issues));
   const [extras] = await Promise.all([emParalelo(faltam, PARALELO, (n) => gh.get(`/repos/${repo}/issues/${n}`)), primeirosEventos, lerReviews]);
   for (const i of extras) {
@@ -240,7 +261,8 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
       }
     });
   }
-  return { id: projeto.id, repo, cfg: projeto.cfg, agentes: projeto.agentes ?? [], issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos };
+  return { id: projeto.id, repo, cfg: projeto.cfg, agentes: projeto.agentes ?? [], issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos,
+    ...(graphqlFalhou ? { graphqlFalhou } : {}) };
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.

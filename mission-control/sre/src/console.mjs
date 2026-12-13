@@ -27,7 +27,7 @@ if (window.top !== window.self) {
 
 const CHAVES = {
   token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', dias: 'mc.dias', bots: 'mc.bots', ciExterno: 'mc.ciexterno', vault: 'mc.vault', intervalo: 'mc.intervalo',
-  chave: 'sre.chave', modo: 'sre.modo', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
+  graphql: 'mc.graphql', chave: 'sre.chave', modo: 'sre.modo', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
 };
 const guardado = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
@@ -226,7 +226,8 @@ function novaFonte() {
   estado.fonte?.abortar();
   estado.exemplo = !token;
   estado.fonte = token ? criarFonte({ token, dono: dono(), repos: listaDeRepos(guardado(CHAVES.repos) ?? ''), dias: dias(),
-    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vault() }) : null;
+    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vault(),
+    graphql: guardado(CHAVES.graphql) === '1' }) : null;
   estado.gh = token ? criarGitHub({ token }) : null;
   estado.merges = null;
   estado.vault = null;

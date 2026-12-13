@@ -9,7 +9,7 @@
 
 export const API = 'https://api.github.com';
 
-// erro: rede | token | caminho | limite
+// erro: rede | token | caminho | limite | graphql (consulta recusada pela GraphQL)
 export class ErroGitHub extends Error {
   constructor(codigo, mensagem, { ate = null, recusado = false } = {}) {
     super(mensagem);
@@ -48,7 +48,7 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
   let usadas = new Set();    // URLs pedidas no ciclo atual: o resto do cache é descartado ao fim
   const emCurso = new Set(); // AbortController de cada pedido em andamento
   // `expira`: validade do token (ms), quando o GitHub a informa e o navegador deixa ler o cabeçalho.
-  const estado = { restante: null, reinicia: null, requisicoes: 0, reaproveitadas: 0, expira: null };
+  const estado = { restante: null, reinicia: null, requisicoes: 0, reaproveitadas: 0, expira: null, restanteGraphql: null };
 
   const url = (caminho, params) => {
     const q = params && Object.keys(params).length ? `?${new URLSearchParams(params)}` : '';
@@ -58,6 +58,11 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
   function limite(r) {
     const restante = r.headers?.get?.('x-ratelimit-remaining');
     const reinicia = r.headers?.get?.('x-ratelimit-reset');
+    // A GraphQL tem limite próprio (pontos): não se mistura com o da REST, que o app acompanha.
+    if (r.headers?.get?.('x-ratelimit-resource') === 'graphql') {
+      if (restante !== null && restante !== undefined) estado.restanteGraphql = Number(restante);
+      return;
+    }
     if (restante !== null && restante !== undefined) estado.restante = Number(restante);
     if (reinicia !== null && reinicia !== undefined) estado.reinicia = Number(reinicia) * 1000;
     const expira = Date.parse(String(r.headers?.get?.('github-authentication-token-expiration') ?? '').replace(' UTC', 'Z').replace(' ', 'T'));
@@ -66,16 +71,17 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
 
   // Resultado: { dados, link }. 404 devolve dados nulos.
   let abortadoEm = 0; // abortar() de fora: não repete
-  async function pedir(endereco) {
+  // `corpo`: POST sem ETag e sem cache (a GraphQL).
+  async function pedir(endereco, corpo = null) {
     if (!daApi(endereco, api)) throw new ErroGitHub('caminho', 'Endereço fora da API do GitHub.');
-    usadas.add(endereco);
+    if (!corpo) usadas.add(endereco);
     const marca = abortadoEm;
     for (let tentativa = 0; ; tentativa += 1) {
       const controle = new AbortController();
       const relogio = setTimeout(() => controle.abort(), tempoLimite);
       emCurso.add(controle);
       try {
-        return await pedirComLimite(endereco, controle.signal);
+        return await pedirComLimite(endereco, controle.signal, corpo);
       } catch (e) {
         // Rede instável: um pedido perdido ou lento não derruba o projeto inteiro.
         if (!(e instanceof ErroGitHub) || e.codigo !== 'rede' || e.semRepetir || tentativa >= repeticoes || abortadoEm !== marca) throw e;
@@ -87,8 +93,8 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     }
   }
 
-  async function pedirComLimite(endereco, signal) {
-    const guardado = memoria.get(endereco);
+  async function pedirComLimite(endereco, signal, corpo = null) {
+    const guardado = corpo ? null : memoria.get(endereco);
     const cabecalhos = {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -98,7 +104,9 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     let r;
     for (let tentativa = 0; ; tentativa += 1) {
       try {
-        r = await fetchFn(endereco, { method: 'GET', cache: 'no-store', headers: cabecalhos, signal });
+        r = await fetchFn(endereco, corpo
+          ? { method: 'POST', cache: 'no-store', headers: { ...cabecalhos, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal }
+          : { method: 'GET', cache: 'no-store', headers: cabecalhos, signal });
       } catch {
         throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Sem conexão com o GitHub.');
       }
@@ -126,6 +134,7 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     if (!r.ok) throw Object.assign(new ErroGitHub('rede', `O GitHub respondeu HTTP ${r.status}.`), { semRepetir: true });
     let dados;
     try { dados = await r.json(); } catch { throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Resposta do GitHub ilegível.'); }
+    if (corpo) return { dados, link: '' };
     const item = { etag: r.headers?.get?.('etag') ?? null, dados: enxugado ? enxugar(dados) : dados, link: r.headers?.get?.('link') ?? '' };
     if (item.etag) { memoria.set(endereco, item); versao += 1; }
     return item;
@@ -140,6 +149,8 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     encerrarCiclo: (manter = null) => { for (const url of [...memoria.keys()]) if (!usadas.has(url) && !(manter && manter(url))) { memoria.delete(url); versao += 1; } },
     // Cache guardado no aparelho (cache.mjs): sai e entra como lista de [url, { etag, dados, link }].
     get versaoCache() { return versao; },
+    // Há alguma resposta guardada com este começo de URL (o cache do aparelho já tem o projeto)?
+    temCache: (prefixo) => [...memoria.keys()].some((u) => u.toLowerCase().startsWith(prefixo.toLowerCase())),
     exportarCache: () => [...memoria.entries()],
     importarCache(entradas) {
       for (const e of Array.isArray(entradas) ? entradas : []) {
@@ -152,6 +163,18 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
     api,
     async get(caminho, params) {
       return (await pedir(url(caminho, params))).dados;
+    },
+    // Consulta à API GraphQL; devolve `data`. Erro na resposta (campo `errors`) vira ErroGitHub.
+    async consultar(consulta, variaveis = {}) {
+      const { dados } = await pedir(`${api}/graphql`, { query: consulta, variables: variaveis });
+      const erros = Array.isArray(dados?.errors) ? dados.errors : [];
+      if (erros.some((e) => e?.type === 'RATE_LIMITED')) throw new ErroGitHub('limite', 'Limite de uso da GraphQL atingido.', { ate: agora() + 60_000 });
+      if (erros.length || !dados?.data) {
+        const e = new ErroGitHub('graphql', `A GraphQL recusou a consulta${erros[0]?.message ? `: ${String(erros[0].message).slice(0, 200)}` : '.'}`);
+        e.semRepetir = true;
+        throw e;
+      }
+      return dados.data;
     },
     // Lê todas as páginas; `parar(item)` verdadeiro encerra a leitura.
     // `chave`: a lista vem dentro de um objeto (por exemplo `workflow_runs`).

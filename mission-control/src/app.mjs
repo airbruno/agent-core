@@ -19,7 +19,7 @@ if (window.top !== window.self) {
 
 const CHAVES = { token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', intervalo: 'mc.intervalo', ultimo: 'mc.ultimo', escopo: 'mc.escopo', definicoes: 'mc.definicoes',
   expira: 'mc.expira', vault: 'mc.vault', ciExterno: 'mc.ciexterno', bots: 'mc.bots', metas: 'mc.metas', notificar: 'mc.notificar', dias: 'mc.dias',
-  plantao: 'mc.plantao', grupos: 'mc.grupos', historico: 'mc.historico' };
+  plantao: 'mc.plantao', grupos: 'mc.grupos', historico: 'mc.historico', graphql: 'mc.graphql' };
 const CHAVES_ANTIGAS = ['mc.repo', 'mc.caminho']; // do tempo do repositório de dados
 const PADRAO = { dono: 'airbruno', repos: '', intervalo: 30 };
 const INTERVALOS = [15, 30, 60]; // segundos entre leituras
@@ -201,7 +201,8 @@ function novaFonte() {
   const token = guardado(CHAVES.token);
   fonte?.abortar();
   fonte = token ? criarFonte({ token, dono: dono(), repos: listaDeRepos(repos()), dias: dias(),
-    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vaultCompleto() }) : null;
+    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vaultCompleto(),
+    graphql: guardado(CHAVES.graphql) === '1' }) : null;
   ultimoUso = null;
   falhas = 0;
   quebradosVistos = null;
@@ -1475,6 +1476,7 @@ function abrirConfig() {
   $('campo-metas').value = guardado(CHAVES.metas) ?? '';
   $('campo-metas').placeholder = metasEmTexto(METAS);
   $('campo-notificar').checked = guardado(CHAVES.notificar) === '1';
+  $('campo-graphql').checked = guardado(CHAVES.graphql) === '1';
   for (const id of ['erro-token', 'erro-metas']) $(id).hidden = true;
   $('config-estado').textContent = temToken
     ? 'Há um token salvo neste aparelho. Deixe o campo vazio para manter o mesmo.'
@@ -1536,7 +1538,8 @@ function salvarConfig(evento) {
   const intervalo = INTERVALOS.includes(Number($('campo-intervalo').value)) ? $('campo-intervalo').value : String(PADRAO.intervalo);
   const outros = [[CHAVES.expira, $('campo-expira').value], [CHAVES.vault, $('campo-vault').value.trim()],
     [CHAVES.ciExterno, listaDeRepos($('campo-ciexterno').value).join(', ')], [CHAVES.bots, listaDeRepos($('campo-bots').value).join(', ')],
-    [CHAVES.metas, $('campo-metas').value.trim()], [CHAVES.notificar, $('campo-notificar').checked ? '1' : '0']];
+    [CHAVES.metas, $('campo-metas').value.trim()], [CHAVES.notificar, $('campo-notificar').checked ? '1' : '0'],
+    [CHAVES.graphql, $('campo-graphql').checked ? '1' : '0']];
   // Fonte nova (token, dono, repositórios ou o que muda a leitura): a última leitura guardada não vale mais.
   const mudouFonte = Boolean(token) || novoDono !== dono() || novosRepos !== repos()
     || outros.slice(1, 4).some(([k, v]) => v !== (guardado(k) ?? ''));

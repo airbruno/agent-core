@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { respostaGraphql } from './graphql-falso.mjs';
 import { criarGitHub, emParalelo, ErroGitHub } from '../src/github.mjs';
 import { criarFonte, listaDeRepos } from '../src/vivo.mjs';
 import { idDoProjeto } from '../src/coletar.mjs';
@@ -580,4 +581,56 @@ test('fonte ao vivo: abrir o app com o cache guardado lê tudo com 304', async (
   // tudo o que tem ETag volta como 304; só os 404 (sem ETag) se repetem
   assert.ok(r2.uso.ciclo.semCusto > 0);
   assert.equal(r2.uso.ciclo.semCusto, guardado.length);
+});
+
+test('fonte ao vivo pela GraphQL: mesmo documento que pela REST, com menos pedidos', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const rest = githubFalso();
+  const pelaRest = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: rest.fetchFn, agora }).ler();
+  assert.equal(pelaRest.ok, true, pelaRest.mensagem);
+
+  const gq = githubFalso();
+  const r = gq.rotas;
+  const base = { issues: r['/repos/airbruno/demo/issues'], prs: r['/repos/airbruno/demo/pulls'], comentarios: r['/repos/airbruno/demo/issues/comments'],
+    eventos: { 2: r['/repos/airbruno/demo/issues/2/events'], 7: r['/repos/airbruno/demo/issues/7/events'] } };
+  const consultas = [];
+  const fetchFn = async (url, op) => {
+    if (url.endsWith('/graphql')) {
+      assert.equal(op.method, 'POST');
+      const corpo = JSON.parse(op.body);
+      consultas.push(corpo.query.slice(0, 13));
+      return resp(200, respostaGraphql(corpo, base));
+    }
+    return gq.fetchFn(url, op);
+  };
+  const pelaGraphql = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true }).ler();
+  assert.equal(pelaGraphql.ok, true, pelaGraphql.mensagem);
+  assert.deepEqual(pelaGraphql.doc, pelaRest.doc);
+  assert.ok(consultas.length >= 4);
+  // As listas, os comentários e os eventos não passaram pela REST.
+  assert.ok(!gq.pedidos.some((p) => /\/demo\/(issues\/comments|issues\/\d+\/events|pulls\?|issues\?(?!.*per_page=3))/.test(p)), gq.pedidos.join(' '));
+  // A leitura completa seguinte é pela REST (enche o cache de ETags); depois, a GraphQL só volta sem cache.
+  const n = consultas.length;
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true });
+  await fonte.ler();
+  assert.ok(consultas.length > n);
+  const m = consultas.length;
+  const segunda = await fonte.ler({ completo: true });
+  assert.deepEqual(segunda.doc, pelaRest.doc);
+  await fonte.ler({ completo: true });
+  assert.equal(consultas.length, m);
+});
+
+test('fonte ao vivo pela GraphQL: consulta recusada cai para a REST, avisa e não tenta de novo', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const { fetchFn: rest } = githubFalso();
+  let consultas = 0;
+  const fetchFn = async (url, op) => (url.endsWith('/graphql') ? (consultas += 1, resp(200, { errors: [{ message: 'Field x does not exist' }] })) : rest(url, op));
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true });
+  const r = await fonte.ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.avisos.some((a) => /GraphQL falhou.*Field x does not exist/.test(a)));
+  const antes = consultas;
+  await fonte.ler({ completo: true });
+  assert.equal(consultas, antes);
 });

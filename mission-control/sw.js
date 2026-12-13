@@ -17,6 +17,7 @@ const ARQUIVOS = [
   'src/github.mjs',
   'src/aovivo.mjs',
   'src/cache.mjs',
+  'src/graphql.mjs',
   'manifest.webmanifest',
   'fontes/inter.woff2',
   'fontes/space-grotesk.woff2',
