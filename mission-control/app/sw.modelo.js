@@ -1,32 +1,10 @@
-// Service worker do Console SRE (escopo: a pasta sre/).
-// Guarda só os arquivos do próprio app (cache primeiro). Nunca guarda pedidos às APIs do
-// GitHub e da Anthropic: o token, a chave e os dados privados não entram no cache.
-// O workflow do Pages troca 'sre-dev' pelo SHA do commit: cada publicação é um cache novo.
-// Só apaga os caches com o prefixo "sre-": os do painel clássico ("mc-") são dele.
-const VERSAO = 'sre-dev';
-const ARQUIVOS = [
-  './',
-  'index.html',
-  'sre.css',
-  'src/console.mjs',
-  'src/claude.mjs',
-  'src/agente.mjs',
-  'src/ferramentas.mjs',
-  'src/prompts.mjs',
-  'src/markdown.mjs',
-  '../src/dados.mjs',
-  '../src/vivo.mjs',
-  '../src/coletar.mjs',
-  '../src/calcular.mjs',
-  '../src/github.mjs',
-  '../src/aovivo.mjs',
-  '../src/cache.mjs',
-  '../src/graphql.mjs',
-  '../fontes/space-grotesk.woff2',
-  '../icones/icone.svg',
-  '../icones/icone-180.png',
-];
-const EXEMPLO = '../exemplo/metricas.json';
+// Service worker do Mission Control. O build (vite.config.ts) troca a versão e a lista de arquivos.
+// Guarda só os arquivos do próprio app (cache primeiro). Nunca guarda pedidos às APIs do GitHub
+// e da Anthropic: o token, a chave e os dados privados não entram no cache.
+// Na ativação apaga os caches antigos, inclusive os do painel clássico ("mc-…") e do console em sre/ ("sre-…").
+const VERSAO = '__VERSAO__';
+const ARQUIVOS = [/* __ARQUIVOS__ */];
+const EXEMPLO = 'exemplo/metricas.json';
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(caches.open(VERSAO).then((c) => c.addAll([...ARQUIVOS, EXEMPLO].map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -35,7 +13,7 @@ self.addEventListener('install', (evento) => {
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     caches.keys()
-      .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith('sre-') && n !== VERSAO).map((n) => caches.delete(n))))
+      .then((nomes) => Promise.all(nomes.filter((n) => (n.startsWith('mc-') || n.startsWith('sre-')) && n !== VERSAO).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -47,6 +25,7 @@ self.addEventListener('fetch', (evento) => {
   if (pedido.headers.has('Authorization')) return;
   const cache = () => caches.open(VERSAO);
 
+  // O exemplo: rede primeiro, cache sem rede.
   if (url.pathname.endsWith('/exemplo/metricas.json')) {
     evento.respondWith(
       fetch(pedido)
@@ -56,7 +35,7 @@ self.addEventListener('fetch', (evento) => {
     return;
   }
 
-  // Só o cache deste app (o painel clássico tem o dele): cache primeiro; navegação cai no index.html sem rede.
+  // O resto do app: cache primeiro; navegação sem rede cai no index.html.
   evento.respondWith(
     cache().then((c) => c.match(pedido, { ignoreSearch: true })).then((achado) => achado || fetch(pedido).catch(() => {
       if (pedido.mode === 'navigate') return cache().then((c) => c.match('index.html'));

@@ -634,3 +634,24 @@ test('fonte ao vivo pela GraphQL: consulta recusada cai para a REST, avisa e nã
   await fonte.ler({ completo: true });
   assert.equal(consultas, antes);
 });
+
+test('fonte ao vivo: carregamento progressivo avisa a lista de projetos e cada projeto que chega', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo2'] = { name: 'demo2', full_name: 'airbruno/demo2', owner: { login: 'airbruno' } };
+  rotas['/repos/airbruno/demo2/contents/config.md'] = { encoding: 'base64', content: Buffer.from('projeto: outro\nversao-agent-core: v5\n').toString('base64') };
+  rotas['/repos/airbruno/demo2/issues'] = []; rotas['/repos/airbruno/demo2/pulls'] = []; rotas['/repos/airbruno/demo2/issues/comments'] = [];
+  // O demo2 demora: o demo chega primeiro e o documento parcial só tem ele.
+  const lento = async (url, op) => { if (url.includes('/demo2/issues/comments')) await new Promise((ok) => setTimeout(ok, 30)); return fetchFn(url, op); };
+  const descobertos = [];
+  const chegadas = [];
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo', 'demo2'], fetchFn: lento, agora: () => new Date('2026-12-04T12:00:00Z') });
+  const r = await fonte.ler({ aoDescobrir: (ids) => descobertos.push(ids), aoProjeto: (c) => chegadas.push(c) });
+  assert.equal(r.ok, true, r.mensagem);
+  assert.deepEqual(descobertos, [['demo', 'outro']]);
+  assert.deepEqual(chegadas.map((c) => [c.id, c.pendentes]), [['demo', ['outro']], ['outro', []]]);
+  assert.deepEqual(chegadas[0].doc.projetos.map((p) => p.id), ['demo']);
+  assert.deepEqual(chegadas[1].doc.escopos.demo.features, r.doc.escopos.demo.features);
+  // Um erro de quem recebe o aviso não derruba a leitura.
+  const r2 = await fonte.ler({ completo: true, aoProjeto: () => { throw new Error('tela quebrou'); } });
+  assert.equal(r2.ok, true);
+});

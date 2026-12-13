@@ -22,6 +22,12 @@ const VAULT_MS = 10 * 60_000;       // as notas do vault mudam devagar
 const RE_REPO = /^(?!\.{1,2}$)[\w.-]+$/;
 export const PERIODOS = [7, 30];
 
+// Chama o aviso de quem lê sem deixar um erro dele derrubar a leitura.
+function avisar(fn, valor) {
+  if (typeof fn !== 'function') return;
+  try { fn(valor); } catch { /* o erro é da tela, não da leitura */ }
+}
+
 export function listaDeRepos(texto) {
   return String(texto ?? '').split(/[\s,]+/).map((r) => r.trim()).filter(Boolean);
 }
@@ -73,7 +79,10 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
   }
 
   // `completo`: ignora as sondas e relê tudo (o botão "Atualizar").
-  async function ler({ completo = false } = {}) {
+  // Carregamento progressivo: `aoDescobrir(ids)` recebe os projetos assim que a lista é conhecida, e
+  // `aoProjeto({ id, doc, pendentes })` é chamado quando cada projeto chega, com um documento parcial
+  // (só os projetos lidos até ali) e os ids que ainda faltam. Um erro nos avisos não atrapalha a leitura.
+  async function ler({ completo = false, aoDescobrir = null, aoProjeto = null } = {}) {
     if (!RE_REPO.test(dono ?? '') || repos.some((r) => !RE_REPO.test(r))) {
       return { ok: false, erro: 'caminho', mensagem: 'Dono ou repositório inválido. Confira as configurações.' };
     }
@@ -92,6 +101,7 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         return { ok: false, erro: 'caminho', mensagem: `Nenhum repositório de ${dono} com config.md e versao-agent-core. Confira o dono, a lista de repositórios e o acesso do token.` };
       }
       const desde = desdeDe(t, janela);
+      avisar(aoDescobrir, projetos.map((p) => p.id));
       const inicioAnterior = new Date(t.getTime() - 2 * janela * 86_400_000); // as execuções de CI valem desde o período anterior
       const avisos = [...avisosDescoberta];
       // O vault depende só do config.md (já lido): vai junto com os projetos. Falha de rede nele não derruba a leitura.
@@ -107,7 +117,21 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
           notasGuardadas ??= { notas: [], lidoEm: 0, repo: repoDoVault, desde: desde.getTime() };
         });
       // Um projeto que falha não derruba os outros; limite e token valem para todos.
-      const [resultados] = await Promise.all([Promise.allSettled(projetos.map((p) => lerProjeto(p, t, desde, inicioAnterior, completo))), leituraVault]);
+      const chegados = new Map(); // índice -> bruto, para os documentos parciais
+      const parcial = (i, bruto) => {
+        if (!aoProjeto) return;
+        chegados.set(i, bruto);
+        const pendentes = projetos.filter((_, k) => !chegados.has(k)).map((p) => p.id);
+        try {
+          const lista = projetos.map((_, k) => chegados.get(k)).filter(Boolean);
+          const { doc } = montar(lista, notasGuardadas?.notas ?? [], t, t, dono, { dias: janela });
+          avisar(aoProjeto, { id: projetos[i].id, doc, pendentes });
+        } catch { avisar(aoProjeto, { id: projetos[i].id, doc: null, pendentes }); }
+      };
+      const lerUm = (p, i) => lerProjeto(p, t, desde, inicioAnterior, completo).then(
+        (v) => { parcial(i, v.bruto); return v; },
+        (e) => { const velho = lidos.get(p.repo); parcial(i, velho && velho.desde === desde.getTime() ? velho.bruto : null); throw e; });
+      const [resultados] = await Promise.all([Promise.allSettled(projetos.map(lerUm)), leituraVault]);
       const brutos = [];
       const pulados = new Set();
       const falhos = new Set();
