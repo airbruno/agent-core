@@ -264,6 +264,7 @@ export async function principal(argv = process.argv.slice(2), env = process.env,
   for (const caso of casos) {
     for (const modo of modos) {
       const rs = resultados.filter((r) => r.caso === caso.id && r.modo === modo);
+      if (!rs.length) { console.log(`  NÃO RODOU  ${caso.id} · ${modo}: 0/0`); continue; } // orçamento acabou antes
       console.log(`  ${rs.every((r) => r.passou) ? 'PASS' : rs.some((r) => r.passou) ? 'MISTO' : 'FAIL'}  ${caso.id} · ${modo}: ${rs.filter((r) => r.passou).length}/${rs.length}`);
     }
   }

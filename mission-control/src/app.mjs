@@ -8,6 +8,7 @@
 import { validar, listarEscopos, montarEscopo, lerExemplo, formatarData, formatarPeriodo, lerMetas, metasEmTexto, exportarMarkdown,
   resumoDoDia, juntarHistorico, serieDoHistorico, METAS, nomeDoAgente } from './dados.mjs';
 import { criarFonte, listaDeRepos, PERIODOS } from './vivo.mjs';
+import { criarCacheGuardado, identidadeDoCache } from './cache.mjs';
 import { exemploAoVivo, contarSessoes, formatarDecorrido, faixasDaSessao, posicaoDaBarra } from './aovivo.mjs';
 
 // A CSP por <meta> não aceita frame-ancestors: a página se recusa a rodar emoldurada.
@@ -18,7 +19,7 @@ if (window.top !== window.self) {
 
 const CHAVES = { token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', intervalo: 'mc.intervalo', ultimo: 'mc.ultimo', escopo: 'mc.escopo', definicoes: 'mc.definicoes',
   expira: 'mc.expira', vault: 'mc.vault', ciExterno: 'mc.ciexterno', bots: 'mc.bots', metas: 'mc.metas', notificar: 'mc.notificar', dias: 'mc.dias',
-  plantao: 'mc.plantao', grupos: 'mc.grupos', historico: 'mc.historico' };
+  plantao: 'mc.plantao', grupos: 'mc.grupos', historico: 'mc.historico', graphql: 'mc.graphql' };
 const CHAVES_ANTIGAS = ['mc.repo', 'mc.caminho']; // do tempo do repositório de dados
 const PADRAO = { dono: 'airbruno', repos: '', intervalo: 30 };
 const INTERVALOS = [15, 30, 60]; // segundos entre leituras
@@ -29,6 +30,7 @@ const ESPERA_MAXIMA_MS = 300_000;     // teto do recuo quando a rede falha
 const LIMITE_BAIXO = 300;             // chamadas restantes abaixo disso: espaça as leituras
 const ULTIMO_VALE_MS = 7 * 86_400_000; // a última leitura guardada some depois disso
 const GUARDAR_MS = 60_000;            // no máximo uma gravação da última leitura por minuto
+const GUARDAR_CACHE_MS = 60_000;      // e do cache de respostas do GitHub (IndexedDB)
 const HISTORICO_MS = 30 * 60_000;     // o resumo do dia é regravado no máximo a cada meia hora
 const AVISO_TOKEN_DIAS = 3;
 const ESTREITO = '(max-width: 700px)';
@@ -45,6 +47,7 @@ function esquecer(chave) {
   try { localStorage.removeItem(chave); } catch { /* sem armazenamento */ }
 }
 function apagarTudo() {
+  cacheGuardado.apagar();
   try {
     const chaves = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -63,6 +66,27 @@ function lerUltimo() {
   const idade = Date.now() - Date.parse(u.lidoEm);
   if (!(idade < ULTIMO_VALE_MS) || validar(u.doc).length || (u.doc.periodo.dias ?? 7) !== dias()) { esquecer(CHAVES.ultimo); return null; }
   return u;
+}
+
+// Cache das respostas do GitHub no aparelho (cache.mjs): ao abrir o app, a primeira leitura vale 304.
+const cacheGuardado = criarCacheGuardado();
+let cacheTentado = false;     // a fonte atual já tentou importar o guardado
+let cacheVersaoGuardada = -1;
+let cacheGuardadoEm = 0;
+const identidadeAtual = () => identidadeDoCache({ dono: dono(), repos: repos() });
+async function importarCacheGuardado() {
+  if (!fonte || cacheTentado) return;
+  cacheTentado = true;
+  const f = fonte;
+  const entradas = await cacheGuardado.ler(identidadeAtual());
+  if (entradas && f === fonte) f.importarCache(entradas);
+}
+function guardarCache({ agora = false } = {}) {
+  if (!fonte || !cacheTentado || fonte.versaoCache === cacheVersaoGuardada) return;
+  if (!agora && Date.now() - cacheGuardadoEm < GUARDAR_CACHE_MS) return;
+  cacheVersaoGuardada = fonte.versaoCache;
+  cacheGuardadoEm = Date.now();
+  cacheGuardado.gravar(identidadeAtual(), fonte.exportarCache());
 }
 
 // ---------- DOM ----------
@@ -177,10 +201,14 @@ function novaFonte() {
   const token = guardado(CHAVES.token);
   fonte?.abortar();
   fonte = token ? criarFonte({ token, dono: dono(), repos: listaDeRepos(repos()), dias: dias(),
-    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vaultCompleto() }) : null;
+    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vaultCompleto(),
+    graphql: guardado(CHAVES.graphql) === '1' }) : null;
   ultimoUso = null;
   falhas = 0;
   quebradosVistos = null;
+  cacheTentado = false;
+  cacheVersaoGuardada = -1;
+  cacheGuardadoEm = 0;
   clearTimeout(temporizadorAoVivo);
   temporizadorAoVivo = null;
   aoVivo = { sessoes: [], lidoEm: null, canais: null, erro: null, exemplo: false };
@@ -210,6 +238,8 @@ async function atualizar({ avisoSeDerCerto = null, completo = false } = {}) {
   estado.carregando = true;
   desenharCabecalho();
 
+  await importarCacheGuardado();
+  if (minha !== geracao) return;
   const r = fonte ? await fonte.ler({ completo }) : await lerExemplo(EXEMPLO);
   if (minha !== geracao) return; // as configurações mudaram ou a aba saiu de vista no meio da leitura
 
@@ -228,13 +258,14 @@ async function atualizar({ avisoSeDerCerto = null, completo = false } = {}) {
       ? { tipo: 'info', mensagem: avisos.length === 1 ? avisos[0] : `${avisos.length} avisos nos dados`, extra: '', lista: avisos.length > 1 ? avisos : [], acao: doToken ? 'config' : null }
       : null);
     estado.doc = r.doc;
+    guardarCache();
     if (fonte && !r.igual) depoisDeLer(r.doc);
     desenhar();
     return;
   }
 
   // O GitHub recusou o token: a última leitura guardada não fica no aparelho.
-  if (r.recusado) { esquecer(CHAVES.ultimo); estado.doc = null; }
+  if (r.recusado) { esquecer(CHAVES.ultimo); cacheGuardado.apagar(); cacheVersaoGuardada = -1; estado.doc = null; }
   // O último documento bom continua na tela: o que já está aberto, senão o guardado.
   const ultimo = estado.doc ? { doc: estado.doc, lidoEm: estado.lidoEm } : (fonte && !r.recusado ? lerUltimo() : null);
   estado.doc = ultimo ? ultimo.doc : null;
@@ -309,9 +340,13 @@ function agendar() {
 async function ciclo(opcoes) {
   clearTimeout(temporizador);
   temporizador = null;
-  await atualizar(opcoes);
-  agendar();
-  if (!temporizadorAoVivo && !aoVivoLendo) cicloAoVivo();
+  // Um erro ao desenhar não pode parar a leitura periódica.
+  try {
+    await atualizar(opcoes);
+  } finally {
+    agendar();
+    if (!temporizadorAoVivo && !aoVivoLendo) cicloAoVivo();
+  }
 }
 
 // ---------- Agentes agora (canal ao vivo) ----------
@@ -358,9 +393,14 @@ async function cicloAoVivo() {
   clearTimeout(temporizadorAoVivo);
   temporizadorAoVivo = null;
   if (aoVivoLendo) return;
-  await lerAoVivo();
-  agendarAoVivo();
-  ligarRelogio();
+  // Aba oculta, configuração a corrigir ou limite da API: o canal espera a leitura principal voltar.
+  if (fonte && (document.visibilityState !== 'visible' || ['parado', 'limite'].includes(estado.situacao))) return;
+  try {
+    await lerAoVivo();
+  } finally {
+    agendarAoVivo();
+    ligarRelogio();
+  }
 }
 
 // Relógio de 1 s: cronômetros, "há N s" e barras que ainda crescem. Não pede nada ao GitHub.
@@ -405,12 +445,14 @@ function aplicarSelo(esperando = aoVivo.sessoes.filter((s) => s.situacao === 'es
 function aoMudarVisibilidade() {
   if (document.visibilityState === 'visible') {
     if (fonte) ciclo(); // reabriu: atualiza já, depois segue no ritmo
+    else { ligarRelogio(); tique(); } // exemplo: os cronômetros voltam a andar
   } else {
     clearTimeout(temporizador);
     temporizador = null;
     clearTimeout(temporizadorAoVivo);
     temporizadorAoVivo = null;
     desligarRelogio();
+    guardarCache({ agora: true }); // o sistema pode fechar o app depois daqui
     // Larga a leitura em curso: ao voltar, começa outra em vez de esperar um pedido que o sistema suspendeu.
     if (estado.carregando) { geracao += 1; estado.carregando = false; fonte?.abortar(); }
     if (fonte && estado.situacao === 'ao-vivo') estado.situacao = 'pausado';
@@ -1087,7 +1129,9 @@ function cartaoDaSessao(s, geral) {
   if (s.situacao === 'esperando-voce') li.append(el('p', 'sessao-motivo', s.motivo ?? 'A sessão está parada esperando você.'));
   if (s.situacao === 'sem-sinal') li.append(el('p', 'sessao-motivo', 'Sem publicar há mais de 10 minutos: a sessão pode ter caído ou perdido a rede.'));
 
-  const rodando = s.agentes.filter((a) => a.estado === 'rodando');
+  // Sessão caída, ociosa ou encerrada: o último "rodando" que ela publicou não está mais rodando.
+  const viva = s.situacao === 'rodando' || s.situacao === 'esperando-voce';
+  const rodando = viva ? s.agentes.filter((a) => a.estado === 'rodando') : [];
   if (rodando.length) {
     const lista = el('ul', 'execucoes-agora');
     for (const a of rodando) {
@@ -1432,6 +1476,7 @@ function abrirConfig() {
   $('campo-metas').value = guardado(CHAVES.metas) ?? '';
   $('campo-metas').placeholder = metasEmTexto(METAS);
   $('campo-notificar').checked = guardado(CHAVES.notificar) === '1';
+  $('campo-graphql').checked = guardado(CHAVES.graphql) === '1';
   for (const id of ['erro-token', 'erro-metas']) $(id).hidden = true;
   $('config-estado').textContent = temToken
     ? 'Há um token salvo neste aparelho. Deixe o campo vazio para manter o mesmo.'
@@ -1493,11 +1538,12 @@ function salvarConfig(evento) {
   const intervalo = INTERVALOS.includes(Number($('campo-intervalo').value)) ? $('campo-intervalo').value : String(PADRAO.intervalo);
   const outros = [[CHAVES.expira, $('campo-expira').value], [CHAVES.vault, $('campo-vault').value.trim()],
     [CHAVES.ciExterno, listaDeRepos($('campo-ciexterno').value).join(', ')], [CHAVES.bots, listaDeRepos($('campo-bots').value).join(', ')],
-    [CHAVES.metas, $('campo-metas').value.trim()], [CHAVES.notificar, $('campo-notificar').checked ? '1' : '0']];
+    [CHAVES.metas, $('campo-metas').value.trim()], [CHAVES.notificar, $('campo-notificar').checked ? '1' : '0'],
+    [CHAVES.graphql, $('campo-graphql').checked ? '1' : '0']];
   // Fonte nova (token, dono, repositórios ou o que muda a leitura): a última leitura guardada não vale mais.
   const mudouFonte = Boolean(token) || novoDono !== dono() || novosRepos !== repos()
     || outros.slice(1, 4).some(([k, v]) => v !== (guardado(k) ?? ''));
-  if (mudouFonte) esquecer(CHAVES.ultimo);
+  if (mudouFonte) { esquecer(CHAVES.ultimo); cacheGuardado.apagar(); }
   let salvou = guardar(CHAVES.dono, novoDono) && guardar(CHAVES.repos, novosRepos) && guardar(CHAVES.intervalo, intervalo);
   for (const [k, v] of outros) salvou = guardar(k, v) && salvou;
   if (token) salvou = guardar(CHAVES.token, token) && salvou;
@@ -1594,9 +1640,10 @@ function iniciar() {
   });
   document.addEventListener('visibilitychange', aoMudarVisibilidade);
   window.addEventListener('online', () => { if (fonte && document.visibilityState === 'visible') ciclo(); });
+  // Sem conexão: só marca o estado. O laço continua agendado (com a espera crescente das falhas),
+  // porque o evento "online" nem sempre chega, como no app instalado do iPhone.
   window.addEventListener('offline', () => {
-    if (!fonte) return;
-    clearTimeout(temporizador);
+    if (!fonte || !['ao-vivo', 'pausado'].includes(estado.situacao)) return;
     estado.situacao = 'reconectando';
     desenharCabecalho();
   });

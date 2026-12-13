@@ -8,6 +8,7 @@
 
 import { lerExemplo, GRUPOS, formatarValor, calcularTendencia, nomeDoAgente } from '../../src/dados.mjs';
 import { criarFonte, listaDeRepos, PERIODOS } from '../../src/vivo.mjs';
+import { criarCacheGuardado, identidadeDoCache } from '../../src/cache.mjs';
 import { criarGitHub } from '../../src/github.mjs';
 import { exemploAoVivo, formatarDecorrido } from '../../src/aovivo.mjs';
 import { MODELOS, MODELO_INVESTIGADOR, MODOS_COMANDANTE, modoGravado, chaveValida, custo, somarUso, ErroClaude } from './claude.mjs';
@@ -26,7 +27,7 @@ if (window.top !== window.self) {
 
 const CHAVES = {
   token: 'mc.token', dono: 'mc.dono', repos: 'mc.repos', dias: 'mc.dias', bots: 'mc.bots', ciExterno: 'mc.ciexterno', vault: 'mc.vault', intervalo: 'mc.intervalo',
-  chave: 'sre.chave', modo: 'sre.modo', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
+  graphql: 'mc.graphql', chave: 'sre.chave', modo: 'sre.modo', comandante: 'sre.comandante', investigador: 'sre.investigador', caderno: 'sre.caderno', sessao: 'sre.sessao',
 };
 const guardado = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
@@ -69,6 +70,7 @@ const banco = (() => {
     const r = fn(t.objectStore('sessoes'));
     t.oncomplete = () => ok(r?.result);
     t.onerror = () => falha(t.error);
+    t.onabort = () => falha(t.error ?? new Error('transação abortada')); // cota cheia: não fica pendente para sempre
   });
   return {
     async listar() {
@@ -104,7 +106,7 @@ const caderno = {
     const operacao = d.notas[c] ? 'mudou' : 'criou';
     d.notas[c] = { conteudo, atualizada: new Date().toISOString() };
     d.versoes = [{ quando: new Date().toISOString(), operacao, caminho: c, sessao }, ...d.versoes].slice(0, 100);
-    guardar(CHAVES.caderno, JSON.stringify(d));
+    return guardar(CHAVES.caderno, JSON.stringify(d));
   },
 };
 
@@ -185,6 +187,7 @@ function desenharMarkdown(alvo, texto) {
 const estado = {
   doc: null, fonte: null, gh: null, exemplo: true, lidoEm: null, erro: null,
   aoVivo: [], merges: null, // { lista, lidoEm }
+  apagamentos: 0, // conta os "apagar tudo": uma resposta em curso não regrava a sessão apagada
   vista: 'visao', chaveVista: null,
   eventos: { projeto: '', nivel: '', limite: 300, contem: '' },
   prEscolhido: null,
@@ -200,12 +203,31 @@ const corDoProjeto = (id) => CORES[Math.max(0, (estado.doc?.projetos ?? []).find
 let temporizador = null;
 let temporizadorVivo = null;
 
+// O mesmo cache de respostas do painel clássico (cache.mjs): abrir o console também começa em 304.
+const cacheGuardado = criarCacheGuardado();
+let cacheTentado = false;
+let cacheVersaoGuardada = -1;
+let cacheGuardadoEm = 0;
+const identidadeAtual = () => identidadeDoCache({ dono: dono(), repos: guardado(CHAVES.repos) ?? '' });
+function guardarCache({ agora = false } = {}) {
+  const f = estado.fonte;
+  if (!f || !cacheTentado || f.versaoCache === cacheVersaoGuardada) return;
+  if (!agora && Date.now() - cacheGuardadoEm < 60_000) return;
+  cacheVersaoGuardada = f.versaoCache;
+  cacheGuardadoEm = Date.now();
+  cacheGuardado.gravar(identidadeAtual(), f.exportarCache());
+}
+
 function novaFonte() {
+  cacheTentado = false;
+  cacheVersaoGuardada = -1;
+  cacheGuardadoEm = 0;
   const token = guardado(CHAVES.token);
   estado.fonte?.abortar();
   estado.exemplo = !token;
   estado.fonte = token ? criarFonte({ token, dono: dono(), repos: listaDeRepos(guardado(CHAVES.repos) ?? ''), dias: dias(),
-    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vault() }) : null;
+    bots: listaDeRepos(guardado(CHAVES.bots) ?? ''), ciExterno: listaDeRepos(guardado(CHAVES.ciExterno) ?? ''), vault: vault(),
+    graphql: guardado(CHAVES.graphql) === '1' }) : null;
   estado.gh = token ? criarGitHub({ token }) : null;
   estado.merges = null;
   estado.vault = null;
@@ -214,8 +236,11 @@ function novaFonte() {
 async function carregar({ completo = false } = {}) {
   clearTimeout(temporizador);
   if (estado.fonte) {
-    const r = await estado.fonte.ler({ completo });
-    if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); } else estado.erro = r.mensagem;
+    const f = estado.fonte;
+    if (!cacheTentado) { cacheTentado = true; const entradas = await cacheGuardado.ler(identidadeAtual()); if (entradas && f === estado.fonte) f.importarCache(entradas); }
+    const r = await f.ler({ completo });
+    if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); guardarCache(); } else estado.erro = r.mensagem;
+    if (r.recusado) { cacheGuardado.apagar(); cacheVersaoGuardada = -1; }
   } else {
     const r = await lerExemplo('../exemplo/metricas.json');
     if (r.ok) { estado.doc = r.doc; estado.erro = null; estado.lidoEm = Date.now(); } else estado.erro = r.mensagem;
@@ -946,6 +971,7 @@ async function perguntar(texto) {
   s.historico.push(resposta);
   acrescentarUsuario(s.mensagens, [{ type: 'text', text: texto.trim() }]);
   const controle = new AbortController();
+  const apagamentos = estado.apagamentos;
   estado.rodando = { controle, sessao: s.id };
   desenharAgente();
 
@@ -994,8 +1020,9 @@ async function perguntar(texto) {
     s.atualizadaEm = Date.now();
     estado.rodando = null;
     clearTimeout(gravacaoPendente);
-    await banco.salvar(s);
-    desenharAgente();
+    desenharAgente(); // o botão volta a "Enviar" mesmo se a gravação falhar
+    // Apagadas as sessões no meio da resposta: esta não volta para o aparelho.
+    if (apagamentos === estado.apagamentos) await banco.salvar(s).catch(() => { /* sem armazenamento */ });
   }
 }
 
@@ -1031,11 +1058,15 @@ function salvarConfig(evento) {
   if ($('campo-dono').value.trim()) guardar(CHAVES.dono, $('campo-dono').value.trim());
   guardar(CHAVES.repos, $('campo-repos').value.trim());
   $('config').close();
-  if (dadosMudaram) { novaFonte(); carregar({ completo: true }); }
+  if (dadosMudaram) { cacheGuardado.apagar(); novaFonte(); carregar({ completo: true }); }
   desenharAgente();
 }
 
 async function apagarChaves() {
+  // Para o agente antes de apagar: ele não segue gastando com a chave nem regrava a sessão apagada.
+  estado.apagamentos += 1;
+  estado.rodando?.controle.abort();
+  clearTimeout(gravacaoPendente);
   esquecer(CHAVES.chave);
   esquecer(CHAVES.caderno);
   esquecer(CHAVES.sessao);
@@ -1089,7 +1120,7 @@ function ligar() {
     desenharAgente();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { clearTimeout(temporizador); clearTimeout(temporizadorVivo); temporizadorVivo = null; return; }
+    if (document.hidden) { clearTimeout(temporizador); clearTimeout(temporizadorVivo); temporizadorVivo = null; guardarCache({ agora: true }); return; }
     carregar();
     lerVivo();
   });

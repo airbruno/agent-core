@@ -98,6 +98,7 @@ test('formatarValor', () => {
   assert.equal(formatarValor('horas', 0.5), '30 min');
   assert.equal(formatarValor('dias', 36), '1,5 dia');
   assert.equal(formatarValor('dias', 50.4), '2,1 dias');
+  assert.equal(formatarValor('dias', 47.5), '2 dias'); // arredonda antes do singular
   assert.equal(formatarValor('fracao', 0.615), '62%');
   assert.equal(formatarValor('decimal', 1.25), '1,3');
   assert.equal(formatarValor('inteiro', null), 'sem dados');
@@ -276,6 +277,9 @@ test('metas: leitura do texto, avaliação e orçamento de erro', () => {
   assert.equal(metas['tempo-de-recuperacao'], METAS['tempo-de-recuperacao']);
   assert.deepEqual(erros, ['xyz = 1', 'ci-externo-por-feature = 2']); // id desconhecido e métrica sem direção
   assert.deepEqual({ ...lerMetas(metasEmTexto(METAS)).metas }, { ...METAS });
+  // fração acima de 100% e "%" em horas são erro, não 8000% ou 0,5 hora
+  assert.deepEqual(lerMetas('autonomia = 80\nciclo-feature = 50%\nautonomia = 0,8').erros, ['autonomia = 80', 'ciclo-feature = 50%']);
+  assert.equal(lerMetas('autonomia = 0,8').metas.autonomia, 0.8);
   const def = (id) => GRUPOS.flatMap((g) => g.metricas).find((m) => m.id === id);
   assert.deepEqual(avaliarMeta(def('taxa-falha-ci'), 0.05, 0.1), { tom: 'ok', texto: 'meta máxima 10%', orcamento: '50% do orçamento de erro usado', dentro: true });
   assert.equal(avaliarMeta(def('taxa-falha-ci'), 0.12, 0.1).tom, 'atencao');
@@ -330,6 +334,11 @@ test('exportação em Markdown: seções, tabela de métricas e links só do Git
   assert.match(md, /\| Autonomia \| 58% \(n = 12\) \|  \|  \| meta mínima 80%: fora \|/);
   assert.ok(md.includes('- Com \\| barra:'));
   assert.ok(!md.includes('javascript:'));
+  // título do GitHub com Markdown não vira link para outro lugar
+  doc.escopos.geral.suaVez[0].titulo = 'x](https://evil.example) [y';
+  const md2 = exportarMarkdown(doc, 'geral');
+  assert.ok(md2.includes('[x\\]\\(https://evil.example\\) \\[y]('));
+  assert.ok(!/\]\(https:\/\/evil/.test(md2.replace(/\\\]/g, '')));
 });
 
 test('histórico local: um resumo por dia, no máximo 90, e as séries por escopo', () => {
@@ -342,7 +351,7 @@ test('histórico local: um resumo por dia, no máximo 90, e as séries por escop
   const ontem = { ...hoje, dia: '2026-12-03', versoes: { ...hoje.versoes, logbook: 'v5' } };
   let h = juntarHistorico([ontem, { lixo: true }, { ...hoje, escopos: {} }], hoje);
   assert.deepEqual(h.map((x) => x.dia), ['2026-12-03', '2026-12-04']);
-  assert.equal(h[1], hoje); // o resumo novo do mesmo dia vence
+  assert.deepEqual(h[1], hoje); // o resumo novo do mesmo dia vence
   const s = serieDoHistorico(h, 'logbook');
   assert.deepEqual(s.dias, ['03/12/2026', '04/12/2026']);
   assert.deepEqual(s.trocas, ['', 'v6']);
@@ -351,7 +360,14 @@ test('histórico local: um resumo por dia, no máximo 90, e as séries por escop
   assert.equal(h.length, 90);
   // janela de 30 dias: os indicadores não entram no histórico
   doc.periodo.dias = 30;
-  assert.deepEqual(resumoDoDia(doc).escopos.geral.m, {});
+  const mensal = resumoDoDia(doc);
+  assert.deepEqual(mensal.escopos.geral.m, {});
+  // ... e uma leitura de 30 dias não apaga os indicadores que a de 7 já gravou no mesmo dia
+  const juntos = juntarHistorico([hoje], mensal);
+  assert.equal(juntos.length, 1);
+  assert.equal(juntos[0].escopos.geral.m.autonomia, 0.58);
+  assert.ok(!('parcial' in juntos[0]));
+  assert.deepEqual(juntarHistorico([], mensal)[0].escopos.geral.m, {});
 });
 
 test('agente próprio do projeto passa na validação e ganha rótulo pelo nome', async () => {

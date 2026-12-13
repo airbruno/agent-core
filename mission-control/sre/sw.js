@@ -20,6 +20,8 @@ const ARQUIVOS = [
   '../src/calcular.mjs',
   '../src/github.mjs',
   '../src/aovivo.mjs',
+  '../src/cache.mjs',
+  '../src/graphql.mjs',
   '../fontes/space-grotesk.woff2',
   '../icones/icone.svg',
   '../icones/icone-180.png',

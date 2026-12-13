@@ -23,6 +23,8 @@
 <link rel="modulepreload" href="src/github.mjs">
 <link rel="modulepreload" href="src/coletar.mjs">
 <link rel="modulepreload" href="src/calcular.mjs">
+<link rel="modulepreload" href="src/cache.mjs">
+<link rel="modulepreload" href="src/graphql.mjs">
 <link rel="modulepreload" href="src/aovivo.mjs">
 <link rel="stylesheet" href="estilo.css">
 <script type="module" src="src/app.mjs"></script>
@@ -294,6 +296,10 @@
       <label class="campo-marca">
         <input id="campo-notificar" name="notificar" type="checkbox">
         <span>Avisar neste aparelho quando algo novo quebrar (com o painel aberto)</span>
+      </label>
+      <label class="campo-marca">
+        <input id="campo-graphql" name="graphql" type="checkbox">
+        <span>Primeira leitura pela API GraphQL (experimental): mais rápida em conexão lenta quando o aparelho ainda não tem cache. Se falhar, o painel volta sozinho para a leitura normal.</span>
       </label>
     </details>
     <div class="campo">

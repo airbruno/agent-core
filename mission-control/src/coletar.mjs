@@ -3,6 +3,7 @@
 // Fonte das regras: docs/CONTRATO.md ("Métricas do workflow").
 
 import { emParalelo, ErroGitHub } from './github.mjs';
+import { listasPorGraphql } from './graphql.mjs';
 import { eMae, maeDoFinal, tarefasDaMae } from './calcular.mjs';
 
 export const REPOSITORIO_VAULT = 'knowledge-vault';
@@ -47,6 +48,8 @@ export async function descobrirProjetos(gh, dono, lista = null, avisos = [], ext
   const candidatos = repos.filter((r) => r.owner?.login?.toLowerCase() === dono.toLowerCase() && !r.archived && !r.is_template);
   const lidos = await emParalelo(candidatos, PARALELO, async (r) => {
     let conteudo;
+    // A pasta dos agentes é lida junto com o config.md (uma ida a menos); sem uso, é descartada.
+    const agentes = agentesProprios(gh, r.full_name, {}).catch((e) => e);
     try {
       conteudo = await gh.get(`/repos/${r.full_name}/contents/config.md`);
     } catch (e) {
@@ -60,7 +63,9 @@ export async function descobrirProjetos(gh, dono, lista = null, avisos = [], ext
     if (!conteudo || conteudo.encoding !== 'base64') return null;
     const cfg = lerCabecalhoConfig(decodificar(conteudo.content));
     if (!cfg['versao-agent-core'] || (cfg.projeto ?? '').includes('<PREENCHER')) return null;
-    return { id: idDoProjeto(cfg.projeto, r.name), repo: r.full_name, cfg, publico: r.private === false, agentes: await agentesProprios(gh, r.full_name, cfg) };
+    const lidosAgentes = await agentes;
+    if (lidosAgentes instanceof Error) throw lidosAgentes;
+    return { id: idDoProjeto(cfg.projeto, r.name), repo: r.full_name, cfg, publico: r.private === false, agentes: cfg.plataforma && cfg.plataforma !== 'claude-code' ? [] : lidosAgentes };
   });
   const projetos = lidos.filter(Boolean).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // Dois projetos com o mesmo id (ou um chamado "geral", reservado) ganham um sufixo.
@@ -107,13 +112,48 @@ export function confiavel(publico, dono, usuario, associacao, bots = []) {
 }
 const minusculo = (t) => (t ?? '').toLowerCase();
 
-export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [] } = {}) {
+// `graphql`: lê as issues, os PRs, os comentários, as atribuições e os reviews pela GraphQL (experimental).
+// Se ela falhar por qualquer motivo que não seja a rede, o projeto é lido pela REST e o resultado traz
+// `graphqlFalhou`, para a fonte parar de tentar.
+export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [], graphql = false } = {}) {
   const { repo } = projeto;
   const bots = listaBots.map((b) => b.toLowerCase());
+  const publico = projeto.publico === true;
+  const donoMin = minusculo(dono);
   const principal = projeto.cfg['branch-principal'] || 'main';
   const desdeIso = iso(desde);
 
-  const [abertas, recentes, brutosPrs, brutosComentarios] = await Promise.all([
+  const avisos = [];
+  // Leituras que dependem de uma permissão do token (Actions): sem ela o painel segue, sem esses dados.
+  const opcional = async (valorSemAcesso, aviso, leitura) => {
+    try { return await leitura(); } catch (e) {
+      if (!(e instanceof ErroGitHub) || e.codigo !== 'token') throw e;
+      if (!avisos.includes(aviso)) avisos.push(aviso);
+      return valorSemAcesso;
+    }
+  };
+  const semActions = `${repo}: o token não lê as execuções do Actions; falhas de CI e aprovações pendentes não aparecem.`;
+  // As execuções do Actions não dependem de nada: começam junto com as listas.
+  const actions = Promise.all([
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { event: 'pull_request', created: `>=${iso(inicioPeriodo).slice(0, 10)}` }, null, 'workflow_runs')),
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'waiting' }, null, 'workflow_runs')),
+    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'action_required' }, null, 'workflow_runs')),
+  ]);
+  actions.catch(() => {}); // a falha é lida mais abaixo
+  let pelaGraphql = null;
+  let graphqlFalhou = null;
+  if (graphql) {
+    try {
+      pelaGraphql = await listasPorGraphql(gh, repo, desde);
+    } catch (e) {
+      if (e instanceof ErroGitHub && e.codigo === 'rede') throw e; // a REST também cairia: vale a leitura anterior
+      graphqlFalhou = e instanceof ErroGitHub ? e.message : 'resposta inesperada';
+      avisos.push(`${repo}: a leitura pela GraphQL falhou (${graphqlFalhou}); li pela REST.`);
+    }
+  }
+  const [abertas, recentes, brutosPrs, brutosComentarios] = pelaGraphql
+    ? [pelaGraphql.abertas, pelaGraphql.recentes, pelaGraphql.prs, pelaGraphql.comentarios]
+    : await Promise.all([
     gh.paginar(`/repos/${repo}/issues`, { state: 'open' }),
     gh.paginar(`/repos/${repo}/issues`, { state: 'all', since: desdeIso }),
     // Abertos sem corte (PR aberto antigo continua aberto); fechados só até o início da margem.
@@ -123,8 +163,6 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     ]).then(([a, f]) => [...new Map([...a, ...f].map((p) => [p.number, p])).values()]),
     gh.paginar(`/repos/${repo}/issues/comments`, { since: desdeIso, sort: 'created' }),
   ]);
-  const publico = projeto.publico === true;
-  const donoMin = minusculo(dono);
 
   const porNumero = new Map();
   const canal = new Set();
@@ -140,7 +178,30 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   // Tarefa citada por uma mãe aberta, mas sem atividade na margem: lê pelo número para a feature não ficar com 0 feitas.
   const conhecidas = new Set(issues.map((i) => i.numero));
   const faltam = [...new Set(issues.filter((i) => i.aberta && eMae(i)).flatMap(tarefasDaMae))].filter((n) => !conhecidas.has(n)).slice(0, 50);
-  const extras = await emParalelo(faltam, PARALELO, (n) => gh.get(`/repos/${repo}/issues/${n}`));
+  // Eventos e reviews não esperam as tarefas que faltam: começam com o que já se sabe.
+  const brutosPrsConfiaveis = brutosPrs.filter((p) => confiavel(publico, dono, p.user?.login, p.author_association, bots));
+  const eventos = {};
+  const deEventos = (lista) => lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee ? minusculo(e.assignee.login) : null }));
+  // Pela GraphQL, as atribuições já vieram com cada issue e PR: a REST só lê as que faltarem.
+  if (pelaGraphql) for (const [n, lista] of Object.entries(pelaGraphql.eventos)) eventos[n] = deEventos(lista);
+  const lerEventos = (numeros) => emParalelo(numeros.filter((n) => !(n in eventos)), PARALELO, async (numero) => {
+    eventos[numero] = null;
+    eventos[numero] = deEventos(await gh.paginar(`/repos/${repo}/issues/${numero}/events`));
+  });
+  const numerosDeEventos = (iss) => {
+    const ms = iss.filter(eMae);
+    const fs = brutosPrsConfiaveis.filter((p) => p.base.ref === principal).map((p) => ({ numero: p.number, titulo: p.title, corpo: p.body ?? '' })).filter((p) => maeDoFinal(p, ms));
+    return [...fs.map((p) => p.numero), ...ms.map((m) => m.numero)];
+  };
+  const reviews = {};
+  const deReviews = (lista) => lista.map((r) => ({ usuario: minusculo(r.user?.login), estado: r.state, quando: data(r.submitted_at) }));
+  const seus = dono ? brutosPrsConfiaveis.filter((p) => p.state === 'open' && (minusculo(p.user?.login) === donoMin || (p.assignees ?? []).some((a) => minusculo(a.login) === donoMin))) : [];
+  const lerReviews = emParalelo(seus, PARALELO, async (p) => {
+    if (pelaGraphql?.reviews[p.number]) { reviews[p.number] = deReviews(pelaGraphql.reviews[p.number]); return; }
+    reviews[p.number] = deReviews(await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.number}/reviews`)));
+  });
+  const primeirosEventos = lerEventos(numerosDeEventos(issues));
+  const [extras] = await Promise.all([emParalelo(faltam, PARALELO, (n) => gh.get(`/repos/${repo}/issues/${n}`)), primeirosEventos, lerReviews]);
   for (const i of extras) {
     if (i && !i.pull_request && confiavel(publico, dono, i.user?.login, i.author_association, bots)) issues.push(normalizar(i));
   }
@@ -172,42 +233,18 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
   const finais = prs.filter((p) => p.tipo === 'final');
 
   const numerosEventos = [...finais.map((p) => p.numero), ...maes.map((m) => m.numero)];
-  const eventos = {};
-  await emParalelo(numerosEventos, PARALELO, async (numero) => {
-    const lista = await gh.paginar(`/repos/${repo}/issues/${numero}/events`);
-    eventos[numero] = lista.map((e) => ({ evento: e.event, criado: data(e.created_at), atribuido: e.assignee ? minusculo(e.assignee.login) : null }));
-  });
+  await lerEventos(numerosEventos); // só os que as tarefas lidas acima revelaram
+  for (const n of Object.keys(eventos)) if (!numerosEventos.includes(Number(n))) delete eventos[n];
 
-  const avisos = [];
-  // Leituras que dependem de uma permissão do token (Actions): sem ela o painel segue, sem esses dados.
-  const opcional = async (valorSemAcesso, aviso, leitura) => {
-    try { return await leitura(); } catch (e) {
-      if (!(e instanceof ErroGitHub) || e.codigo !== 'token') throw e;
-      if (!avisos.includes(aviso)) avisos.push(aviso);
-      return valorSemAcesso;
-    }
-  };
-  const semActions = `${repo}: o token não lê as execuções do Actions; falhas de CI e aprovações pendentes não aparecem.`;
   const execucao = (r) => ({ id: r.id, nome: r.name ?? r.display_title ?? 'workflow', estado: r.status, conclusao: r.conclusion ?? null,
     sha: r.head_sha, ramo: r.head_branch ?? '', pr: r.pull_requests?.[0]?.number ?? null, criado: data(r.created_at), atualizado: data(r.updated_at), link: r.html_url, evento: r.event, tentativa: r.run_attempt ?? 1 });
-  const [brutasRuns, esperando, exigindo] = await Promise.all([
-    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { event: 'pull_request', created: `>=${iso(inicioPeriodo).slice(0, 10)}` }, null, 'workflow_runs')),
-    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'waiting' }, null, 'workflow_runs')),
-    opcional([], semActions, () => gh.paginar(`/repos/${repo}/actions/runs`, { status: 'action_required' }, null, 'workflow_runs')),
-  ]);
+  const [brutasRuns, esperando, exigindo] = await actions;
   const runs = brutasRuns.map(execucao);
   const idsAguardando = new Set();
   const aguardando = [...esperando, ...exigindo].filter((r) => !idsAguardando.has(r.id) && idsAguardando.add(r.id)).map(execucao);
 
-  // Reviews só dos PRs abertos que são seus (autor ou responsável): para achar "mudanças pedidas".
-  const reviews = {};
-  if (dono) {
-    const seus = prs.filter((p) => p.aberto && (p.autor === donoMin || p.atribuidos.includes(donoMin)));
-    await emParalelo(seus, PARALELO, async (p) => {
-      const lista = await opcional([], `${repo}: o token não lê os reviews dos PRs.`, () => gh.paginar(`/repos/${repo}/pulls/${p.numero}/reviews`));
-      reviews[p.numero] = lista.map((r) => ({ usuario: minusculo(r.user?.login), estado: r.state, quando: data(r.submitted_at) }));
-    });
-  }
+  // Reviews (lidos acima) só dos PRs abertos que são seus e que ficaram na lista.
+  for (const n of Object.keys(reviews)) if (!prs.some((p) => p.numero === Number(n))) delete reviews[n];
 
   const checks = {};
   if (projeto.cfg['ci-externo']) {
@@ -224,7 +261,8 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
       }
     });
   }
-  return { id: projeto.id, repo, cfg: projeto.cfg, agentes: projeto.agentes ?? [], issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos };
+  return { id: projeto.id, repo, cfg: projeto.cfg, agentes: projeto.agentes ?? [], issues, prs, comentarios, eventos, checks, runs, aguardando, reviews, avisos,
+    ...(graphqlFalhou ? { graphqlFalhou } : {}) };
 }
 
 // Arquivos .md acrescentados por PRs mesclados no vault.
