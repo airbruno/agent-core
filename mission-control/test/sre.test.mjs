@@ -383,6 +383,21 @@ test('merges: falha de leitura vira aviso, não "nenhum merge", e ler_eventos l�
   assert.match(ev, /aviso: não consegui ler os merges de logbook/);
 });
 
+test('diff: primeiro arquivo grande entra cortado e a contagem do resto é certa', async () => {
+  const grande = { filename: 'a.ts', patch: 'x'.repeat(30_000), status: 'modified' };
+  const outro = { filename: 'b.ts', patch: 'diff --git dentro do patch', status: 'modified' };
+  const texto = await diffDoPr({ async get() { return [grande, outro, outro]; } }, 'a/b', 1);
+  assert.match(texto, /^diff --git a\/a\.ts/);
+  assert.match(texto, /patch de a\.ts cortado/);
+  assert.match(texto, /mais 2 arquivo\(s\) fora do limite/);
+});
+
+test('caderno: gravação recusada pelo aparelho não é anunciada como feita', async () => {
+  const ctx = contexto();
+  ctx.caderno.gravar = () => false;
+  assert.match(await executarFerramenta('anotar_no_caderno', { caminho: '/n.md', conteudo: 'x' }, ctx), /Não consegui gravar/);
+});
+
 test('Markdown: tabela, lista, código, citação e link só para o GitHub', () => {
   const b = analisarMarkdown('# Resumo\n\n| página | causa |\n|---|---|\n| logbook#1 | **CI** |\n\n- um\n- dois `x`\n\n```\ncodigo <b>\n```\n\n> **Causa raiz:** `ci` — frase\n\nVeja [PR](https://github.com/a/b/pull/1) e [mal](javascript:alert(1)).');
   assert.deepEqual(b.map((x) => x.tipo), ['titulo', 'tabela', 'lista', 'codigo', 'citacao', 'paragrafo']);

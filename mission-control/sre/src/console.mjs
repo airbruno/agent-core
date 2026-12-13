@@ -105,7 +105,7 @@ const caderno = {
     const operacao = d.notas[c] ? 'mudou' : 'criou';
     d.notas[c] = { conteudo, atualizada: new Date().toISOString() };
     d.versoes = [{ quando: new Date().toISOString(), operacao, caminho: c, sessao }, ...d.versoes].slice(0, 100);
-    guardar(CHAVES.caderno, JSON.stringify(d));
+    return guardar(CHAVES.caderno, JSON.stringify(d));
   },
 };
 

@@ -187,12 +187,22 @@ const DIFFS_DE_EXEMPLO = {
 export async function diffDoPr(gh, repo, numero) {
   const arquivos = await gh.get(`/repos/${repo}/pulls/${numero}/files`, { per_page: 100 });
   if (!Array.isArray(arquivos)) return null;
+  const LIMITE = 20_000;
   let texto = '';
+  let incluidos = 0;
   for (const a of arquivos) {
-    const parte = `diff --git a/${a.filename} b/${a.filename}\n${a.patch ?? `(sem patch: ${a.status}, +${a.additions} -${a.deletions})`}\n`;
-    if (texto.length + parte.length > 20_000) { texto += `[… mais ${arquivos.length - texto.split('diff --git').length + 1} arquivo(s) fora do limite]\n`; break; }
+    let parte = `diff --git a/${a.filename} b/${a.filename}\n${a.patch ?? `(sem patch: ${a.status}, +${a.additions} -${a.deletions})`}\n`;
+    if (texto.length + parte.length > LIMITE) {
+      // O primeiro arquivo sozinho passa do limite: entra cortado, para o diff não vir vazio.
+      if (!incluidos) { parte = `${parte.slice(0, LIMITE)}\n[… patch de ${a.filename} cortado no limite]\n`; texto += parte; incluidos += 1; }
+      const fora = arquivos.length - incluidos;
+      if (fora) texto += `[… mais ${fora} arquivo(s) fora do limite]\n`;
+      break;
+    }
     texto += parte;
+    incluidos += 1;
   }
+  if (arquivos.length === 100) texto += '[a lista de arquivos do PR pode ter mais de 100; vieram só os 100 primeiros]\n';
   return texto || '(PR sem arquivos)';
 }
 
@@ -364,7 +374,8 @@ export async function executarFerramenta(nome, entrada, ctx) {
 
     case 'anotar_no_caderno':
       if (!caminhoDoCadernoValido(entrada.caminho)) return 'Caminho inválido: comece com / e termine em .md, sem "..".';
-      ctx.caderno.gravar(entrada.caminho, entrada.conteudo.slice(0, 20_000));
+      // `gravar` devolve false quando o aparelho não guardou (cota cheia, aba privada).
+      if (ctx.caderno.gravar(entrada.caminho, entrada.conteudo.slice(0, 20_000)) === false) return `Não consegui gravar ${entrada.caminho}: o armazenamento do aparelho recusou (cheio ou bloqueado).`;
       return `Nota gravada em ${entrada.caminho}.`;
 
     case 'escrever_postmortem': {

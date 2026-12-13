@@ -118,6 +118,8 @@ export function lerMetas(texto) {
     const def = m ? DEFINICOES.get(m[1]) : null;
     const valor = m ? Number(m[2].replace(',', '.')) / (m[3] ? 100 : 1) : NaN;
     if (!def || !def.melhor || !Number.isFinite(valor) || valor < 0) { erros.push(linha); continue; }
+    // Fração: de 0 a 1 ("80%" ou "0,8"; "80" sem % seria 8000%). Horas e contagens não levam "%".
+    if (def.unidade === 'fracao' ? valor > 1 : Boolean(m[3])) { erros.push(linha); continue; }
     metas[m[1]] = valor;
   }
   return { metas: tabela(metas), erros };
@@ -353,7 +355,7 @@ export function formatarValor(unidade, v) {
       return h === 0 ? `${min} min` : `${h} h ${String(min).padStart(2, '0')}`;
     }
     case 'dias': {
-      const d = v / 24;
+      const d = Math.round((v / 24) * 10) / 10; // arredonda antes de escolher o singular: 47,5 h = "2 dias"
       return `${decimal(d)} ${d >= 2 ? 'dias' : 'dia'}`;
     }
     default: return String(v);
@@ -612,21 +614,23 @@ function montarComparacao(doc, metas, dias) {
 export function exportarMarkdown(doc, id, opcoes = {}) {
   const v = montarEscopo(doc, id, opcoes);
   const cel = (t) => String(t ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
-  const lk = (t, link) => (ehTexto(link) && link.startsWith('https://github.com/') ? `[${cel(t)}](${link})` : cel(t));
+  // Texto vindo do GitHub (títulos, detalhes): sem escape, `x](https://outro) [y` viraria um link ao colar o resumo.
+  const esc = (t) => cel(String(t ?? '').replace(/([\\`*_[\]()<>])/g, '\\$1'));
+  const lk = (t, link) => (ehTexto(link) && link.startsWith('https://github.com/') ? `[${esc(t)}](${link})` : esc(t));
   const linhas = [`# Mission Control: ${v.nome}`, '', `Período: ${v.periodo} (${v.dias} dias, contra ${v.rotuloAnterior}). Gerado em ${v.geradoEm}.`, '',
     `**${v.dependencia.titulo}.** ${v.dependencia.texto}`, ''];
   const lista = (titulo, itens, vazio, linha) => { linhas.push(`## ${titulo}`, '', ...(itens.length ? itens.map(linha) : [vazio]), ''); };
-  lista('O que quebrou', v.quebrou, 'Nada quebrado.', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
-  if (v.atencao.length) lista('Sinais de travamento', v.atencao, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
-  lista('Sua vez', v.suaVez, 'Nada pendente.', (s) => `- ${lk(s.titulo, s.link)}: ${s.projeto} · ${s.detalhe}${s.idade ? ` (${s.idade})` : ''}`);
+  lista('O que quebrou', v.quebrou, 'Nada quebrado.', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · ${esc(q.detalhe)}${q.idade ? ` (${q.idade})` : ''}`);
+  if (v.atencao.length) lista('Sinais de travamento', v.atencao, '', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · ${esc(q.detalhe)}${q.idade ? ` (${q.idade})` : ''}`);
+  lista('Sua vez', v.suaVez, 'Nada pendente.', (s) => `- ${lk(s.titulo, s.link)}: ${esc(s.projeto)} · ${esc(s.detalhe)}${s.idade ? ` (${s.idade})` : ''}`);
   for (const g of v.grupos) {
     const com = g.cartoes.filter((c) => !c.semDados);
     if (!com.length) continue;
     linhas.push(`## ${g.rotulo}`, '', '| Métrica | Valor | p90 | Variação | Meta |', '| --- | --- | --- | --- | --- |',
       ...com.map((c) => `| ${cel(c.rotulo)} | ${cel(c.valor)}${c.amostra ? ` (${c.amostra})` : ''} | ${cel(c.p90.replace(/^p90 /, ''))} | ${cel(c.tendencia?.texto ?? '')} | ${c.meta ? `${cel(c.meta.texto)}: ${c.meta.dentro ? 'dentro' : 'fora'}` : ''} |`), '');
   }
-  lista('Features', v.features, 'Nenhuma feature em andamento.', (f) => `- ${lk(`${f.issue} ${f.nome}`, f.link)}: ${f.projeto} · ${f.feitas} de ${f.total} tarefas · ${f.estado}`);
-  if (v.incidentes.length) lista('Incidentes resolvidos no período', v.incidentes, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · durou ${q.duracao} · resolvido em ${q.quando}`);
+  lista('Features', v.features, 'Nenhuma feature em andamento.', (f) => `- ${lk(`${f.issue} ${f.nome}`, f.link)}: ${esc(f.projeto)} · ${f.feitas} de ${f.total} tarefas · ${esc(f.estado)}`);
+  if (v.incidentes.length) lista('Incidentes resolvidos no período', v.incidentes, '', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · durou ${q.duracao} · resolvido em ${q.quando}`);
   return linhas.join('\n');
 }
 

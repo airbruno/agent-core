@@ -1097,7 +1097,9 @@ function cartaoDaSessao(s, geral) {
   if (s.situacao === 'esperando-voce') li.append(el('p', 'sessao-motivo', s.motivo ?? 'A sessão está parada esperando você.'));
   if (s.situacao === 'sem-sinal') li.append(el('p', 'sessao-motivo', 'Sem publicar há mais de 10 minutos: a sessão pode ter caído ou perdido a rede.'));
 
-  const rodando = s.agentes.filter((a) => a.estado === 'rodando');
+  // Sessão caída, ociosa ou encerrada: o último "rodando" que ela publicou não está mais rodando.
+  const viva = s.situacao === 'rodando' || s.situacao === 'esperando-voce';
+  const rodando = viva ? s.agentes.filter((a) => a.estado === 'rodando') : [];
   if (rodando.length) {
     const lista = el('ul', 'execucoes-agora');
     for (const a of rodando) {
