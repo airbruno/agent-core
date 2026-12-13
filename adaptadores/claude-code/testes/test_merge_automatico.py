@@ -837,6 +837,21 @@ class TestRodada1Da22(_Avaliador22, unittest.TestCase):
         self.assertEqual(bloqueio.repositorio_da_pasta("/p", rodar, {}), "dono/app")
         self.assertIsNone(bloqueio.repositorio_da_pasta("/p", rodar, {"GIT_COMMON_DIR": "/o/.git"}))
 
+    def test_remoto_com_token_do_actions(self):
+        def com_remoto(url, resolvido="dono/app"):
+            return lambda cmd, cwd: (0, f"origin\t{url} (fetch)\norigin\t{url} (push)\n") if cmd[3:5] == ["remote", "-v"] else (
+                (1, "") if cmd[3:5] == ["config", "--get-regexp"] else (0, resolvido + "\n"))
+        for url in ["https://x-access-token:ghs_abc123@github.com/dono/app", "https://x-access-token:ghs_abc123@github.com/dono/app.git",
+                    "https://usuario@github.com/dono/app.git"]:
+            with self.subTest(url=url):
+                self.assertEqual(bloqueio.repositorio_da_pasta("/p", com_remoto(url), {}), "dono/app")
+        for url in ["https://github.com@outro.com/dono/app.git", "https://x:y@github.com.outro.com/dono/app.git",
+                    "https://a@b@github.com/dono/app.git"]:
+            with self.subTest(url=url):
+                self.assertIsNone(bloqueio.repositorio_da_pasta("/p", com_remoto(url), {}))
+        self.assertIsNone(bloqueio.repositorio_da_pasta(
+            "/p", com_remoto("https://x-access-token:t@github.com/dono/app.git", "outro/app"), {}))
+
     def test_env_chdir_como_cd(self):
         for cmd, pasta in [("env -C /outro gh pr merge 5 -R dono/app", "/outro"),
                            ("env --chdir=/outro gh pr merge 5 -R dono/app", "/outro"),
