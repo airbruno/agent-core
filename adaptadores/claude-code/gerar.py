@@ -380,6 +380,16 @@ def e_manifesto_txt(nome):
     return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS_TXT)
 
 
+def avisos_merge_automatico(cfg):
+    """Avisos que não recusam o config.md: com auto-merge: sim, os tópicos do jurídico sem caminhos
+    ficam só com o julgamento dos revisores (docs/CONTRATO.md, "Switch e horário")."""
+    if cfg.get("auto-merge") != "sim":
+        return []
+    return [f"auto-merge: sim sem {c}: esse tópico fica só com o julgamento dos revisores. "
+            "Ponha nele os caminhos que tratam do assunto, inclusive os arquivos de texto de tela."
+            for c in ("caminhos-dados-pessoais", "caminhos-juridico-e-regulado") if not cfg.get(c)]
+
+
 def validar_merge_automatico(cfg):
     """Valida os campos do merge automático. Sem os campos, nada muda (vale 'auto-merge: nao')."""
     if cfg.get("ci-externo", "").strip().casefold() == "github-actions":
@@ -745,6 +755,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     antigos = set(manifesto_antigo.get("arquivos", [])) - set(manifesto["arquivos"])
     for a in sorted(antigos):
         saida(f"Aviso: {a} era gerado e não é mais. Não foi apagado.")
+    for a in avisos_merge_automatico(cfg):
+        saida(f"Aviso: {a}")
     saida(f"agent-core {versao}: {len(agentes)} agentes gerados em {projeto}.")
     for nome, a in agentes.items():
         saida(f"  {nome}: {a['nivel']} = {a['modelo']}" + (f", esforço {a['esforco']}" if a["esforco"] else ""))

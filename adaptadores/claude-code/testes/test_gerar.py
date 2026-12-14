@@ -200,6 +200,19 @@ class TestConfig(unittest.TestCase):
             cfg, _ = gerar.ler_config(self.escrever(self.BASE + f"auto-merge: sim\ncaminhos-{topico}: src/x/\n"))
             self.assertEqual(cfg[f"caminhos-{topico}"], ["src/x/"])
 
+
+    def test_sim_sem_caminhos_do_juridico_avisa_sem_recusar(self):
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "auto-merge: sim\ncaminhos-financeiro: src/pagamento/\n"))
+        avisos = gerar.avisos_merge_automatico(cfg)
+        self.assertEqual(len(avisos), 2)
+        self.assertTrue(any("caminhos-dados-pessoais" in a for a in avisos))
+        self.assertTrue(any("caminhos-juridico-e-regulado" in a for a in avisos))
+        cfg, _ = gerar.ler_config(self.escrever(self.BASE + "auto-merge: sim\ncaminhos-dados-pessoais: src/conta/\n"
+                                                "caminhos-juridico-e-regulado: src/textos/\n"))
+        self.assertEqual(gerar.avisos_merge_automatico(cfg), [])
+        for valor in ("texto", "nao"):
+            cfg, _ = gerar.ler_config(self.escrever(self.BASE + f"auto-merge: {valor}\n"))
+            self.assertEqual(gerar.avisos_merge_automatico(cfg), [])
     def test_recusa_campos_da_regra_antiga_com_a_migracao(self):
         for campo, novo in [("auto-merge-baixo: sim", "auto-merge: texto"), ("auto-merge-medio: sim", "auto-merge: sim"),
                             ("risco-alto-caminhos: src/", "caminhos-<tópico>"),

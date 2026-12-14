@@ -111,7 +111,7 @@ O PR final de uma feature pode entrar na branch principal sem o dono do projeto,
 
 - `auto-merge`, no cabeçalho do `config.md`, com os valores `nao`, `texto` ou `sim`. Sem o campo, vale `nao`.
   - `texto`: só entra sozinho o PR final em que todo arquivo é texto (seção "Tópicos sensíveis", "Classe do PR final").
-  - `sim`: entra sozinho também o PR final com código, desde que sem tópico sensível. Exige ao menos um campo `caminhos-<tópico>` não vazio: o projeto traduziu em caminhos os tópicos que tem.
+  - `sim`: entra sozinho também o PR final com código, desde que sem tópico sensível. Exige ao menos um campo `caminhos-<tópico>` não vazio: o projeto traduziu em caminhos os tópicos que tem. Sem `caminhos-dados-pessoais` ou sem `caminhos-juridico-e-regulado`, o gerador avisa, sem recusar: esses dois tópicos ficam só com o julgamento dos revisores. Arquivos de texto de tela (preço, promessa, renovação, termos) entram em `caminhos-juridico-e-regulado` ou em `caminhos-financeiro`.
 - Nenhum campo libera um tópico sensível. Um projeto só acrescenta caminhos aos tópicos, nunca os desliga.
 - `auto-merge-horario` (opcional, sem uso por padrão): a janela em que o merge automático pode acontecer, no formato `HH:MM-HH:MM UTC±H` (por exemplo `08:00-20:00 UTC-3`); a janela pode passar da meia-noite. O fuso é em horas inteiras: fuso de meia hora (`UTC+5:30`) não é aceito. Sem o campo, não há restrição de horário.
 - O switch, as listas de caminhos e o horário valem como estão no `config.md` da branch principal, no remoto, na hora do merge; nunca como estão no PR julgado nem na cópia local. O gate lê o cabeçalho com o mesmo leitor do gerador, do topo até a primeira linha em branco: um campo no corpo nunca vale.
@@ -135,13 +135,13 @@ Lista fixa, que nenhum `config.md` desliga. Um PR final que toca algum destes t�
 | Tópico | O que cobre |
 | --- | --- |
 | `financeiro` | Pagamento, compra, cobrança, assinatura, plano e período de teste, preço, desconto e cupom, reembolso e estorno, taxas e comissões, cálculo de remuneração ou de valor pago ao usuário, saldo e carteira, moeda, câmbio e arredondamento de valores, nota fiscal e imposto. |
-| `dados-pessoais` | Dado pessoal novo, dado pessoal em log, retenção e exclusão, consentimento, compartilhamento com terceiros. |
+| `dados-pessoais` | Coleta ou uso de dado pessoal, inclusive dado já coletado usado para finalidade nova; dado sensível ou de criança; direitos do titular (acesso, correção, exclusão); retenção e exclusão; consentimento; compartilhamento com terceiros e transferência internacional; rastreamento; dado pessoal em log. |
 | `integridade-de-dados` | Apagar, migrar ou perder dados, mudança de esquema sem compatibilidade, escrita em lote em banco de produção, remoção de coleção, de campo ou de função exportada. |
 | `acesso-e-segredos` | Autenticação, regras de acesso e autorização, sessões, segredos, criptografia, permissões do aparelho. |
 | `dependencias` | Dependência nova ou trocada, manifestos e lockfiles. |
 | `producao-e-ci` | O que o merge dispara em produção (deploy, build de distribuição, deploys manuais), configuração de deploy, infraestrutura, workflows e scripts que o CI executa, tarefas agendadas, pastas nativas e de build, `arquivos-de-risco` do projeto. |
-| `efeito-externo` | Chamadas a serviços de terceiros com efeito colateral, e-mail, push e SMS, webhooks, rede nova para fora. |
-| `juridico-e-regulado` | Termos, política, texto legal mostrado ao usuário, domínio regulado e legal do projeto (declarado no corpo do `config.md`), DONO DECIDE do jurídico. |
+| `efeito-externo` | Chamadas a serviços de terceiros com efeito colateral, e-mail, push, SMS e outras notificações, webhooks, rede nova para fora. |
+| `juridico-e-regulado` | Termos, política, texto legal mostrado ao usuário; promessa, preço, renovação e cancelamento mostrados ao usuário, e publicidade (inclusive quando a mudança é só de texto); domínio regulado e legal do projeto (declarado no corpo do `config.md`), DONO DECIDE do jurídico. |
 | `governanca-dos-agentes` | A lista fixa de caminhos abaixo, o `config.md` e o agent-core inteiro. |
 
 O nível de detalhe de cada tópico é o do texto acima: na dúvida se uma mudança toca um tópico, toca. O projeto pode declarar no corpo do `config.md` tópicos próprios (por exemplo, `saude`); um revisor que os cita na linha `Tópicos:` deixa o PR final para o dono, como qualquer nome que não seja `nenhum`.
@@ -323,7 +323,7 @@ Como o orquestrador conduz a feature, na versão 1 (sem o despachante):
    - Revisa antes do revisor e do de segurança.
    - O veredito começa com a linha "Jurídico — Rodada N de 3". O jurídico conta só os próprios vereditos anteriores no PR. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.
    - MUDANÇAS NECESSÁRIAS sempre que uma mudança de texto ou de código resolve o ponto, mesmo que a redação final dependa de uma política do negócio: o veredito sugere a redação e diz qual decisão falta. DONO DECIDE só quando nenhuma correção resolve e o risco depende de decisão de negócio ou de advogado. O critério vale igual no PR de tarefa e no PR final.
-   - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Tópicos: nenhum|<tópicos>` (pela lista de tópicos sensíveis do contrato; na dúvida, o tópico) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado é uma trava.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Jurídico — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Tópicos: nenhum|<tópicos>` (pela lista de tópicos sensíveis do contrato; na dúvida, o tópico; depois de `nenhum`, não citar nome de tópico na explicação, porque o gate o conta) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS|DONO DECIDE`. Não edita um veredito já publicado: um veredito editado é uma trava.
 
 ### Segurança
 
@@ -337,7 +337,7 @@ Como o orquestrador conduz a feature, na versão 1 (sem o despachante):
    - Para cada ponto: o trecho, o cenário de abuso e a correção sugerida; sugestões que não bloqueiam ficam à parte.
    - Segredo que já estava no código antes do PR, que o PR não cria, não move e não expõe: não reprova o PR por ele. Registra no veredito uma linha `Segredo existente: <arquivo>`, sem copiar o valor, para o orquestrador levar ao bloco "Sua vez".
    - O veredito começa com a linha "Segurança — Rodada N de 3". O de segurança conta só os próprios vereditos anteriores no PR. Sem aprovação depois da terceira, marcar a sub-issue como `agente:bloqueada`, comentar nela com a linha `Motivo: 5` e chamar o dono do projeto.
-   - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Tópicos: nenhum|<tópicos>` (pela lista de tópicos sensíveis do contrato; na dúvida, o tópico) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado é uma trava.
+   - No PR final (seção "Merge automático"): o veredito começa com a linha "Segurança — Revisão do PR final", seguida de `Commit: <sha revisado>`, `Tópicos: nenhum|<tópicos>` (pela lista de tópicos sensíveis do contrato; na dúvida, o tópico; depois de `nenhum`, não citar nome de tópico na explicação, porque o gate o conta) e `Veredito: APROVADO|MUDANÇAS NECESSÁRIAS`. Não edita um veredito já publicado: um veredito editado é uma trava.
 
 ### Bibliotecário de consulta
 
@@ -490,7 +490,7 @@ Seis perguntas ao dono do projeto, cada uma com resposta padrão para ele só co
 5. Se existe um CI externo para a prova da feature.
 6. Merge automático do PR final sem tópico sensível, com o parecer positivo dos revisores: não, só texto, ou também código. Padrão: não. PR final que toca um tópico sensível sempre espera o dono do projeto.
 
-O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de cada tópico sensível que o projeto tem (financeiro sempre que houver pagamento, preço ou assinatura) e os caminhos de texto. O setup não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
+O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de cada tópico sensível que o projeto tem (financeiro sempre que houver pagamento, preço ou assinatura; dados-pessoais e juridico-e-regulado sempre perguntados, com os arquivos de texto de tela) e os caminhos de texto. O setup não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 
 Um projeto já configurado liga ou desliga o merge automático por um PR que muda o `config.md`, que toca o tópico `governanca-dos-agentes` e só o dono mescla.
 

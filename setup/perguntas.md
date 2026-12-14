@@ -22,7 +22,7 @@ Lendo o repositório:
 - Nome da branch principal.
 - Arquivos com risco de conflito.
 - Pastas que não devem disparar build.
-- Com o merge automático ligado na pergunta 6: os caminhos de cada tópico sensível que o projeto tem, um campo `caminhos-<tópico>` por tópico (financeiro sempre que houver pagamento, preço ou assinatura), e os caminhos de texto (`caminhos-texto`). O agente não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
+- Com o merge automático ligado na pergunta 6: os caminhos de cada tópico sensível que o projeto tem, um campo `caminhos-<tópico>` por tópico (financeiro sempre que houver pagamento, preço ou assinatura; dados-pessoais e juridico-e-regulado sempre perguntados, com os arquivos de texto de tela), e os caminhos de texto (`caminhos-texto`). O agente não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 
 ## No fim
 
