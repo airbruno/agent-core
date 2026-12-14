@@ -5,7 +5,7 @@ Lê as fichas neutras deste repositório e o config.md de um projeto e grava,
 no projeto:
 - .claude/agents/<agente>.md: um arquivo de agente por ficha;
 - .claude/commands/feature.md: o comando para iniciar a feature;
-- .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio, com agent-core-risco.py e
+- .claude/hooks/agent-core-bloqueio-principal.py: o gancho de bloqueio, com agent-core-topicos.py e
   agent-core-gerar.py, que ele usa para conferir o merge automático do PR final;
 - .claude/hooks/agent-core-vault.py: o gancho que clona o vault, se declarado;
 - .claude/hooks/agent-core-ao-vivo.py: o gancho que publica o estado da sessão para o Mission Control,
@@ -59,9 +59,9 @@ EVENTOS_AO_VIVO = {
     "SessionEnd": None,
 }
 TIMEOUT_AO_VIVO = 10
-# Módulos que o gancho carrega no caminho que libera o merge automático (classificação de risco e leitura do
-# config.md). Ficam em .claude/hooks/, protegidos pelo próprio gancho como ele.
-NOME_RISCO = "agent-core-risco.py"
+# Módulos que o gancho carrega no caminho que libera o merge automático (classificação por tópicos sensíveis e
+# leitura do config.md). Ficam em .claude/hooks/, protegidos pelo próprio gancho como ele.
+NOME_TOPICOS = "agent-core-topicos.py"
 NOME_GERAR = "agent-core-gerar.py"
 NOME_VEREDITO = "agent-core-veredito.py"
 NOME_DIAGNOSTICO = "agent-core-diagnostico.py"
@@ -82,27 +82,55 @@ CAMPOS_FICHA_OPCIONAIS = {"esforco"}
 NIVEIS = ["rapido", "equilibrado", "forte"]
 ESFORCOS = ["baixo", "medio", "alto", "muito-alto", "maximo"]
 
+# Tópicos sensíveis (docs/CONTRATO.md, "Tópicos sensíveis"): lista fixa, que nenhum config.md desliga. Um PR final
+# que toca algum deles fica para o dono. O projeto traduz cada tópico em caminhos no campo caminhos-<tópico>.
+TOPICOS = [
+    "financeiro", "dados-pessoais", "integridade-de-dados", "acesso-e-segredos", "dependencias",
+    "producao-e-ci", "efeito-externo", "juridico-e-regulado", "governanca-dos-agentes",
+]
+CAMPOS_CAMINHOS_DE_TOPICO = [f"caminhos-{t}" for t in TOPICOS]
 CAMPOS_CONFIG = [
     "projeto", "plataforma", "versao-agent-core",
     "modelo-rapido", "modelo-equilibrado", "modelo-forte",
     "repositorio-de-conhecimento", "repositorio-de-skills", "ci-externo",
     "comando-formatar", "comando-lint", "comando-testar",
     "branch-principal", "arquivos-de-risco", "pastas-sem-build",
-    "auto-merge-baixo", "auto-merge-medio", "risco-alto-caminhos", "risco-baixo-caminhos", "auto-merge-horario",
+    "auto-merge", "caminhos-texto", *CAMPOS_CAMINHOS_DE_TOPICO, "auto-merge-horario",
     "ao-vivo", "despachante",
 ]
 CONFIG_OBRIGATORIOS = ["projeto", "plataforma", "versao-agent-core", "branch-principal"]
-CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "risco-alto-caminhos", "risco-baixo-caminhos"]
+CONFIG_LISTAS = ["arquivos-de-risco", "pastas-sem-build", "caminhos-texto", *CAMPOS_CAMINHOS_DE_TOPICO]
 # Merge automático (docs/CONTRATO.md, seção "Merge automático"). O gerador só valida; quem decide é o gate.
-CONFIG_SIM_NAO = ["auto-merge-baixo", "auto-merge-medio"]
+VALORES_AUTO_MERGE = ("nao", "texto", "sim")
+# Campos da regra por nível de risco, que a regra por tópicos substituiu: o gerador recusa e diz para onde migrar.
+CAMPOS_ANTIGOS = {
+    "auto-merge-baixo": "auto-merge: texto",
+    "auto-merge-medio": "auto-merge: sim",
+    "risco-alto-caminhos": "caminhos-<tópico> (um campo por tópico sensível, como caminhos-financeiro)",
+    "risco-baixo-caminhos": "caminhos-texto",
+}
 _HORA = r"(?:[01]\d|2[0-3]):[0-5]\d"
 _HORARIO = re.compile(rf"^({_HORA})-({_HORA}) UTC([+-](?:[1-9]|1[0-4]))?$")
-# Lista fixa de alto risco do contrato, comparada sem diferenciar maiúsculas (depois de NFC). O gerador a usa
-# só para recusar caminhos de baixo risco que caiam nela; a classificação é do gate.
+# Lista fixa do tópico governanca-dos-agentes, comparada sem diferenciar maiúsculas (depois de NFC). O gerador a
+# usa só para recusar caminhos de texto que caiam nela; a classificação é do gate.
 FIXA_PASTAS = [".claude", ".agent-core", ".github", ".githooks", ".husky", ".vscode", ".devcontainer", "ci_scripts"]
 FIXA_ARQUIVOS_EM_QUALQUER_PASTA = ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".gitattributes", ".gitmodules", ".npmrc"]
 FIXA_ARQUIVOS_NA_RAIZ = ["config.md"]
 MANIFESTOS_TXT = ["requirements*.txt", "constraints*.txt", "CMakeLists.txt"]
+# Manifestos, lockfiles e imagens de contêiner, em qualquer pasta e sem diferenciar maiúsculas: tocam sempre o
+# tópico dependencias, sem precisar de caminhos-dependencias (docs/CONTRATO.md, "Tópicos sensíveis").
+MANIFESTOS = [
+    'package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+    'bun.lock', 'bun.lockb', 'deno.json', 'deno.jsonc', 'deno.lock', 'requirements*.txt',
+    'constraints*.txt', 'Pipfile', 'Pipfile.lock', 'pyproject.toml', 'poetry.lock', 'uv.lock',
+    'setup.py', 'setup.cfg', 'go.mod', 'go.sum', 'go.work', 'Cargo.toml',
+    'Cargo.lock', 'Gemfile', 'Gemfile.lock', '*.gemspec', 'Podfile', 'Podfile.lock',
+    'Package.swift', 'Package.resolved', 'Cartfile', 'Cartfile.resolved', 'build.gradle', 'build.gradle.kts',
+    'settings.gradle', 'settings.gradle.kts', 'libs.versions.toml', 'pom.xml', 'composer.json', 'composer.lock',
+    'pubspec.yaml', 'pubspec.lock', 'mix.exs', 'mix.lock', '*.csproj', 'packages.config',
+    'Directory.Packages.props', 'CMakeLists.txt', 'vcpkg.json', 'conanfile.txt', 'conanfile.py', 'Dockerfile',
+    'Dockerfile.*', '*.dockerfile', 'Containerfile',
+]
 
 
 class ErroGerador(Exception):
@@ -300,6 +328,10 @@ def ler_config_texto(texto):
         if not m:
             raise ErroGerador(f"config.md:{n}: linha fora do formato 'campo: valor': {linha!r}.")
         campo, valor = m.group(1), m.group(2).strip()
+        if campo in CAMPOS_ANTIGOS:
+            raise ErroGerador(
+                f"config.md:{n}: {campo} é da regra antiga, por nível de risco; o merge automático agora é por "
+                f"tópicos sensíveis. Use {CAMPOS_ANTIGOS[campo]} (docs/CONTRATO.md, \"Merge automático\").")
         if campo not in CAMPOS_CONFIG:
             raise ErroGerador(f"config.md:{n}: campo desconhecido: {campo}.")
         if campo in cfg:
@@ -320,7 +352,7 @@ def ler_config_texto(texto):
 
 
 def _segmentos_do_caminho(campo, caminho):
-    """Confere a sintaxe de um caminho de risco e devolve as pastas dele."""
+    """Confere a sintaxe de um caminho do config.md e devolve as pastas dele."""
     segmentos = caminho[:-1].split("/") if caminho.endswith("/") else caminho.split("/")
     if (caminho.startswith("/") or "\\" in caminho or re.search(r"[?\[\]{}!]", caminho)
             or any(s in ("", ".", "..") for s in segmentos)
@@ -335,20 +367,21 @@ def _sem_caixa(texto):
     return unicodedata.normalize("NFC", texto).casefold()
 
 
-def _conferir_caminho_baixo(caminho, segmentos):
+def _conferir_caminho_texto(caminho, segmentos):
     if "*" in segmentos[0]:
         raise ErroGerador(
-            f"config.md: risco-baixo-caminhos: caminho amplo demais: {caminho!r}. "
+            f"config.md: caminhos-texto: caminho amplo demais: {caminho!r}. "
             "A primeira pasta não pode ter curinga.")
     if na_lista_fixa(segmentos):
         raise ErroGerador(
-            f"config.md: risco-baixo-caminhos: {caminho!r} cai na lista fixa de alto risco do contrato.")
+            f"config.md: caminhos-texto: {caminho!r} cai na lista fixa do tópico governanca-dos-agentes.")
     if e_manifesto_txt(segmentos[-1]):
-        raise ErroGerador(f"config.md: risco-baixo-caminhos: {caminho!r} é um manifesto, que nunca é baixo risco.")
+        raise ErroGerador(f"config.md: caminhos-texto: {caminho!r} é um manifesto, que nunca é só texto.")
 
 
 def na_lista_fixa(segmentos):
-    """Diz se o caminho (em pastas) cai na lista fixa de alto risco, sem diferenciar maiúsculas, depois de NFC."""
+    """Diz se o caminho (em pastas) cai na lista fixa do tópico governanca-dos-agentes, sem diferenciar
+    maiúsculas, depois de NFC."""
     segs = [_sem_caixa(s) for s in segmentos]
     pastas = {_sem_caixa(p) for p in FIXA_PASTAS}
     arquivos = {_sem_caixa(a) for a in FIXA_ARQUIVOS_EM_QUALQUER_PASTA}
@@ -357,24 +390,39 @@ def na_lista_fixa(segmentos):
 
 
 def e_manifesto_txt(nome):
-    """Diz se o nome do arquivo é um manifesto .txt (requirements*.txt e afins), que nunca é baixo risco."""
+    """Diz se o nome do arquivo é um manifesto .txt (requirements*.txt e afins), que nunca é só texto."""
     return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS_TXT)
 
 
+def e_manifesto(nome):
+    """Diz se o nome do arquivo é manifesto, lockfile ou imagem de contêiner (MANIFESTOS): toca dependencias."""
+    return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS)
+
+
+def avisos_merge_automatico(cfg):
+    """Avisos que não recusam o config.md: com auto-merge: sim, os tópicos do jurídico sem caminhos
+    ficam só com o julgamento dos revisores (docs/CONTRATO.md, "Switch e horário")."""
+    if cfg.get("auto-merge") != "sim":
+        return []
+    return [f"auto-merge: sim sem {c}: esse tópico fica só com o julgamento dos revisores. "
+            "Ponha nele os caminhos que tratam do assunto, inclusive os arquivos de texto de tela."
+            for c in ("caminhos-dados-pessoais", "caminhos-juridico-e-regulado") if not cfg.get(c)]
+
+
 def validar_merge_automatico(cfg):
-    """Valida os campos do merge automático. Sem os campos, nada muda (vale 'nao')."""
+    """Valida os campos do merge automático. Sem os campos, nada muda (vale 'auto-merge: nao')."""
     if cfg.get("ci-externo", "").strip().casefold() == "github-actions":
         raise ErroGerador(
             "config.md: ci-externo não pode ser github-actions: a prova da feature é um CI fora do GitHub Actions, "
             "e o check agregador 'CI ok' já é do GitHub Actions.")
-    for campo in CONFIG_SIM_NAO:
-        if campo in cfg and cfg[campo] not in ("sim", "nao"):
-            raise ErroGerador(f"config.md: {campo} deve ser 'sim' ou 'nao', sem acento (veio {cfg[campo]!r}).")
-    for campo in ("risco-alto-caminhos", "risco-baixo-caminhos"):
+    if "auto-merge" in cfg and cfg["auto-merge"] not in VALORES_AUTO_MERGE:
+        raise ErroGerador(
+            f"config.md: auto-merge deve ser 'nao', 'texto' ou 'sim', sem acento (veio {cfg['auto-merge']!r}).")
+    for campo in ("caminhos-texto", *CAMPOS_CAMINHOS_DE_TOPICO):
         for caminho in cfg.get(campo, []):
             segmentos = _segmentos_do_caminho(campo, caminho)
-            if campo == "risco-baixo-caminhos":
-                _conferir_caminho_baixo(caminho, segmentos)
+            if campo == "caminhos-texto":
+                _conferir_caminho_texto(caminho, segmentos)
     horario = cfg.get("auto-merge-horario")
     if horario:
         m = _HORARIO.match(horario)
@@ -384,17 +432,10 @@ def validar_merge_automatico(cfg):
                 "por exemplo '08:00-20:00 UTC-3'.")
         if m.group(1) == m.group(2):
             raise ErroGerador("config.md: auto-merge-horario com início e fim iguais.")
-    if cfg.get("auto-merge-medio") == "sim":
-        if cfg.get("auto-merge-baixo") != "sim":
-            raise ErroGerador("config.md: auto-merge-medio: sim exige auto-merge-baixo: sim.")
-        alto = cfg.get("risco-alto-caminhos", [])
-        if not alto:
-            raise ErroGerador("config.md: auto-merge-medio: sim exige risco-alto-caminhos não vazia.")
-        faltam = [a for a in cfg.get("arquivos-de-risco", []) if a not in alto]
-        if faltam:
-            raise ErroGerador(
-                "config.md: auto-merge-medio: sim exige que risco-alto-caminhos inclua os arquivos-de-risco: "
-                f"{', '.join(faltam)}.")
+    if cfg.get("auto-merge") == "sim" and not any(cfg.get(c) for c in CAMPOS_CAMINHOS_DE_TOPICO):
+        raise ErroGerador(
+            "config.md: auto-merge: sim (código também) exige ao menos um campo caminhos-<tópico> não vazio: "
+            "traduza em caminhos os tópicos sensíveis que o projeto tem (como caminhos-financeiro).")
 
 
 def versao_do_agent_core(raiz=RAIZ):
@@ -692,7 +733,7 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     gancho_vault = pasta_claude / "hooks" / NOME_GANCHO_VAULT
     gitignore = projeto / ".gitignore"
     copias = {gancho: adaptador / "bloqueio-principal.py",
-              pasta_claude / "hooks" / NOME_RISCO: adaptador / "risco.py",
+              pasta_claude / "hooks" / NOME_TOPICOS: adaptador / "topicos.py",
               pasta_claude / "hooks" / NOME_GERAR: adaptador / "gerar.py",
               pasta_claude / "hooks" / NOME_VEREDITO: adaptador / "veredito.py",
               pasta_claude / "hooks" / NOME_DIAGNOSTICO: adaptador / "diagnostico.py",
@@ -733,6 +774,8 @@ def gerar(projeto, checar_versao=True, substituir=False, raiz=RAIZ, adaptador=AD
     antigos = set(manifesto_antigo.get("arquivos", [])) - set(manifesto["arquivos"])
     for a in sorted(antigos):
         saida(f"Aviso: {a} era gerado e não é mais. Não foi apagado.")
+    for a in avisos_merge_automatico(cfg):
+        saida(f"Aviso: {a}")
     saida(f"agent-core {versao}: {len(agentes)} agentes gerados em {projeto}.")
     for nome, a in agentes.items():
         saida(f"  {nome}: {a['nivel']} = {a['modelo']}" + (f", esforço {a['esforco']}" if a["esforco"] else ""))

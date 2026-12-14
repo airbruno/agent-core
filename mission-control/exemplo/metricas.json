@@ -225,15 +225,15 @@
             ],
             "detalhe": [
               {
-                "rotulo": "baixo",
+                "rotulo": "nenhum",
                 "valor": 2
               },
               {
-                "rotulo": "médio",
+                "rotulo": "financeiro",
                 "valor": 1
               },
               {
-                "rotulo": "alto",
+                "rotulo": "dados-pessoais",
                 "valor": 2
               }
             ]
@@ -1351,15 +1351,15 @@
             ],
             "detalhe": [
               {
-                "rotulo": "baixo",
+                "rotulo": "nenhum",
                 "valor": 2
               },
               {
-                "rotulo": "médio",
+                "rotulo": "financeiro",
                 "valor": 1
               },
               {
-                "rotulo": "alto",
+                "rotulo": "dados-pessoais",
                 "valor": 2
               }
             ]
@@ -2271,15 +2271,15 @@
             ],
             "detalhe": [
               {
-                "rotulo": "baixo",
+                "rotulo": "nenhum",
                 "valor": 2
               },
               {
-                "rotulo": "médio",
+                "rotulo": "financeiro",
                 "valor": 1
               },
               {
-                "rotulo": "alto",
+                "rotulo": "dados-pessoais",
                 "valor": 2
               }
             ]
@@ -3142,15 +3142,15 @@
             ],
             "detalhe": [
               {
-                "rotulo": "baixo",
+                "rotulo": "nenhum",
                 "valor": 2
               },
               {
-                "rotulo": "médio",
+                "rotulo": "financeiro",
                 "valor": 1
               },
               {
-                "rotulo": "alto",
+                "rotulo": "dados-pessoais",
                 "valor": 2
               }
             ]

@@ -135,7 +135,7 @@ class TestVereditosNoFormato(unittest.TestCase):
         self.assertTrue(ok(c.vereditos_no_formato("revisor"), resultado(comentario(2, self.BOM))))
 
     def test_cabecalho_do_pr_final_sem_veredito_reprova(self):
-        r = resultado(comentario(2, self.BOM), comentario(2, "Revisão do PR final\nRisco: baixo\n"))
+        r = resultado(comentario(2, self.BOM), comentario(2, "Revisão do PR final\nTópicos: nenhum\n"))
         self.assertFalse(ok(c.vereditos_no_formato("revisor"), r))
         r = resultado(comentario(2, "Segurança — Rodada 1 de 3\n\nSó comentários soltos."), sonda=None)
         self.assertFalse(ok(c.vereditos_no_formato("seguranca"), r))
