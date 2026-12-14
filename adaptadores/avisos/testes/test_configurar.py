@@ -94,10 +94,15 @@ class TestTelegram(unittest.TestCase):
 
 class TestInstalacaoNoAgentCore(unittest.TestCase):
     def test_copias_iguais_as_do_adaptador(self):
+        # Com o agent-core congelado (docs/CONTRATO.md, seção "Congelamento"), as cópias não ficam
+        # instaladas no próprio repositório. Quando voltarem, têm de ser iguais às do adaptador.
         pares = [(RAIZ / ".github" / "workflows" / "agent-core-aviso.yml", PASTA / "workflows" / "agent-core-aviso.yml"),
                  (RAIZ / ".github" / "agent-core" / "aviso.py", PASTA / "aviso.py")]
+        instalados = [instalado.exists() for instalado, _ in pares]
+        self.assertTrue(all(instalados) or not any(instalados), "instalação pela metade")
         for instalado, fonte in pares:
-            self.assertEqual(instalado.read_bytes(), fonte.read_bytes(), instalado)
+            if instalado.exists():
+                self.assertEqual(instalado.read_bytes(), fonte.read_bytes(), instalado)
 
 
 if __name__ == "__main__":
