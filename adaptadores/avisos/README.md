@@ -31,7 +31,7 @@ escreve para o seu próprio chat.
    segredos do Actions de cada repositório, põe `aviso-dono: sim` no `config.md` de cada pasta, roda o gerador e manda
    uma mensagem de teste. Pasta sem `config.md` (como o próprio agent-core) só recebe os segredos; `--repo` grava os
    segredos num repositório sem pasta local. Ele não grava o token em arquivo, não o imprime e não faz commit.
-3. Em cada projeto, fazer o commit e o PR com os arquivos gerados (alto risco: só o dono mescla).
+3. Em cada projeto, fazer o commit e o PR com os arquivos gerados (toca `.github/` e o `config.md`, tópico `governanca-dos-agentes`: só o dono mescla).
 4. No app do GitHub no celular: Configurações → Notificações → ligar o push para "Participando" (é como chega a
    marcação como responsável).
 

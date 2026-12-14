@@ -313,8 +313,6 @@ class TestWorkflow(unittest.TestCase):
         self.assertNotIn("airbruno", wf.lower())
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestGitHubCru(unittest.TestCase):
@@ -347,3 +345,7 @@ class TestGitHubCru(unittest.TestCase):
         finally:
             aviso.urllib.request.urlopen = original
         self.assertEqual(pedidos, ["application/vnd.github.raw+json", "application/vnd.github+json"])
+
+
+if __name__ == "__main__":
+    unittest.main()
