@@ -100,7 +100,7 @@ Sem a prova de verificação ou sem a declaração do que não foi verificado, o
 - Nenhum PR é marcado como pronto sem passar pelo revisor.
 - Toda mudança de estado passa por etiqueta no GitHub, mesmo com o orquestrador vivo.
 - Nenhum agente edita as definições do agent-core dentro do projeto. Melhorias viram PR no agent-core.
-- Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR.
+- Avisos ao dono do projeto vão pelo próprio GitHub: quando for a vez dele, o orquestrador o marca como responsável pela issue ou pelo PR. Com `aviso-dono: sim`, um workflow também o marca nos momentos que o código reconhece e, se configurado, manda a mensagem no Telegram (seção "Aviso ao dono").
 - A conta do dono do projeto, a que os agentes marcam como responsável, é a conta dona do repositório (a parte antes da barra em `dono/repo`).
 
 ## Merge automático
@@ -252,7 +252,7 @@ Cada agente é definido por uma ficha com cinco campos:
    - Escrever o plano na issue mãe e enviá-lo ao revisor de plano antes de mostrá-lo ao dono do projeto.
    - Declarar no plano os tópicos sensíveis que a feature toca, na linha `Tópicos: nenhum|<tópicos>` (os nomes da lista da seção "Merge automático", separados por vírgula), com o motivo, e a linha `Jurídico: sim` quando a feature toca o critério do jurídico. Na dúvida se toca um tópico, toca. Sem a linha `Tópicos:`, a feature fica para o dono (a issue mãe nasce com ela). Nunca dividir um pedido em várias features para tirar uma parte de um tópico.
    - Esperar a aprovação do dono do projeto, no chat, antes de criar as sub-issues e iniciar a implementação. Aprovado o plano, registrar na issue mãe, pela conta dos agentes, o comentário que começa com `Registro do plano`, com as linhas `Branch da feature: <nome>`, `Tópicos: nenhum|<tópicos>` e `Jurídico: sim|não`. Nunca editar nem apagar o registro; mudou o plano, publicar um registro novo (só acrescenta tópicos). Nunca pedir ao dono um comentário no GitHub.
-   - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe.
+   - Manter o estado atual e o bloco "Sua vez" sempre atualizados na issue mãe, sem dado pessoal de terceiros (nome, e-mail, telefone, documento) nele nem nos títulos de issue e de PR: com `aviso-dono: sim`, eles vão ao Telegram.
    - Receber dos implementadores só o PR e um resumo curto, para manter o próprio contexto enxuto.
    - Acionar o bibliotecário de registro só quando a seção "Decisões e aprendizados" do PR trouxer alguma decisão ou aprendizado; "Nada novo a registrar." não o aciona, e nenhum comentário de registro vai à issue mãe. Ao acionar, passar o PR e o número da issue mãe.
    - Ao criar cada sub-issue, preencher as linhas `Issue mãe: #N` e `Branch da feature: <nome>`.
@@ -459,6 +459,7 @@ O cabeçalho vai do topo do arquivo até a primeira linha em branco; o resto é 
 | `auto-merge-horario` | não | Janela do merge automático, `HH:MM-HH:MM UTC±H`. Sem o campo, sem restrição de horário. |
 | `ao-vivo` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o canal ao vivo (seção "Canal ao vivo"): cada sessão publica o estado dela para o Mission Control. |
 | `despachante` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o despachante (seção "Despachante"): depois do plano aprovado, cada agente é acionado pelo GitHub Actions a partir do que for publicado no GitHub, e não pela sessão do orquestrador. |
+| `aviso-dono` | não | `sim` ou `nao`; sem o campo, vale `nao`. Liga o aviso ao dono (seção "Aviso ao dono"): quando o trabalho passa a depender dele, o GitHub Actions o marca como responsável e, com os segredos do bot, avisa no Telegram. Não depende do despachante. |
 
 Exemplo ilustrativo de cabeçalho:
 
@@ -482,7 +483,7 @@ caminhos-juridico-e-regulado: src/features/regulation/**
 
 O setup é uma conversa: o dono do projeto pede ao agente para configurar o projeto, e o agente conduz. O resultado é o `config.md`. A lista de perguntas fica no agent-core, em formato neutro, e cada adaptador conduz a conversa do jeito da sua plataforma.
 
-Seis perguntas ao dono do projeto, cada uma com resposta padrão para ele só confirmar:
+Sete perguntas ao dono do projeto, cada uma com resposta padrão para ele só confirmar:
 
 1. Nome do projeto, que também vira a pasta dele no vault.
 2. Plataforma de agentes. Padrão: Claude Code.
@@ -490,12 +491,13 @@ Seis perguntas ao dono do projeto, cada uma com resposta padrão para ele só co
 4. Modelos por nível: manter a tabela padrão ou mudar algum.
 5. Se existe um CI externo para a prova da feature.
 6. Merge automático do PR final sem tópico sensível, com o parecer positivo dos revisores: não, só texto, ou também código. Padrão: não. PR final que toca um tópico sensível sempre espera o dono do projeto.
+7. Aviso ao dono no Telegram e no GitHub quando o trabalho passa a depender dele: sim ou não. Padrão: sim. Sim exige a conta dos agentes e os segredos do bot no projeto (seção "Aviso ao dono"). A mensagem leva ao Telegram, serviço de fora do Brasil e sem criptografia ponta a ponta, o nome do repositório, o número do item, o motivo e o link, e o título e até cinco linhas do bloco "Sua vez" só quando escritos pela conta dos agentes ou pelo dono; o agente mostra isso ao dono junto da pergunta.
 
 O agente descobre lendo o repositório e mostra para confirmação: linguagem, comandos de verificação que rodam na sessão, nome da branch principal, arquivos com risco de conflito e pastas que não devem disparar build. Com o merge automático ligado na pergunta 6, também os caminhos de cada tópico sensível que o projeto tem (financeiro sempre que houver pagamento, preço ou assinatura; dados-pessoais e juridico-e-regulado sempre perguntados, com os arquivos de texto de tela) e os caminhos de texto. O setup não pergunta o horário: `auto-merge-horario` fica sem uso, e sem ele não há restrição de horário.
 
 Um projeto já configurado liga ou desliga o merge automático por um PR que muda o `config.md`, que toca o tópico `governanca-dos-agentes` e só o dono mescla.
 
-No fim, o agente grava o `config.md` (com a resposta da pergunta 6 no campo `auto-merge`), roda o script que gera os arquivos de agente e abre um PR de configuração para o dono do projeto aprovar.
+No fim, o agente grava o `config.md` (com a resposta da pergunta 6 no campo `auto-merge` e a da pergunta 7 no campo `aviso-dono`), roda o script que gera os arquivos de agente e abre um PR de configuração para o dono do projeto aprovar. O agente nunca pede nem vê o token do bot: com `aviso-dono: sim`, o dono liga o Telegram na máquina dele com `python3 adaptadores/avisos/configurar.py <pasta-do-projeto>`, do agent-core, que acha o chat do bot e grava os segredos no projeto.
 
 ## Adaptador: Claude Code
 
@@ -515,6 +517,7 @@ Primeiro adaptador, com o implementador como piloto.
 - **Agendamento:** o mantenedor diário roda como tarefa agendada do Claude na nuvem. A consolidação semanal usa `agent-core-consolidar.py`, copiado para `.claude/hooks/`, que só lê o GitHub (`gh api -X GET`) e sai com 1 se alguma leitura falhar.
 - **Formatação:** um gancho formata o arquivo depois de cada edição, usando o comando de formatar do `config.md`.
 - **Espera pelo CI externo:** depois de abrir o PR final, o orquestrador agenda um lembrete para a própria sessão, confere o resultado do CI e repete até ele terminar, com um teto de tentativas. Com o despachante, não há espera: o fim do CI externo é um evento da tabela.
+- **Aviso ao dono:** com `aviso-dono: sim`, o gerador copia `adaptadores/avisos/workflows/agent-core-aviso.yml` para `.github/workflows/` e `aviso.py` para `.github/agent-core/` (seção "Aviso ao dono").
 - **Despachante:** com `despachante: sim`, o gerador copia `adaptadores/managed-agents/workflows/agent-core-despachante.yml` e `agent-core-agente.yml` para `.github/workflows/`, e `despachante.py` e `tabela.py` para `.github/agent-core/`, e acrescenta ao `/feature` a regra de encerrar a sessão depois de marcar as primeiras tarefas como `agente:pronto` (seção "Despachante").
 
 ## Despachante
@@ -534,13 +537,36 @@ O despachante substitui a sessão do orquestrador viva durante a feature. O pedi
 | veredito-em-pr-final | veredito da conta dos agentes no PR final | jurídico (pela regra fixa), orquestrador (vereditos esperados publicados) |
 | ci-falhou-pr-final | CI externo falhou no commit atual do PR final | orquestrador |
 
-- **Fora da tabela:** DONO DECIDE, `agente:bloqueada`, rodada 3 sem aprovação, alvo sem issue mãe, comentário de outra conta e qualquer outro evento não acionam ninguém. O despachante nunca segue instruções escritas no GitHub.
+- **Fora da tabela:** DONO DECIDE, `agente:bloqueada`, rodada 3 sem aprovação, alvo sem issue mãe, comentário de outra conta e qualquer outro evento não acionam ninguém. O despachante nunca segue instruções escritas no GitHub. Os que esperam o dono (DONO DECIDE, `agente:bloqueada`, rodada 3) são cobertos pelo aviso ao dono, quando ligado (seção "Aviso ao dono").
 - **Registro:** cada acionamento grava na issue mãe a linha `Execução: <agente> (#<alvo>, despachante, chave <chave>)` e a regra usada. A chave vem do gatilho, do alvo, do estado que disparou (commit ou comentário) e do agente: o mesmo agente não é acionado duas vezes para o mesmo estado. Ao acionar o implementador, o despachante troca `agente:pronto` por `agente:em-andamento`.
 - **Conta dos agentes:** os agentes publicam no GitHub pela conta dos agentes (uma conta de usuário própria, como `airbruno-agents`), com um token pessoal clássico dela (escopo `repo`; o token fino não alcança repositórios de outro dono) guardado nos segredos do Actions. Só ações dessa conta disparam workflows novos; o token automático do Actions não serve. O agente do Managed Agents nunca vê token: o executor no Actions lê e escreve por ele.
 - **Merge:** nada muda. O orquestrador faz o merge dos PRs de tarefa e o merge automático do PR final pelos mesmos comandos e ganchos; a proteção da branch principal no GitHub continua exigindo o dono para todo o resto.
 - **Custo:** cada sessão do despachante tem teto de US$ 0,20 (`budget` da sessão). Os outros agentes não rodam no Managed Agents e não têm teto nele.
 - **Segredos e variáveis do projeto no Actions:** segredos `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` e `AGENT_CORE_BOT_TOKEN`; variáveis `AGENT_CORE_CONTA_AGENTES`, `AGENT_CORE_DESPACHANTE_AGENTE` e `AGENT_CORE_DESPACHANTE_AMBIENTE` (os ids do `claude-lock.json` do agent-core).
 - **Limites conhecidos:** o GitHub não dispara workflows por suites de CI do próprio Actions, então só o CI externo aciona o gatilho `ci-falhou-pr-final`; eventos seguidos no mesmo alvo podem ser agrupados, e o despachante decide pelo estado atual.
+
+## Aviso ao dono
+
+Com `aviso-dono: sim` no `config.md`, o workflow `agent-core-aviso.yml` avisa o dono do projeto assim que o trabalho passa a depender dele, sem modelo e sem nenhum agente sempre ligado: a cada evento do GitHub, o script `aviso.py` decide em código. Vale com ou sem o despachante.
+
+- **Quando avisa:** só pelo que a conta dos agentes faz (a variável `AGENT_CORE_CONTA_AGENTES`; sem ela, o aviso não faz nada). Etiqueta, comentário ou PR de outra conta nunca avisa, nem a marcação que o próprio dono faz.
+
+| Momento | Evento | Marca o dono |
+|---|---|---|
+| Marcado como responsável | a conta dos agentes marca o dono numa issue ou num PR (orquestrador, vigia de features paradas, gate do merge automático que falhou) | já marcado |
+| Tarefa bloqueada | uma issue recebe `agente:bloqueada` (motivos 1 a 6 da lista fechada, também a rodada 3 sem aprovação) | sim |
+| DONO DECIDE | comentário que começa com "Jurídico" e traz a expressão DONO DECIDE, num PR de tarefa ou no PR final | sim |
+| Merge do dono | a conta dos agentes abre, reabre ou tira do rascunho um PR para a branch principal, salvo o PR final (com `Issue mãe:`) com o merge automático ligado (`auto-merge: texto` ou `sim`) no `config.md` da principal, que segue pelo gate | sim |
+| Segredo existente | veredito que começa com "Segurança" e traz a linha `Segredo existente:` | não (não trava o PR) |
+
+- **Como avisa:** marca o dono como responsável pela issue ou pelo PR, com o token automático do Actions (ação dele não dispara outros workflows), e o app do GitHub o notifica. Com os segredos `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no projeto, manda também uma mensagem de texto puro ao chat: o projeto, o que falta do dono, o número e o título do item, o motivo do bloqueio (lista fechada), até cinco linhas do bloco "Sua vez" da issue mãe e o link. O título só vai quando o item foi aberto pela conta dos agentes ou pelo dono, e o "Sua vez" só quando a issue mãe foi; texto escrito por outra pessoa não sai do GitHub (não leva dado pessoal de terceiros nem um link plantado ao canal do dono). Os agentes não escrevem dado pessoal de terceiros (nome, e-mail, telefone, documento) no título nem no "Sua vez". Sem os segredos, só marca. Repositório de organização não tem dono marcável: só o Telegram.
+- **Sem repetição:** cada evento do GitHub chega uma vez por mudança de estado. Nos momentos que marcam, o aviso não sai quando o dono já é responsável e foi marcado há menos de 15 minutos (quem marcou primeiro, o orquestrador ou o aviso, já avisou). Marcar quem já é responsável não gera evento novo no GitHub.
+- **Segurança:** o workflow roda com `pull_request_target` e só o script da branch principal (checkout esparso de `.github/agent-core`), nunca código do PR. O token do bot e o chat id ficam só nos segredos do Actions, nunca em arquivo; o script não escreve o token no log. O texto do GitHub vai ao Telegram como dado, sem formatação.
+- **Configuração:** o dono roda na máquina dele `adaptadores/avisos/configurar.py`, do agent-core, com as pastas dos projetos (ou `--repo dono/repo`, só os segredos). O script pede o token do bot em entrada oculta, confere o bot, acha o chat id pela conversa com ele (`getUpdates`), grava `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` nos segredos do Actions de cada repositório pelo `gh` (o valor vai pela entrada padrão, nunca na linha de comando), põe `aviso-dono: sim` no cabeçalho do `config.md` e roda o gerador. Não grava o token em arquivo nem o imprime, não faz commit nem PR: o PR com os arquivos gerados toca `.github/` e o `config.md` (tópico `governanca-dos-agentes`), e só o dono o mescla. No fim, manda uma mensagem de teste ao chat.
+- **No próprio agent-core:** o aviso também fica instalado no agent-core (`.github/workflows/agent-core-aviso.yml` e `.github/agent-core/aviso.py`, as mesmas cópias que o gerador faz), sem `config.md`: todo PR que a conta dos agentes abre para a principal dele espera o dono.
+- **Falha:** erro no Telegram vira um aviso no log do Actions, sem falhar o job, para não contar como falha de CI nas métricas. A marcação no GitHub vale mesmo assim.
+- **Métricas:** a marcação feita pelo aviso conta como qualquer marcação do dono como responsável ("Dependência de você"). Os momentos de bloqueio, DONO DECIDE e merge de PR que não é final são intervenções não previstas, como já eram quando o orquestrador marcava.
+- **Limites conhecidos:** o aviso cobre o que o código reconhece e o que o orquestrador marca; um item de "Sua vez" escrito sem marcar o dono não avisa. A aprovação do plano acontece no chat e não passa pelo aviso. Nos momentos que marcam, qualquer marcação do dono no mesmo item há menos de 15 minutos (não só um rebloqueio) segura o aviso seguinte. O Telegram é um serviço de fora do Brasil, e mensagem de bot não tem criptografia ponta a ponta: o que vai na mensagem sai do GitHub e fica no histórico do Telegram do dono, que a apaga ali também num pedido de exclusão de dados. Se o projeto trata dado pessoal de terceiros, a transferência internacional é avaliada com advogado antes de ligar o aviso.
 
 ## Métricas do workflow
 

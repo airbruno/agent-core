@@ -300,10 +300,11 @@ class TestConfig(unittest.TestCase):
         setup = contrato.split("## Setup de um projeto", 1)[1].split("\n## ", 1)[0]
         lista = (raiz / "setup" / "perguntas.md").read_text(encoding="utf-8")
         self.assertEqual(perguntas(setup), perguntas(lista))
-        self.assertEqual(len(perguntas(lista)), 6)
-        self.assertIn("Seis perguntas", setup)
-        self.assertIn("Seis perguntas", lista)
+        self.assertEqual(len(perguntas(lista)), 7)
+        self.assertIn("Sete perguntas", setup)
+        self.assertIn("Sete perguntas", lista)
         self.assertIn("merge automático", perguntas(lista)[5].lower())
+        self.assertIn("aviso ao dono", perguntas(lista)[6].lower())
 
 
 class TestGeracao(unittest.TestCase):
@@ -537,6 +538,30 @@ class TestGeracao(unittest.TestCase):
 
     def test_despachante_so_sim_ou_nao(self):
         self.ligar_despachante("talvez")
+        with self.assertRaises(gerar.ErroGerador):
+            self.rodar()
+
+    def ligar_aviso(self, valor="sim"):
+        cfg = (self.proj / "config.md").read_text().replace("branch-principal: main\n", f"branch-principal: main\naviso-dono: {valor}\n")
+        (self.proj / "config.md").write_text(cfg)
+
+    def test_aviso_dono_copia_workflow_e_script(self):
+        self.rodar()
+        self.assertFalse((self.proj / ".github" / "workflows" / "agent-core-aviso.yml").exists())
+        self.ligar_aviso()
+        m = self.rodar()
+        self.rodar()  # idempotente
+        for nome in gerar.WORKFLOWS_AVISO:
+            self.assertTrue((self.proj / ".github" / "workflows" / nome).is_file(), nome)
+            self.assertIn(f".github/workflows/{nome}", m["arquivos"])
+        for nome in gerar.SCRIPTS_AVISO:
+            self.assertTrue((self.proj / ".github" / "agent-core" / nome).is_file(), nome)
+            self.assertIn(f".github/agent-core/{nome}", m["arquivos"])
+        # O aviso não depende do despachante.
+        self.assertFalse((self.proj / ".github" / "workflows" / "agent-core-despachante.yml").exists())
+
+    def test_aviso_dono_so_sim_ou_nao(self):
+        self.ligar_aviso("talvez")
         with self.assertRaises(gerar.ErroGerador):
             self.rodar()
 

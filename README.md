@@ -13,6 +13,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução, o gancho de bloqueio, o validador de veredito, o `/diagnostico` e o script da consolidação semanal. |
 | `adaptadores/managed-agents/` | O despachante: o agente e o ambiente do Managed Agents (para o `ant apply`), o executor e a tabela fixa que o GitHub Actions roda, e os dois workflows que o gerador copia para o projeto. |
+| `adaptadores/avisos/` | O aviso ao dono: o workflow e o script que, com `aviso-dono: sim`, marcam o dono como responsável no GitHub e mandam a mensagem no Telegram quando o trabalho passa a depender dele. |
 | `avaliacoes/` | A suíte de sondagem das fichas: situações fictícias com checagens por código, para medir cada ficha, comparar modelos e esforço e testar variantes dos prompts. |
 | `setup/` | A lista de perguntas do setup de um projeto. |
 | `mission-control/` | O Mission Control: o Console SRE (React, TypeScript e Tailwind, em `app/`), painel web só de leitura (PWA) que lê o GitHub ao vivo, com o Agente SRE (`sre/src/`), a lógica de coleta e cálculo (`src/`), o esquema do documento e um arquivo de exemplo. |
