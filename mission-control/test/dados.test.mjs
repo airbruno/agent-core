@@ -171,9 +171,11 @@ test('série e p90 inválidos são recusados', () => {
   const doc = exemplo();
   const m = doc.escopos.geral.metricas.vazao[2];
   m.serie = [1, 'x'];
+  m.serieP90 = 'alto';
   m.p90 = 'alto';
   const erros = validar(doc);
   assert.ok(erros.some((e) => e.includes('serie inválida')));
+  assert.ok(erros.some((e) => e.includes('serieP90 inválida')));
   assert.ok(erros.some((e) => e.includes('p90 deve ser número')));
 });
 

@@ -12,7 +12,7 @@ import * as ferramentas from '../sre/src/ferramentas.mjs';
 import * as markdown from '../sre/src/markdown.mjs';
 
 // O documento segue mission-control/ESQUEMA.md; a tela só lê os campos que usa.
-export type Metrica = { id: string; valor: number | null; anterior?: number | null; p90?: number | null; serie?: (number | null)[] | null };
+export type Metrica = { id: string; valor: number | null; anterior?: number | null; p90?: number | null; serie?: (number | null)[] | null; serieP90?: (number | null)[] | null };
 export type Escopo = { metricas?: Record<string, Metrica[]> } & Record<string, any>;
 export type Projeto = { id: string } & Record<string, any>;
 export type Doc = {

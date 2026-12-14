@@ -8,11 +8,12 @@ import {
 } from '../logica';
 import { usePainel } from '../painel';
 import { Cronometro, Esqueleto, LinkGitHub, Pill, Ponto, diaHora, hora, milhares } from '../componentes/base';
+import { GraficoDeFundo } from '../componentes/GraficoDeFundo';
 import { DEFS, Esperar, FaixaDePaginas, SemDados, TituloVista, metricaDe } from './comum';
 
 const KPIS = [
-  { id: 'ciclo-tarefa', rotulo: 'CICLO DA TAREFA P50' },
-  { id: 'espera-pelo-dono', rotulo: 'ESPERA POR VOCÊ P50' },
+  { id: 'ciclo-tarefa', rotulo: 'CICLO DA TAREFA' },
+  { id: 'espera-pelo-dono', rotulo: 'ESPERA POR VOCÊ' },
   { id: 'taxa-falha-ci', rotulo: 'FALHA DO CI' },
   { id: 'aprovados-de-primeira', rotulo: 'APROVADOS DE 1ª' },
 ];
@@ -58,11 +59,14 @@ export function Visao({ aoPerguntar }: { aoPerguntar: (texto: string) => void })
   );
 }
 
-function CartaoKpi({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
+function CartaoKpi({ rotulo, children, fundo }: { rotulo: string; children: React.ReactNode; fundo?: React.ReactNode }) {
   return (
-    <div className="cartao px-3.5 py-3">
-      <div className="rotulo-kpi">{rotulo}</div>
-      {children}
+    <div className="cartao relative overflow-hidden px-3.5 py-3">
+      {fundo}
+      <div className="relative">
+        <div className="rotulo-kpi">{rotulo}</div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -73,10 +77,20 @@ function Kpi({ doc, id, rotulo }: { doc: Doc | null; id: string; rotulo: string 
   const m = doc ? metricaDe(doc.escopos.geral, id) : null;
   const def = DEFS.get(id)!;
   const t = m ? calcularTendencia(m.valor, m.anterior, def.melhor, doc?.periodo.dias ?? 7) : null;
+  // Métrica de tempo: o valor é o p50, e o p90 vem logo abaixo; a cor de cada um é a da linha no fundo.
+  const temP90 = m?.p90 !== undefined && m?.p90 !== null;
   return (
-    <CartaoKpi rotulo={rotulo}>
-      <div className="font-titulo text-[26px] max-[900px]:text-[22px] text-forte tabular-nums">{m ? formatarValor(def.unidade, m.valor) : 'sem dados'}</div>
-      <div className={`text-xs min-h-[18px] ${t ? TOM[t.tom] ?? '' : ''}`}>{t ? t.texto : m?.p90 ? `p90 ${formatarValor(def.unidade, m.p90)}` : ' '}</div>
+    <CartaoKpi rotulo={rotulo} fundo={m ? <GraficoDeFundo p50={m.serie} p90={temP90 ? m.serieP90 : null} /> : null}>
+      <div className="flex items-baseline gap-2">
+        <span className="font-titulo text-[26px] max-[900px]:text-[22px] text-forte tabular-nums">{m ? formatarValor(def.unidade, m.valor) : 'sem dados'}</span>
+        {temP90 && <span className="text-[11px] text-destaque tracking-[0.08em]">p50</span>}
+      </div>
+      {temP90 && (
+        <div className="text-xs text-alerta tabular-nums">
+          <span className="inline-block w-3 border-t border-dashed border-alerta align-middle mr-1.5" aria-hidden="true" />p90 {formatarValor(def.unidade, m!.p90 ?? null)}
+        </div>
+      )}
+      <div className={`text-xs min-h-[18px] ${t ? TOM[t.tom] ?? '' : ''}`}>{t ? `${t.texto}${temP90 ? ' (p50)' : ''}` : ' '}</div>
     </CartaoKpi>
   );
 }
