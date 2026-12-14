@@ -35,6 +35,10 @@ O gerador do Claude Code copia os workflows e os dois scripts para o projeto qua
    - variáveis: `AGENT_CORE_CONTA_AGENTES` (o login da conta), `AGENT_CORE_DESPACHANTE_AGENTE` e
      `AGENT_CORE_DESPACHANTE_AMBIENTE` (os ids do `claude-lock.json`).
 4. Proteger a branch principal contra push direto (as regras do contrato continuam valendo).
+5. Repositório público: em Settings → Actions → Policies, criar uma política ativa que libera o evento
+   `pull_request_target` (em "Restrict events") para `.github/workflows/agent-core-despachante.yml` e, com o aviso
+   ligado, `agent-core-aviso.yml`. Sem ela, o GitHub barra esses workflows nos PRs ("startup failure") e os eventos
+   de PR não acionam ninguém. Regra: `docs/CONTRATO.md`, seção "Despachante", "Repositório público".
 
 ## Primeiro teste real: o que conferir
 

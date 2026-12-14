@@ -32,7 +32,11 @@ escreve para o seu próprio chat.
    uma mensagem de teste. Pasta sem `config.md` (como o próprio agent-core) só recebe os segredos; `--repo` grava os
    segredos num repositório sem pasta local. Ele não grava o token em arquivo, não o imprime e não faz commit.
 3. Em cada projeto, fazer o commit e o PR com os arquivos gerados (toca `.github/` e o `config.md`, tópico `governanca-dos-agentes`: só o dono mescla).
-4. No app do GitHub no celular: Configurações → Notificações → ligar o push para "Participando" (é como chega a
+4. Repositório público: em Settings → Actions → Policies, criar uma política ativa que libera o evento
+   `pull_request_target` (em "Restrict events") para `.github/workflows/agent-core-aviso.yml`. Sem ela, o GitHub
+   barra o workflow nos PRs ("startup failure") e o PR aberto pela conta dos agentes não avisa. Vale também para o
+   próprio agent-core, que é público.
+5. No app do GitHub no celular: Configurações → Notificações → ligar o push para "Participando" (é como chega a
    marcação como responsável).
 
 O aviso só reage ao que a conta dos agentes faz: o repositório precisa da variável `AGENT_CORE_CONTA_AGENTES` (já
