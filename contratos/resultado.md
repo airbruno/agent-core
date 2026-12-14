@@ -47,7 +47,7 @@ Com o merge automático ligado, o PR final precisa de vereditos próprios, por r
   - **`dados-pessoais`:** coleta ou uso de dado pessoal, inclusive dado já coletado usado para finalidade nova; dado sensível ou de criança; direitos do titular (acesso, correção, exclusão); retenção e exclusão; consentimento; compartilhamento com terceiros e transferência internacional; rastreamento; dado pessoal em log.
   - **`integridade-de-dados`:** apagar, migrar ou perder dados, mudança de esquema sem compatibilidade, escrita em lote em banco de produção, remoção de coleção, de campo ou de função exportada.
   - **`acesso-e-segredos`:** autenticação, regras de acesso e autorização, sessões, segredos, criptografia, permissões do aparelho.
-  - **`dependencias`:** dependência nova ou trocada, manifestos e lockfiles.
+  - **`dependencias`:** dependência nova ou trocada, manifestos, lockfiles e imagens de contêiner (os da lista fixa do contrato sempre, pelo nome do arquivo).
   - **`producao-e-ci`:** o que o merge dispara em produção (deploy, build de distribuição, deploys manuais), configuração de deploy, infraestrutura, workflows e scripts que o CI executa, tarefas agendadas, pastas nativas e de build, `arquivos-de-risco` do projeto.
   - **`efeito-externo`:** chamadas a serviços de terceiros com efeito colateral, e-mail, push, SMS e outras notificações, webhooks, rede nova para fora.
   - **`juridico-e-regulado`:** termos, política, texto legal mostrado ao usuário; promessa, preço, renovação e cancelamento mostrados ao usuário, e publicidade (inclusive quando a mudança é só de texto); domínio regulado e legal do projeto (declarado no corpo do `config.md`), DONO DECIDE do jurídico.

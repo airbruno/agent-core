@@ -147,10 +147,31 @@ class TestNivel(Base):
             with self.subTest(nome=nome):
                 self.livre(com_arquivos(arquivo(nome)), topicos.CODIGO)
 
-    def test_manifesto_txt_nunca_e_baixo(self):
+    def test_manifesto_txt_nunca_e_texto_e_toca_dependencias(self):
         for nome in ["docs/requirements-dev.txt", "docs/Constraints.txt", "docs/CMakeLists.txt"]:
             with self.subTest(nome=nome):
-                self.livre(com_arquivos(arquivo(nome)), topicos.CODIGO)
+                r = topicos.avaliar(com_arquivos(arquivo(nome)))
+                self.assertEqual(r["classe"], topicos.CODIGO, r)
+                self.assertIn("dependencias", r["topicos"], r)
+
+    def test_manifestos_e_lockfiles_tocam_dependencias_sem_config(self):
+        # auto-merge: sim e só caminhos-financeiro: manifesto, lockfile e imagem de contêiner ficam para o dono.
+        nomes = ["requirements.txt", "package.json", "web/yarn.lock", "go.mod", "Dockerfile", "ios/Podfile.lock",
+                 "pyproject.toml", "app/build.gradle.kts", "PACKAGE-LOCK.JSON", "deploy/Dockerfile.prod",
+                 "pnpm-lock.yaml", "Cargo.lock", "app.csproj", "infra/api.dockerfile"]
+        for nome in nomes:
+            with self.subTest(nome=nome):
+                r = topicos.avaliar(com_arquivos(arquivo(nome)))
+                self.assertIn("dependencias", r["topicos"], r)
+                self.assertTrue(r["sensivel"], r)
+                self.assertFalse(r["pode_mesclar"], r)
+        # Renomear um manifesto conta no caminho antigo.
+        r = topicos.avaliar(com_arquivos(arquivo("src/x.json", status="renamed", anterior="package.json")))
+        self.assertIn("dependencias", r["topicos"], r)
+        # Nome parecido não é manifesto.
+        for nome in ["src/package.ts", "docs/pyproject.md", "src/dockerfile_util.py"]:
+            with self.subTest(nome=nome):
+                self.assertNotIn("dependencias", topicos.avaliar(com_arquivos(arquivo(nome)))["topicos"])
 
     def test_lista_baixa_diferencia_maiusculas(self):
         self.livre(com_arquivos(arquivo("Docs/guia.md")), topicos.CODIGO)

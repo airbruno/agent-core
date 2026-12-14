@@ -117,6 +117,20 @@ FIXA_PASTAS = [".claude", ".agent-core", ".github", ".githooks", ".husky", ".vsc
 FIXA_ARQUIVOS_EM_QUALQUER_PASTA = ["CLAUDE.md", "AGENTS.md", ".mcp.json", ".gitattributes", ".gitmodules", ".npmrc"]
 FIXA_ARQUIVOS_NA_RAIZ = ["config.md"]
 MANIFESTOS_TXT = ["requirements*.txt", "constraints*.txt", "CMakeLists.txt"]
+# Manifestos, lockfiles e imagens de contêiner, em qualquer pasta e sem diferenciar maiúsculas: tocam sempre o
+# tópico dependencias, sem precisar de caminhos-dependencias (docs/CONTRATO.md, "Tópicos sensíveis").
+MANIFESTOS = [
+    'package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+    'bun.lock', 'bun.lockb', 'deno.json', 'deno.jsonc', 'deno.lock', 'requirements*.txt',
+    'constraints*.txt', 'Pipfile', 'Pipfile.lock', 'pyproject.toml', 'poetry.lock', 'uv.lock',
+    'setup.py', 'setup.cfg', 'go.mod', 'go.sum', 'go.work', 'Cargo.toml',
+    'Cargo.lock', 'Gemfile', 'Gemfile.lock', '*.gemspec', 'Podfile', 'Podfile.lock',
+    'Package.swift', 'Package.resolved', 'Cartfile', 'Cartfile.resolved', 'build.gradle', 'build.gradle.kts',
+    'settings.gradle', 'settings.gradle.kts', 'libs.versions.toml', 'pom.xml', 'composer.json', 'composer.lock',
+    'pubspec.yaml', 'pubspec.lock', 'mix.exs', 'mix.lock', '*.csproj', 'packages.config',
+    'Directory.Packages.props', 'CMakeLists.txt', 'vcpkg.json', 'conanfile.txt', 'conanfile.py', 'Dockerfile',
+    'Dockerfile.*', '*.dockerfile', 'Containerfile',
+]
 
 
 class ErroGerador(Exception):
@@ -378,6 +392,11 @@ def na_lista_fixa(segmentos):
 def e_manifesto_txt(nome):
     """Diz se o nome do arquivo é um manifesto .txt (requirements*.txt e afins), que nunca é só texto."""
     return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS_TXT)
+
+
+def e_manifesto(nome):
+    """Diz se o nome do arquivo é manifesto, lockfile ou imagem de contêiner (MANIFESTOS): toca dependencias."""
+    return any(fnmatch.fnmatchcase(_sem_caixa(nome), _sem_caixa(m)) for m in MANIFESTOS)
 
 
 def avisos_merge_automatico(cfg):

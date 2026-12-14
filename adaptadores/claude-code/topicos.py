@@ -62,6 +62,7 @@ NENHUM = "nenhum"
 # Tópicos que o gate atribui sozinho, fora dos caminhos-<tópico> do projeto.
 GOVERNANCA = "governanca-dos-agentes"
 PRODUCAO = "producao-e-ci"
+DEPENDENCIAS = "dependencias"
 JURIDICO = "juridico-e-regulado"
 # Teto de merges automáticos por dia, contando junto as features do mesmo pedido (decisão do dono, issue #9).
 TETO_DIARIO = 100
@@ -168,11 +169,13 @@ def casa_caminho(padrao, caminho, sem_caixa, pasta_inteira):
 
 
 def topicos_do_caminho(caminho, cfg):
-    """Tópicos de um caminho de arquivo pela lista fixa e pelas listas do config.md: {tópico: motivo}."""
+    """Tópicos de um caminho de arquivo pelas listas fixas (caminhos e manifestos) e pelas do config.md: {tópico: motivo}."""
     segs = _segmentos_do_arquivo(caminho)
     topicos = {}
     if gerar.na_lista_fixa([_sem_invisiveis(s) for s in segs]):
         topicos[GOVERNANCA] = f"{caminho}: lista fixa"
+    if gerar.e_manifesto(_sem_invisiveis(segs[-1])):
+        topicos[DEPENDENCIAS] = f"{caminho}: manifesto ou lockfile"
     for padrao in cfg.get("arquivos-de-risco", []):
         if PRODUCAO not in topicos and casa_caminho(padrao, caminho, sem_caixa=True, pasta_inteira=True):
             topicos[PRODUCAO] = f"{caminho}: arquivos-de-risco ({padrao})"
