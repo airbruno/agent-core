@@ -13,6 +13,12 @@ O gerador do Claude Code copia o workflow para `.github/workflows/` e o script p
 
 ## Ligar
 
+O que sai do GitHub: a mensagem leva ao Telegram, serviço de fora do Brasil e sem criptografia ponta a ponta nas
+mensagens de bot, o nome do repositório, o que falta do dono, o número do item, o motivo do bloqueio e o link; o
+título e até cinco linhas do "Sua vez" só quando foram escritos pela conta dos agentes ou pelo dono. As mensagens
+ficam no histórico do seu Telegram. Ao criar o bot você aceita os termos da plataforma de bots do Telegram; o bot só
+escreve para o seu próprio chat.
+
 1. No Telegram, abrir uma conversa com o `@BotFather`, mandar `/newbot`, escolher um nome e um usuário terminado em
    `bot`. Ele responde com o token do bot. Depois, abrir o bot novo e mandar qualquer mensagem a ele.
 2. Na sua máquina, com o `gh` autenticado, de dentro do agent-core:

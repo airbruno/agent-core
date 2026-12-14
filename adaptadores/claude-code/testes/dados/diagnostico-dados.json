@@ -5,7 +5,7 @@
   "projeto": "app",
   "plataforma": "claude-code",
   "branch-principal": "main",
-  "auto-merge-baixo": "nao",
+  "auto-merge": "nao",
   "ao-vivo": "sim"
  },
  "branch_principal": "main",

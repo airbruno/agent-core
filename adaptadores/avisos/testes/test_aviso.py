@@ -20,8 +20,9 @@ AGORA = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
 REPOSITORIO = {"owner": {"login": DONO, "type": "User"}, "default_branch": PRINCIPAL}
 
 
-def issue(numero=3, corpo="Issue mãe: #1", titulo="Tela de login", pr=False):
-    i = {"number": numero, "title": titulo, "body": corpo, "html_url": f"https://github.com/{REPO}/issues/{numero}"}
+def issue(numero=3, corpo="Issue mãe: #1", titulo="Tela de login", pr=False, autor=BOT):
+    i = {"number": numero, "title": titulo, "body": corpo, "user": {"login": autor},
+         "html_url": f"https://github.com/{REPO}/issues/{numero}"}
     if pr:
         i["pull_request"] = {}
     return i
@@ -87,15 +88,17 @@ class TestClassificar(unittest.TestCase):
                          "merge-do-dono")
         # PR que não é PR final vai ao dono mesmo com o switch ligado.
         outro = evento("opened", pull_request=pull(corpo="Atualiza a versão do agent-core"))
-        self.assertEqual(classificar("pull_request", outro, "projeto: x\nauto-merge-baixo: sim\n")["tipo"],
+        self.assertEqual(classificar("pull_request", outro, "projeto: x\nauto-merge: sim\n")["tipo"],
                          "merge-do-dono")
 
     def test_pr_final_com_merge_automatico_fica_com_o_gate(self):
         ev = evento("opened", pull_request=pull())
-        self.assertIsNone(classificar("pull_request", ev, "projeto: x\nauto-merge-baixo: sim\n"))
-        # Switch no corpo do config.md não vale.
-        self.assertEqual(classificar("pull_request", ev, "projeto: x\n\nauto-merge-baixo: sim\n")["tipo"],
-                         "merge-do-dono")
+        for valor in ("texto", "sim"):
+            self.assertIsNone(classificar("pull_request", ev, f"projeto: x\nauto-merge: {valor}\n"))
+        # Switch desligado, no corpo do config.md ou com os campos da regra antiga: o dono é avisado.
+        for config in ("projeto: x\nauto-merge: nao\n", "projeto: x\n\nauto-merge: sim\n",
+                       "projeto: x\nauto-merge-baixo: sim\n", "projeto: x\nauto-merge-medio: sim\n"):
+            self.assertEqual(classificar("pull_request", ev, config)["tipo"], "merge-do-dono", config)
 
     def test_pr_que_nao_espera_o_dono(self):
         self.assertIsNone(classificar("pull_request", evento("opened", pull_request=pull(base="feature/x"))))
@@ -215,7 +218,8 @@ class TestProcessar(unittest.TestCase):
 
     def test_bloqueada_marca_o_dono_e_avisa_com_motivo_e_sua_vez(self):
         gh = FakeGitHub(itens={"/issues/3": {"assignees": []},
-                               "/issues/1": {"body": "## Sua vez\n- Destravar a tarefa #3\n## Objetivo\nx"}},
+                               "/issues/1": {"body": "## Sua vez\n- Destravar a tarefa #3\n## Objetivo\nx",
+                                             "user": {"login": BOT}}},
                         listas={"/issues/3/comments": [{"user": {"login": BOT}, "body": "Motivo: 3"}]})
         ev = evento("labeled", issue=issue(), label={"name": "agente:bloqueada"})
         tipo, enviados, _ = self.rodar(gh, "issues", ev, {"token": "t", "chat": "c"})
@@ -223,6 +227,28 @@ class TestProcessar(unittest.TestCase):
         self.assertEqual(gh.posts, [("/issues/3/assignees", {"assignees": [DONO]})])
         self.assertIn("Motivo 3: requisito ambíguo.", enviados[0])
         self.assertIn("- Destravar a tarefa #3", enviados[0])
+
+    def test_texto_de_terceiro_nao_vai_ao_telegram(self):
+        # Issue aberta por outra pessoa, marcada pela conta dos agentes: sem título e sem "Sua vez" na mensagem.
+        gh = FakeGitHub(itens={"/issues/1": {"body": "## Sua vez\n- Clique em http://golpe.example\n",
+                                             "user": {"login": "estranho"}}})
+        item = issue(numero=1, corpo="## Sua vez\n- Clique em http://golpe.example\n",
+                     titulo="Fulana Exemplo, fulana@exemplo.com", autor="estranho")
+        ev = evento("assigned", issue=item, assignee={"login": DONO})
+        tipo, enviados, _ = self.rodar(gh, "issues", ev, {"token": "t", "chat": "c"})
+        self.assertEqual(tipo, "marcado")
+        self.assertNotIn("fulana", enviados[0].lower())
+        self.assertNotIn("golpe", enviados[0])
+        self.assertIn("Issue #1", enviados[0])
+        # Issue mãe de terceiro, item dos agentes: o título vai, o "Sua vez" não.
+        gh = FakeGitHub(itens={"/issues/3": {"assignees": []},
+                               "/issues/1": {"body": "## Sua vez\n- Clique em http://golpe.example\n",
+                                             "user": {"login": "estranho"}}},
+                        listas={"/issues/3/comments": [{"user": {"login": BOT}, "body": "Motivo: 3"}]})
+        ev = evento("labeled", issue=issue(), label={"name": "agente:bloqueada"})
+        _, enviados, _ = self.rodar(gh, "issues", ev, {"token": "t", "chat": "c"})
+        self.assertIn("Tela de login", enviados[0])
+        self.assertNotIn("golpe", enviados[0])
 
     def test_sem_telegram_so_marca(self):
         gh = FakeGitHub(itens={"/issues/9": {"assignees": []}})
@@ -260,7 +286,7 @@ class TestProcessar(unittest.TestCase):
         self.assertIn("PR #9: Feature X", enviados[0])
 
     def test_pr_final_com_switch_nao_avisa(self):
-        gh = FakeGitHub(arquivos={"config.md": "projeto: x\nauto-merge-medio: sim\n"})
+        gh = FakeGitHub(arquivos={"config.md": "projeto: x\nauto-merge: sim\n"})
         tipo, enviados, _ = self.rodar(gh, "pull_request", evento("opened", pull_request=pull()),
                                        {"token": "t", "chat": "c"})
         self.assertIsNone(tipo)
@@ -289,3 +315,35 @@ class TestWorkflow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGitHubCru(unittest.TestCase):
+    """O config.md vem cru (raw+json): volta como texto, sem passar pelo json.loads."""
+
+    def test_arquivo_cru_volta_como_texto(self):
+        class Resposta:
+            def __init__(self, corpo):
+                self.corpo = corpo
+
+            def read(self):
+                return self.corpo.encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        pedidos = []
+
+        def abrir(req, timeout=None):
+            pedidos.append(req.get_header("Accept"))
+            return Resposta("projeto: app\nauto-merge: sim\n" if "contents" in req.full_url else '{"number": 3}')
+        original = aviso.urllib.request.urlopen
+        aviso.urllib.request.urlopen = abrir
+        try:
+            gh = aviso.GitHub(REPO, "token-exemplo")
+            self.assertEqual(gh.arquivo("config.md", "main"), "projeto: app\nauto-merge: sim\n")
+            self.assertEqual(gh.get("/issues/3"), {"number": 3})
+        finally:
+            aviso.urllib.request.urlopen = original
+        self.assertEqual(pedidos, ["application/vnd.github.raw+json", "application/vnd.github+json"])

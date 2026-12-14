@@ -66,9 +66,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Instalar as dependências do build
+        working-directory: mission-control
+        run: npm ci --ignore-scripts
       - name: Testes da lógica
         working-directory: mission-control
         run: node --test
+      - name: Tipos e build
+        working-directory: mission-control
+        run: npm run build
 
   ci-ok:
     name: CI ok

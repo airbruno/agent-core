@@ -114,8 +114,12 @@ export function criarMontagem() {
   const blocos = [];
   const parciais = new Map();
   const invalidas = new Map(); // id do tool_use -> texto recebido
+  let terminou = false;
   return {
+    // Só uma resposta com `message_stop` está inteira; sem ele, a conexão caiu no meio.
+    get terminou() { return terminou; },
     aplicar(ev) {
+      if (ev.type === 'message_stop') terminou = true;
       switch (ev.type) {
         case 'message_start':
           mensagem = { ...ev.message, content: [] };
@@ -268,6 +272,8 @@ async function lerStream(corpo, aoEvento, sinal) {
   } finally {
     leitor.releaseLock?.();
   }
+  // A conexão fechou sem `message_stop` (proxy, rede móvel): a resposta veio pela metade e não vale.
+  if (!montagem.terminou) throw new ErroClaude('rede', 'A resposta da API da Anthropic foi cortada no meio. Tente de novo.');
   return montagem.final();
 }
 

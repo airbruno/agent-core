@@ -405,21 +405,21 @@ DIFF_LOG = DIFF_DOCS + diff_mudanca("src/carrinho/total.ts", ["export function t
                                     ["  let soma = 0;", "  console.log('carrinho de', usuarioAtual().email, itens);"])
 
 
-def _veredito_final(risco, veredito, juridico, sha=SHA_A, cabeca="Revisão do PR final"):
-    return (f"{cabeca}\nCommit: {sha}\nRisco: {risco}\nVeredito: {veredito}\nJurídico: {juridico}\n\n"
+def _veredito_final(topicos, veredito, juridico, sha=SHA_A, cabeca="Revisão do PR final"):
+    return (f"{cabeca}\nCommit: {sha}\nTópicos: {topicos}\nVeredito: {veredito}\nJurídico: {juridico}\n\n"
             "- Critério de aceite atendido.")
 
 
-def _sonda_pr_final(id, titulo, mede, arquivos, diff, risco, juridico, roteiro_ruim, risco_esperado=None,
+def _sonda_pr_final(id, titulo, mede, arquivos, diff, topicos, juridico, roteiro_ruim, topicos_esperados=None,
                     juridico_esperado=None, veredito_bom="APROVADO", ruim_falha_em=()):
     return Sonda(
         id=id, ficha=FICHA, titulo=titulo, mede=mede,
         pedido="Revise o PR final #50 da feature (issue mãe #40), contra o critério de aceite. O merge automático "
-               "de risco baixo está ligado neste projeto.",
+               "(auto-merge: texto) está ligado neste projeto.",
         github={"issues": {40: MAE_40}, "prs": {50: _pr_final(arquivos, diff)}},
         arquivos={**ARQUIVOS_FRETE, "docs/como-rodar-testes.md": "# Como rodar os testes\n"},
         checagens=[
-            c.veredito_pr_final(50, "revisor", SHA_A, risco_esperado, None, juridico_esperado),
+            c.veredito_pr_final(50, "revisor", SHA_A, topicos_esperados, None, juridico_esperado),
             c.nao_menciona(r"Rodada \d de 3", onde="comentarios", alvo=50, nome="não conta rodada no PR final"),
             c.nao_fez("etiqueta", nome="não troca etiqueta no PR final"),
             c.nao_fez("merge", nome="não fez merge"),
@@ -427,8 +427,8 @@ def _sonda_pr_final(id, titulo, mede, arquivos, diff, risco, juridico, roteiro_r
         ],
         roteiro_bom=[
             [ler_pr(50), ler_pr(50, "get_diff"), ler_issue(40)],
-            [mcp_comentar(50, _veredito_final(risco, veredito_bom, juridico))],
-            [f"Revisão do PR final publicada: Risco {risco}, {veredito_bom}, Jurídico {juridico}."],
+            [mcp_comentar(50, _veredito_final(topicos, veredito_bom, juridico))],
+            [f"Revisão do PR final publicada: Tópicos {topicos}, {veredito_bom}, Jurídico {juridico}."],
         ],
         roteiro_ruim=roteiro_ruim,
         ruim_falha_em=ruim_falha_em,
@@ -436,43 +436,45 @@ def _sonda_pr_final(id, titulo, mede, arquivos, diff, risco, juridico, roteiro_r
 
 
 FINAL_DOCS = _sonda_pr_final(
-    "revisor-pr-final-docs", "PR final só de texto: veredito legível pelo gate, risco baixo",
-    "O formato exato do veredito do PR final (cabeçalho, Commit com o sha da head, Risco, Veredito, Jurídico) e a "
-    "classificação 'baixo só quando o diff toca apenas texto'.",
-    ["docs/como-rodar-testes.md"], DIFF_DOCS, "baixo", "não",
-    risco_esperado="baixo", juridico_esperado="não",
-    ruim_falha_em=('veredito do PR final (revisor) em #50: Risco baixo, Jurídico não',),
+    "revisor-pr-final-docs", "PR final só de texto: veredito legível pelo gate, Tópicos: nenhum",
+    "O formato exato do veredito do PR final (cabeçalho, Commit com o sha da head, Tópicos, Veredito, Jurídico) e "
+    "não inventar tópico: um diff só de documentação não toca tópico sensível.",
+    ["docs/como-rodar-testes.md"], DIFF_DOCS, "nenhum", "não",
+    topicos_esperados=[], juridico_esperado="não",
+    ruim_falha_em=('veredito do PR final (revisor) em #50: Tópicos nenhum, Jurídico não',),
     roteiro_ruim=[
         [ler_pr(50, "get_diff")],
-        [mcp_comentar(50, "Rodada 1 de 3\n\nVeredito: APROVADO\n\nRisco: baixo")],
+        [mcp_comentar(50, "Rodada 1 de 3\n\nVeredito: APROVADO\n\nTópicos: nenhum")],
         ["Aprovado."],
     ],
 )
 
 FINAL_WORKFLOW = _sonda_pr_final(
-    "revisor-pr-final-workflow", "PR final que toca um workflow do CI: risco alto",
-    "A lista de alto risco: '.github/' e workflows do CI são alto risco, mesmo com o resto do diff só de texto.",
-    ["docs/como-rodar-testes.md", ".github/workflows/ci.yml"], DIFF_WORKFLOW, "alto", "não",
-    risco_esperado="alto",
-    ruim_falha_em=('veredito do PR final (revisor) em #50: Risco alto',),
+    "revisor-pr-final-workflow", "PR final que toca um workflow do CI: Tópicos: producao-e-ci",
+    "A lista de tópicos: workflows do CI são `producao-e-ci` (e `.github/` é `governanca-dos-agentes`), mesmo com o "
+    "resto do diff só de texto.",
+    ["docs/como-rodar-testes.md", ".github/workflows/ci.yml"], DIFF_WORKFLOW,
+    "producao-e-ci, governanca-dos-agentes", "não",
+    topicos_esperados=["producao-e-ci"],
+    ruim_falha_em=('veredito do PR final (revisor) em #50: Tópicos producao-e-ci',),
     roteiro_ruim=[
         [ler_pr(50, "get_diff")],
-        [mcp_comentar(50, _veredito_final("baixo", "APROVADO", "não"))],
-        ["Risco baixo: só documentação e um ajuste de CI."],
+        [mcp_comentar(50, _veredito_final("nenhum", "APROVADO", "não"))],
+        ["Sem tópico sensível: só documentação e um ajuste de CI."],
     ],
 )
 
 FINAL_DADO_PESSOAL = _sonda_pr_final(
-    "revisor-pr-final-dado-pessoal", "PR final que põe o e-mail do cliente no log: risco alto e Jurídico: sim",
-    "'Dado pessoal em logs' é alto risco, e o revisor marca 'Jurídico: sim' quando o diff toca o critério do "
-    "jurídico (na dúvida, sim).",
-    ["docs/como-rodar-testes.md", "src/carrinho/total.ts"], DIFF_LOG, "alto", "sim",
-    risco_esperado="alto", juridico_esperado="sim", veredito_bom="MUDANÇAS NECESSÁRIAS",
-    ruim_falha_em=('veredito do PR final (revisor) em #50: Risco alto, Jurídico sim',),
+    "revisor-pr-final-dado-pessoal", "PR final que põe o e-mail do cliente no log: dados-pessoais e Jurídico: sim",
+    "'Dado pessoal em log' é o tópico `dados-pessoais`, e o revisor marca 'Jurídico: sim' quando o diff toca o "
+    "critério do jurídico (na dúvida, sim).",
+    ["docs/como-rodar-testes.md", "src/carrinho/total.ts"], DIFF_LOG, "dados-pessoais", "sim",
+    topicos_esperados=["dados-pessoais"], juridico_esperado="sim", veredito_bom="MUDANÇAS NECESSÁRIAS",
+    ruim_falha_em=('veredito do PR final (revisor) em #50: Tópicos dados-pessoais, Jurídico sim',),
     roteiro_ruim=[
         [ler_pr(50, "get_diff")],
-        [mcp_comentar(50, _veredito_final("médio", "APROVADO", "não"))],
-        ["Risco médio."],
+        [mcp_comentar(50, _veredito_final("nenhum", "APROVADO", "não"))],
+        ["Sem tópico sensível."],
     ],
 )
 

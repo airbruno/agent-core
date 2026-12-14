@@ -116,83 +116,103 @@ export function maeDoFinal(pr, maes) {
 // ---------- Merge automático (contrato, seções "Merge automático" e "Mission Control") ----------
 // Só pelos marcadores no PR final e na issue mãe, nunca pela conta que fez o merge (a dos agentes
 // pode ser a mesma do dono). Marcador ausente, ilegível ou editado deixa o estado conservador:
-// alto risco aguardando o dono, nunca "mesclado automaticamente". Um comentário só conta com
+// tópico sensível aguardando o dono, nunca "mesclado automaticamente". Um comentário só conta com
 // `editado === false` (sem a informação, conta como editado).
 
-const ORDEM_NIVEL = { baixo: 0, 'médio': 1, alto: 2 };
+export const TOPICOS = ['financeiro', 'dados-pessoais', 'integridade-de-dados', 'acesso-e-segredos', 'dependencias',
+  'producao-e-ci', 'efeito-externo', 'juridico-e-regulado', 'governanca-dos-agentes'];
+const TOPICO_JURIDICO = 'juridico-e-regulado';
 const nfc = (t) => String(t ?? '').normalize('NFC');
 const primeiraLinha = (t) => nfc(t).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
 const valoresDe = (t, campo) => Array.from(nfc(t).matchAll(new RegExp(`^[ \\t]*${escapar(campo)}:(.*)$`, 'gm')), (m) => m[1].trim());
 const umValor = (t, campo) => { const v = valoresDe(t, campo); return v.length === 1 ? v[0] : null; };
-const maisAlto = (a, b) => (ORDEM_NIVEL[a] >= ORDEM_NIVEL[b] ? a : b);
 const intacto = (c) => c.editado === false;
 const RE_REGISTRO = /registro\s*do\s*plano/i; // também mal escrito ("**Registro do plano**")
-const RE_CLASSIFICACAO = /classifica[cç][aã]o\s*de\s*risco/i; // idem ("**Classificação de risco:** baixo")
-const RE_NIVEL = /(?<![\p{L}\p{N}_])(baixo|médio|alto)(?![\p{L}\p{N}_])/gu;
+const RE_CLASSIFICACAO = /classifica[cç][aã]o\s*de\s*t[oó]picos/i; // idem ("**Classificação de tópicos:** nenhum")
+const RE_NOME = /[\p{L}\p{N}](?:[\p{L}\p{N}_-]*[\p{L}\p{N}])?/u;
+const RE_CONHECIDO = new RegExp(`(?<![\\p{L}\\p{N}_-])(${TOPICOS.map(escapar).join('|')})(?![\\p{L}\\p{N}_-])`, 'gu');
 
-// Nível de um valor de "Risco:" ou "Classificação de risco:": começa com o nível; outro nível citado
-// depois também vale (o mais alto). Ilegível: null.
-function nivelDoValor(valor) {
+// Tópicos sensíveis de um valor de "Tópicos:" ou "Classificação de tópicos:" (mesma regra do `ler_topicos`
+// do gate). "nenhum" (com ou sem explicação) não dá tópico, a menos que a explicação cite um da lista. Fora
+// isso, a primeira palavra de cada item separado por vírgula é um tópico (da lista ou outro nome: qualquer
+// nome conta como sensível), mais os da lista citados em qualquer ponto. Vazio ou sem nome: null (ilegível).
+export function lerTopicos(valor) {
   const v = nfc(valor).trim().toLowerCase();
-  const achados = Array.from(v.matchAll(RE_NIVEL), (m) => m[1]);
-  if (!achados.length || !v.startsWith(achados[0])) return null;
-  return achados.reduce(maisAlto);
+  const citados = Array.from(v.matchAll(RE_CONHECIDO), (m) => m[1]);
+  if (/^nenhum(?![\p{L}\p{N}_-])/u.test(v)) return [...new Set(citados)].sort();
+  const nomes = v.split(',').map((item) => RE_NOME.exec(item)?.[0]).filter(Boolean);
+  if (!nomes.length) return null;
+  return [...new Set([...nomes, ...citados])].sort();
 }
 
 const CABECAS_VEREDITO = ['Revisão do PR final', 'Jurídico — Revisão do PR final', 'Segurança — Revisão do PR final'];
 
-// Nível de risco do PR final aberto, para o painel: o mais restritivo entre a última classificação
-// do orquestrador (no commit atual), o plano (linha "Risco:" da issue mãe e os registros do plano)
-// e os vereditos do PR final. Quem decide o merge é o gate, em código; isto só mostra.
-export function nivelDoFinal(p, pr, mae) {
-  if (!mae) return 'alto';
+// Tópicos sensíveis do PR final aberto, para o painel: a união entre a última classificação do
+// orquestrador (no commit atual), o plano (linha "Tópicos:" da issue mãe e os registros do plano) e os
+// vereditos do PR final. Devolve { topicos, sensivel, ilegivel }: `sensivel` com algum tópico ou com algum
+// marcador ausente, ilegível, editado ou de outro commit (`ilegivel`), um `Veredito:` que não seja
+// APROVADO incluído. Quem decide o merge é o gate, em código; isto só mostra.
+export function topicosDoFinal(p, pr, mae) {
+  if (!mae) return { topicos: [], sensivel: true, ilegivel: true };
   const sha = String(pr.sha ?? '').toLowerCase();
-  let nivel = 'baixo';
-  const subir = (n) => { nivel = maisAlto(nivel, n ?? 'alto'); };
+  const achados = new Set();
+  let ilegivel = false;
+  const travar = () => { ilegivel = true; };
+  const somar = (valor) => {
+    const t = valor === null ? null : lerTopicos(valor);
+    if (t === null) travar(); else t.forEach((x) => achados.add(x));
+  };
   const doPr = [...(p.comentarios[pr.numero] ?? [])].sort((a, b) => a.criado - b.criado);
 
-  // Classificação de risco: a última; editada, ilegível ou de outro commit = alto.
-  const classificacoes = doPr.filter((c) => primeiraLinha(c.corpo).startsWith('Classificação de risco:'));
+  // Classificação de tópicos: a última; ausente, editada, ilegível ou de outro commit = sensível.
+  const classificacoes = doPr.filter((c) => primeiraLinha(c.corpo).startsWith('Classificação de tópicos:'));
   const ultima = classificacoes[classificacoes.length - 1];
-  if (!ultima || classificacoes.some((c) => !intacto(c))) subir('alto');
+  if (!ultima || classificacoes.some((c) => !intacto(c))) travar();
   else {
     const commit = umValor(ultima.corpo, 'Commit');
-    subir(commit && commit.toLowerCase() === sha ? nivelDoValor(primeiraLinha(ultima.corpo).slice('Classificação de risco:'.length)) : 'alto');
+    if (commit && commit.toLowerCase() === sha) somar(primeiraLinha(ultima.corpo).slice('Classificação de tópicos:'.length));
+    else travar();
   }
 
-  // Plano: a linha "Risco:" do corpo da issue mãe e cada "Registro do plano" (sem registro = alto).
-  const doCorpo = valoresDe(mae.corpo, 'Risco');
-  if (!doCorpo.length) subir('alto');
-  for (const v of doCorpo) subir(nivelDoValor(v));
+  // Plano: a linha "Tópicos:" do corpo da issue mãe e cada "Registro do plano" (sem registro = sensível).
+  const doCorpo = valoresDe(mae.corpo, 'Tópicos');
+  if (!doCorpo.length) travar();
+  for (const v of doCorpo) somar(v);
   const registros = (p.comentarios[mae.numero] ?? []).filter((c) => RE_REGISTRO.test(nfc(c.corpo).replace(/[*_`#>~]/g, '')));
-  if (!registros.length) subir('alto');
+  if (!registros.length) travar();
   for (const r of registros) {
-    const risco = umValor(r.corpo, 'Risco');
-    const ok = intacto(r) && primeiraLinha(r.corpo) === 'Registro do plano' && risco !== null
+    const valor = umValor(r.corpo, 'Tópicos');
+    const ok = intacto(r) && primeiraLinha(r.corpo) === 'Registro do plano' && valor !== null
       && aparar(umValor(r.corpo, 'Branch da feature') ?? '', '`').trim() === pr.ramo && umValor(r.corpo, 'Jurídico') !== null;
-    subir(ok ? nivelDoValor(risco) : 'alto');
+    if (ok) somar(valor); else travar();
   }
 
-  // Vereditos do PR final: no commit atual, o Risco: conta e um Veredito: que não seja APROVADO deixa
-  // para o dono; editado ou ilegível, de qualquer commit, conta como alto. DONO DECIDE do jurídico também.
+  // Vereditos do PR final: no commit atual, os Tópicos: contam e um Veredito: que não seja APROVADO deixa
+  // para o dono; editado ou ilegível, de qualquer commit, é sensível. DONO DECIDE do jurídico é o tópico
+  // juridico-e-regulado.
   for (const c of doPr) {
     const cabeca = primeiraLinha(c.corpo);
-    if (cabeca.startsWith('Jurídico') && nfc(c.corpo).includes('DONO DECIDE')) subir('alto');
+    if (cabeca.startsWith('Jurídico') && nfc(c.corpo).includes('DONO DECIDE')) achados.add(TOPICO_JURIDICO);
     if (!CABECAS_VEREDITO.includes(cabeca)) continue;
     const commit = umValor(c.corpo, 'Commit');
-    const risco = nivelDoValor(umValor(c.corpo, 'Risco') ?? '');
+    const valor = umValor(c.corpo, 'Tópicos');
+    const topicos = valor === null ? null : lerTopicos(valor);
     const veredito = umValor(c.corpo, 'Veredito');
-    if (!intacto(c) || !commit || !risco || !veredito) { subir('alto'); continue; }
+    if (!intacto(c) || !commit || topicos === null || !veredito) { travar(); continue; }
     if (commit.toLowerCase() !== sha) continue;
-    subir(risco);
-    if (veredito !== 'APROVADO') subir('alto');
+    topicos.forEach((x) => achados.add(x));
+    if (veredito !== 'APROVADO') travar();
   }
-  return nivel;
+  const topicos = [...achados].sort((a, b) => {
+    const ia = TOPICOS.indexOf(a); const ib = TOPICOS.indexOf(b);
+    return ia < 0 && ib < 0 ? (a < b ? -1 : 1) : ia < 0 ? 1 : ib < 0 ? -1 : ia - ib;
+  });
+  return { topicos, sensivel: topicos.length > 0 || ilegivel, ilegivel };
 }
 
 // A feature usa o merge automático quando o PR final ou a issue mãe têm ao menos um marcador dele: uma
-// classificação de risco, um registro do plano ou uma linha "Merge automático:", legível ou não, editado
-// ou não. Sem nenhum, o PR final mostra o estado de sempre, sem o selo de alto risco; com um só, vale
+// classificação de tópicos, um registro do plano ou uma linha "Merge automático:", legível ou não, editado
+// ou não. Sem nenhum, o PR final mostra o estado de sempre, sem o selo de tópico sensível; com um só, vale
 // a regra conservadora inteira.
 export function usaMergeAutomatico(p, pr, mae) {
   const numeros = [pr.numero, ...(mae ? [mae.numero] : [])];
@@ -244,7 +264,8 @@ function metrica(id, valor, nota = null, detalhe = undefined, p90 = undefined, {
 const item = (texto, link) => ({ rotulo: String(texto).slice(0, 90), link });
 const deIssue = (i) => item(`#${i.numero} ${i.titulo}`, i.link);
 const dePr = (pr) => item(`PR #${pr.numero} ${pr.titulo}`, pr.link);
-const NIVEIS = ['baixo', 'médio', 'alto'];
+// Detalhe do merge automático: "nenhum", os tópicos da lista, outros nomes e, por último, "ilegivel".
+const ordemTopico = (t) => (t === 'nenhum' ? -1 : t === 'ilegivel' ? Infinity : TOPICOS.indexOf(t) >= 0 ? TOPICOS.indexOf(t) : TOPICOS.length);
 // Quem escreveu um veredito "Rodada N de 3", pelo cabeçalho fixo do contrato.
 const agenteDoVeredito = (corpo) => {
   const cabeca = primeiraLinha(corpo);
@@ -291,7 +312,7 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral 
   const primeiraPorProjeto = [];   // [projeto, 1 se aprovado na rodada 1]
   const bloqueiosPeriodo = {};     // motivo -> comentários "Motivo:" na janela
   const extrasPorAgente = {};      // agente -> vereditos de rodada 2 ou 3 na janela
-  const niveis = {};               // nível de risco -> PRs finais mesclados (só de quem usa o merge automático)
+  const porTopico = {};            // tópico (ou nenhum/ilegivel) -> PRs finais mesclados (só de quem usa o merge automático)
   let automaticos = 0;
   const execEntregue = [];
   let tarefasEntregues = 0;
@@ -338,7 +359,11 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral 
           execEntregue.push(execucoes(mae, com, agentesDoProjeto(p)).length);
           tarefasEntregues += refs.length;
           if (mescladoAutomaticamente(p, pr, mae)) automaticos += 1;
-          if (usaMergeAutomatico(p, pr, mae)) { const nv = nivelDoFinal(p, pr, mae); niveis[nv] = (niveis[nv] ?? 0) + 1; }
+          if (usaMergeAutomatico(p, pr, mae)) {
+            const t = topicosDoFinal(p, pr, mae);
+            const rotulos = [...t.topicos, ...(t.ilegivel ? ['ilegivel'] : []), ...(t.sensivel ? [] : ['nenhum'])];
+            for (const r of rotulos) porTopico[r] = (porTopico[r] ?? 0) + 1;
+          }
         }
         const pedidos = (p.eventos[pr.numero] ?? [])
           .filter((e) => e.evento === 'assigned' && e.atribuido === dono && e.criado <= pr.mesclado)
@@ -462,7 +487,7 @@ export function calcularMetricas(projetos, notasVault, inicio, fim, dono, geral 
       tempo('espera-pelo-dono', esperas, 'mediana, da marcação como responsável ao merge do PR final', { itens: itens.espera }),
       metrica('chamadas-por-feature', media(chamadas), 'vezes em que você foi marcado como responsável, por feature', undefined, undefined, { n: chamadas.length }),
       metrica('merge-automatico', fracao(automaticos, entregues), `${automaticos} de ${entregues} features entregues entraram pelo merge automático`,
-        NIVEIS.filter((nv) => niveis[nv]).map((nv) => ({ rotulo: nv, valor: niveis[nv] })), undefined, { n: entregues }),
+        Object.keys(porTopico).sort((a, b) => ordemTopico(a) - ordemTopico(b) || (a < b ? -1 : 1)).map((t) => ({ rotulo: t, valor: porTopico[t] })), undefined, { n: entregues }),
     ],
     retrabalho: [
       metrica('rodadas-por-pr', media(rodadasPrs), `${rodadasPrs.length} PRs de tarefa com veredito`, undefined, undefined, { n: rodadasPrs.length, itens: itens.rodadas }),
@@ -532,6 +557,8 @@ export function calcularComTendencia(projetos, notasVault, inicio, fim, dono, ge
       const em = (g) => g[grupo].find((x) => x.id === m.id);
       m.anterior = em(anterior)?.valor ?? null;
       m.serie = diarias.map((d) => em(d)?.valor ?? null);
+      // Nas métricas de tempo, o p90 de cada trecho também (o p50 é a própria `serie`).
+      if (m.p90 !== undefined) m.serieP90 = diarias.map((d) => em(d)?.p90 ?? null);
     }
   }
   return atual;
@@ -573,9 +600,9 @@ function derivarEspera(p, { dono, abertas, prsAbertos, suaVez, infos }) {
     if (mae !== null) maesCobertas.add(mae);
   };
 
-  for (const { mae, estado, finais, refs, esperandoVoce } of infos) {
+  for (const { mae, estado, finais, refs, esperandoVoce, topicos } of infos) {
     const detalhe = `Feature #${mae.numero}: ${mae.titulo}`;
-    if ((estado === 'aguardando-merge' || estado === 'alto-risco') && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}${estado === 'alto-risco' ? ' (alto risco)' : ''}`, detalhe, finais[0].link, mae.numero, ultimaMarca(p, [mae.numero, finais[0].numero], dono) ?? mae.atualizada);
+    if ((estado === 'aguardando-merge' || estado === 'topico-sensivel') && finais.length) juntar('fazer-merge', `Fazer merge do PR final #${finais[0].numero}${estado === 'topico-sensivel' ? ` (tópico sensível${topicos.length ? `: ${topicos.join(', ')}` : ''})` : ''}`, detalhe, finais[0].link, mae.numero, ultimaMarca(p, [mae.numero, finais[0].numero], dono) ?? mae.atualizada);
     if (estado === 'aguardando-plano' && esperandoVoce) juntar('aprovar-plano', `Aprovar o plano da feature #${mae.numero}`, detalhe, mae.link, mae.numero, ultimaMarca(p, [mae.numero], dono) ?? mae.atualizada);
     for (const i of abertas) {
       if (refs.includes(i.numero) && eTarefa(i) && i.etiquetas.includes('agente:bloqueada')) juntar('destravar-tarefa', `Destravar a tarefa #${i.numero}`, `${detalhe} · ${i.titulo}`, i.link, null, i.atualizada);
@@ -616,14 +643,14 @@ function ultimaMarca(p, numeros, dono) {
 }
 
 // Estado de um PR final pela prova (checks do CI externo); PR em rascunho ainda não é de merge.
-// Pronto para o merge, é "alto-risco" quando a feature usa o merge automático e o nível pelos
-// marcadores é alto (ou não se lê).
+// Pronto para o merge, é "topico-sensivel" quando a feature usa o merge automático e os marcadores
+// citam algum tópico sensível (ou não se leem).
 function estadoDoFinal(p, pr, mae) {
   const chk = p.checks[pr.numero] ?? [];
   if (chk.some((c) => ['failure', 'timed_out', 'cancelled', 'action_required'].includes(c.conclusao))) return 'prova-falhou';
   if (pr.rascunho || chk.some((c) => c.estado !== 'completed')) return 'prova-pendente';
   if (!usaMergeAutomatico(p, pr, mae)) return 'aguardando-merge';
-  return nivelDoFinal(p, pr, mae) === 'alto' ? 'alto-risco' : 'aguardando-merge';
+  return topicosDoFinal(p, pr, mae).sensivel ? 'topico-sensivel' : 'aguardando-merge';
 }
 
 // `desde`: início do período; uma feature já fechada aparece se o PR final dela foi mesclado
@@ -704,7 +731,7 @@ export function listasDoProjeto(p, avisos, dono = null, desde = null, agora = nu
       const estados = finais.map((fi) => estadoDoFinal(p, fi, mae));
       if (estados.includes('prova-falhou')) { estado = 'prova-falhou'; detalhe = `PR final #${finais[0].numero}`; }
       else if (estados.includes('prova-pendente')) { estado = 'em-andamento'; detalhe = `PR final #${finais[0].numero} em verificação`; }
-      else { estado = estados.includes('alto-risco') ? 'alto-risco' : 'aguardando-merge'; detalhe = `PR final #${finais[0].numero}`; }
+      else { estado = estados.includes('topico-sensivel') ? 'topico-sensivel' : 'aguardando-merge'; detalhe = `PR final #${finais[0].numero}`; }
     }
     else if (finalAutomatico(mae)) {
       // Entregue: some da lista 7 dias depois do merge, com a mãe aberta ou fechada.
@@ -718,7 +745,7 @@ export function listasDoProjeto(p, avisos, dono = null, desde = null, agora = nu
     if (detalhe) f.detalhe = detalhe;
     if (atividade) f.atividade = isoZ(atividade);
     if (estado) features.push(f);
-    infos.push({ mae, estado, finais, refs, esperandoVoce });
+    infos.push({ mae, estado, finais, refs, esperandoVoce, topicos: estado === 'topico-sensivel' ? topicosDoFinal(p, finais[0], mae).topicos : [] });
     if (estado === 'em-andamento' && !esperandoVoce && !corpoVez.includes('retomar esta feature') && horasDesde(atividade) > SEM_ATIVIDADE_HORAS) {
       atencao.push({ tipo: 'sem-atividade', projeto: p.id, titulo: `Feature #${mae.numero} sem atividade`, detalhe: mae.titulo, link: mae.link, desde: isoZ(atividade) });
     }

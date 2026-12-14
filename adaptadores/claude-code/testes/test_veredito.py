@@ -60,8 +60,8 @@ class TestTarefa(unittest.TestCase):
 
 
 class TestPrFinal(unittest.TestCase):
-    def texto(self, cabeca="Revisão do PR final", commit=SHA, risco="baixo", valor="APROVADO", juridico="não"):
-        linhas = [cabeca, f"Commit: {commit}", f"Risco: {risco}", f"Veredito: {valor}"]
+    def texto(self, cabeca="Revisão do PR final", commit=SHA, topicos="nenhum", valor="APROVADO", juridico="não"):
+        linhas = [cabeca, f"Commit: {commit}", f"Tópicos: {topicos}", f"Veredito: {valor}"]
         if juridico is not None:
             linhas.append(f"Jurídico: {juridico}")
         return "\n".join(linhas) + "\n\n- critério atendido"
@@ -93,13 +93,13 @@ class TestPrFinal(unittest.TestCase):
                                "--pr-final", "--sha", SHA)[0], 0)
 
     def test_linha_repetida_e_ilegivel(self):
-        texto = self.texto() + "\nRisco: alto"
+        texto = self.texto() + "\nTópicos: financeiro"
         codigo, saida = rodar(texto, "revisor", "--pr-final", "--sha", SHA)
         self.assertEqual(codigo, 1)
         self.assertIn("ausente ou repetida", saida)
 
     def test_juridico_aceita_dono_decide(self):
-        texto = self.texto(cabeca="Jurídico — Revisão do PR final", valor="DONO DECIDE", risco="alto", juridico=None)
+        texto = self.texto(cabeca="Jurídico — Revisão do PR final", valor="DONO DECIDE", topicos="juridico-e-regulado", juridico=None)
         self.assertEqual(rodar(texto, "juridico", "--pr-final", "--sha", SHA)[0], 0)
 
     def test_juridico_aprovado_que_cita_dono_decide(self):

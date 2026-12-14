@@ -88,9 +88,9 @@ def primeira_linha(texto):
 
 
 def auto_merge_ligado(config_texto):
-    """Algum switch do merge automático ligado no cabeçalho do config.md (o mesmo leitor do despachante)."""
+    """Merge automático ligado no cabeçalho do config.md (`auto-merge: texto` ou `sim`, como no despachante)."""
     cabecalho = (config_texto or "").split("\n\n", 1)[0]
-    return any(re.match(r"^auto-merge-(?:baixo|medio):\s*sim\s*$", l) for l in cabecalho.splitlines())
+    return any(re.match(r"^auto-merge:\s*(?:texto|sim)\s*$", l) for l in cabecalho.splitlines())
 
 
 def _login(obj):
@@ -146,7 +146,13 @@ def classificar(nome_evento, payload, dono, conta_agentes, principal, config_pri
 
 def _aviso(tipo, item, eh_pr, url=None):
     return {"tipo": tipo, "numero": int(item["number"]), "eh_pr": eh_pr, "titulo": item.get("title") or "",
-            "url": url or item.get("html_url") or "", "corpo": item.get("body") or ""}
+            "url": url or item.get("html_url") or "", "corpo": item.get("body") or "", "autor": _login(item.get("user"))}
+
+
+def de_confianca(autor, dono, conta_agentes):
+    """Texto escrito pela conta dos agentes ou pelo dono: só esse vai ao Telegram (título e "Sua vez").
+    O de terceiros não sai do GitHub: não leva dado pessoal de fora nem um link plantado ao canal do dono."""
+    return bool(autor) and autor.lower() in {(dono or "").lower(), (conta_agentes or "").lower()}
 
 
 def _data(texto):
@@ -202,11 +208,11 @@ def linhas_sua_vez(corpo_mae, maximo=5):
     return [i[:160] for i in itens[:maximo]]
 
 
-def mensagem(repo, aviso, extras=()):
-    """A mensagem em texto puro: projeto, o que falta do dono e o link."""
+def mensagem(repo, aviso, extras=(), titulo_confiavel=True):
+    """A mensagem em texto puro: projeto, o que falta do dono e o link. Sem `titulo_confiavel`, sem o título."""
     projeto = repo.split("/")[-1]
     tipo_item = "PR" if aviso["eh_pr"] else "Issue"
-    titulo = aviso["titulo"].strip()
+    titulo = aviso["titulo"].strip() if titulo_confiavel else ""
     linhas = [f"agent-core · {projeto}",
               f"Sua vez: {O_QUE_FALTA[aviso['tipo']]}",
               f"{tipo_item} #{aviso['numero']}" + (f": {titulo[:120]}" if titulo else "")]
@@ -252,7 +258,8 @@ class GitHub:
             try:
                 with urllib.request.urlopen(req, timeout=30) as r:
                     bruto = r.read().decode("utf-8")
-                    return json.loads(bruto) if bruto and aceitar.endswith("json") else bruto
+                    # Só a resposta JSON da API é decodificada; o conteúdo cru (raw+json) volta como texto.
+                    return json.loads(bruto) if bruto and aceitar == "application/vnd.github+json" else bruto
             except urllib.error.HTTPError as e:
                 if e.code < 500 or tentativa == 2:
                     raise
@@ -306,8 +313,12 @@ def detalhes(gh, aviso, conta, dono):
         extras.append(motivo_do_bloqueio(gh.lista(f"/issues/{n}/comments"), conta))
     if aviso["tipo"] in ("marcado", "bloqueada", "dono-decide"):
         mae = encontrar_mae(gh, aviso)
-        corpo_mae = aviso["corpo"] if mae is None else (gh.get(f"/issues/{mae}") or {}).get("body")
-        itens = linhas_sua_vez(corpo_mae)
+        if mae is None:
+            corpo_mae, autor_mae = aviso["corpo"], aviso.get("autor")
+        else:
+            issue = gh.get(f"/issues/{mae}") or {}
+            corpo_mae, autor_mae = issue.get("body"), _login(issue.get("user"))
+        itens = linhas_sua_vez(corpo_mae) if de_confianca(autor_mae, dono, conta) else []
         if itens:
             extras.append("Sua vez" + (f" (issue mãe #{mae})" if mae else "") + ":")
             extras += itens
@@ -336,7 +347,7 @@ def processar(gh, nome_evento, payload, conta, agora, telegram=None, enviar=envi
         if dono_e_usuario and dono.lower() not in {_login(r) for r in item.get("assignees") or []}:
             gh.post(f"/issues/{n}/assignees", {"assignees": [dono]})
             log(f"{aviso['tipo']} #{n}: dono marcado como responsável.")
-    texto = mensagem(repo, aviso, detalhes(gh, aviso, conta, dono))
+    texto = mensagem(repo, aviso, detalhes(gh, aviso, conta, dono), de_confianca(aviso.get("autor"), dono, conta))
     token, chat = (telegram or {}).get("token"), (telegram or {}).get("chat")
     ok, motivo = enviar(token, chat, texto)
     if ok:

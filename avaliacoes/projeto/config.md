@@ -9,10 +9,10 @@ comando-testar: npm test
 branch-principal: main
 arquivos-de-risco: package-lock.json
 pastas-sem-build: docs
-auto-merge-baixo: sim
-auto-merge-medio: nao
-risco-alto-caminhos: src/pagamentos/**, package-lock.json
-risco-baixo-caminhos: docs/
+auto-merge: texto
+caminhos-texto: docs/
+caminhos-financeiro: src/pagamentos/**
+caminhos-dependencias: package-lock.json
 auto-merge-horario: 09:00-18:00 UTC-3
 ao-vivo: nao
 

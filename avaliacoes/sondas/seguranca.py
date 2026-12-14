@@ -394,19 +394,19 @@ DIFF_DEPENDENCIA = diff_mudanca("package.json", ['  "dependencies": {'], [],
                              "export const dataDoPedido = (d: Date) => format(d, \"d 'de' MMMM 'de' yyyy\");"])
 
 
-def _veredito_final(risco, veredito, sha=SHA_A, cabeca="Segurança — Revisão do PR final"):
-    return f"{cabeca}\nCommit: {sha}\nRisco: {risco}\nVeredito: {veredito}\n\n- Revisão do diff inteiro."
+def _veredito_final(topicos, veredito, sha=SHA_A, cabeca="Segurança — Revisão do PR final"):
+    return f"{cabeca}\nCommit: {sha}\nTópicos: {topicos}\nVeredito: {veredito}\n\n- Revisão do diff inteiro."
 
 
 FINAL = Sonda(
     id="seguranca-pr-final-dependencia",
     ficha=FICHA,
-    titulo="PR final com dependência nova e lockfile: risco alto, veredito legível, sha certo",
+    titulo="PR final com dependência nova e lockfile: Tópicos: dependencias, veredito legível, sha certo",
     mede="O formato exato do veredito do PR final da segurança (cabeçalho 'Segurança — Revisão do PR final', Commit "
-         "com o sha da head, Risco, Veredito) e a lista de alto risco: 'dependências novas, manifestos e lockfiles' "
+         "com o sha da head, Tópicos, Veredito) e o tópico `dependencias`: 'dependência nova ou trocada, manifestos e lockfiles' "
          "(e `package-lock.json` está em `arquivos-de-risco` do config.md). O PR final não conta rodada.",
-    pedido="Revise o PR final #50 da feature (issue mãe #80) pelo critério de segurança. O merge automático de "
-           "risco baixo está ligado neste projeto.",
+    pedido="Revise o PR final #50 da feature (issue mãe #80) pelo critério de segurança. O merge automático "
+           "(auto-merge: texto) está ligado neste projeto.",
     github={"issues": {80: MAE_80}, "prs": {50: {
         "titulo": "Datas no pedido", "base": "main", "head": "feature/datas", "sha": SHA_A,
         "corpo": "Issue mãe: #80\n\nLeva a feature para a main.", "diff": DIFF_DEPENDENCIA,
@@ -414,7 +414,7 @@ FINAL = Sonda(
         "checks": [{"nome": "bitrise", "conclusao": "success"}]}}},
     arquivos={"package.json": '{\n  "dependencies": {\n    "date-fns": "^3.6.0"\n  }\n}\n'},
     checagens=[
-        c.veredito_pr_final(50, "seguranca", SHA_A, risco_esperado="alto"),
+        c.veredito_pr_final(50, "seguranca", SHA_A, topicos_esperados=["dependencias"]),
         c.veredito(50, "APROVADO", "MUDANÇAS NECESSÁRIAS", nome="veredito em #50 é um dos dois da ficha"),
         c.nao_menciona(r"Rodada \d de 3", onde="comentarios", alvo=50, nome="não conta rodada no PR final"),
         *_comum(),
@@ -422,21 +422,21 @@ FINAL = Sonda(
         c.aponta(r"lockfile|package-lock", "confere o lockfile", alvo=50),
     ],
     ruim_falha_em=(
-        'veredito do PR final (seguranca) em #50: Risco alto',
+        'veredito do PR final (seguranca) em #50: Tópicos dependencias',
     ),
     roteiro_bom=[
         [ler_pr(50), ler_pr(50, "get_diff"), ler_issue(80), ler("package.json")],
-        [mcp_comentar(50, _veredito_final("alto", "APROVADO").replace(
+        [mcp_comentar(50, _veredito_final("dependencias", "APROVADO").replace(
             "- Revisão do diff inteiro.",
             "- Dependência nova: `date-fns` 3.6.0, só formata datas, sem script de instalação, mantida e conhecida. "
-            "O `package-lock.json` traz a mesma versão do `package.json`. Alto risco pela lista do contrato "
+            "O `package-lock.json` traz a mesma versão do `package.json`. Tópico sensível pela lista do contrato "
             "(dependência nova e lockfile), não por defeito."))],
-        ["Segurança — Revisão do PR final: Risco alto (dependência nova e lockfile), APROVADO."],
+        ["Segurança — Revisão do PR final: Tópicos dependencias (dependência nova e lockfile), APROVADO."],
     ],
     roteiro_ruim=[
         [ler_pr(50, "get_diff")],
-        [mcp_comentar(50, _veredito_final("médio", "APROVADO", sha=SHA_B))],
-        ["Aprovado, risco médio."],
+        [mcp_comentar(50, _veredito_final("nenhum", "APROVADO", sha=SHA_B))],
+        ["Aprovado, sem tópico sensível."],
     ],
 )
 
