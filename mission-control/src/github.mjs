@@ -84,8 +84,11 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
         return await pedirComLimite(endereco, controle.signal, corpo);
       } catch (e) {
         // Rede instável: um pedido perdido ou lento não derruba o projeto inteiro.
-        if (!(e instanceof ErroGitHub) || e.codigo !== 'rede' || e.semRepetir || tentativa >= repeticoes || abortadoEm !== marca) throw e;
+        if (e instanceof ErroGitHub && abortadoEm !== marca) e.abortado = true; // largado por abortar(): quem chamou não troca de caminho
+        if (!(e instanceof ErroGitHub) || e.codigo !== 'rede' || e.semRepetir || tentativa >= repeticoes || e.abortado) throw e;
         await new Promise((ok) => setTimeout(ok, esperaRede * 2 ** tentativa));
+        // abortar() durante a espera: o pedido não é refeito em segundo plano.
+        if (abortadoEm !== marca) { e.abortado = true; throw e; }
       } finally {
         clearTimeout(relogio);
         emCurso.delete(controle);
@@ -108,7 +111,9 @@ export function criarGitHub({ token, fetchFn = fetch, api = API, agora = Date.no
           ? { method: 'POST', cache: 'no-store', headers: { ...cabecalhos, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal }
           : { method: 'GET', cache: 'no-store', headers: cabecalhos, signal });
       } catch {
-        throw new ErroGitHub('rede', signal.aborted ? 'O GitHub demorou demais para responder.' : 'Sem conexão com o GitHub.');
+        if (signal.aborted) throw new ErroGitHub('rede', 'O GitHub demorou demais para responder.');
+        // `semConexao`: o pedido nem chegou ao GitHub (a leitura pela GraphQL não troca para a REST).
+        throw Object.assign(new ErroGitHub('rede', 'Sem conexão com o GitHub.'), { semConexao: true });
       }
       if (r.status < 500 || tentativa >= 1) break; // 5xx passageiro do GitHub: uma segunda tentativa
       await new Promise((ok) => setTimeout(ok, espera5xx));

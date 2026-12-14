@@ -72,6 +72,32 @@ test('github: pedido perdido ou lento é repetido duas vezes; abortar não repet
   assert.equal(a, 1);
 });
 
+test('github: abortar durante a espera da nova tentativa não refaz o pedido', async () => {
+  let n = 0;
+  const gh = criarGitHub({ token: 't', esperaRede: 50, fetchFn: async () => { n += 1; throw new TypeError('rede caiu'); } });
+  const p = gh.get('/x').catch((e) => e);
+  await new Promise((ok) => setTimeout(ok, 10)); // no meio da espera de 50 ms
+  gh.abortar();
+  const e = await p;
+  assert.equal(e.codigo, 'rede');
+  assert.equal(e.abortado, true);
+  await new Promise((ok) => setTimeout(ok, 80));
+  assert.equal(n, 1);
+});
+
+test('github: marca a falta de conexão e o pedido largado, não o tempo limite nem o HTTP de erro', async () => {
+  const semRede = await criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
+  assert.equal(semRede.semConexao, true);
+  const lento = await criarGitHub({ token: 't', esperaRede: 1, tempoLimite: 5, repeticoes: 0,
+    fetchFn: (url, op) => new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))) }).get('/x').catch((e) => e);
+  assert.equal(lento.codigo, 'rede');
+  assert.notEqual(lento.semConexao, true);
+  assert.notEqual(lento.abortado, true);
+  const http = await criarGitHub({ token: 't', espera5xx: 1, fetchFn: async () => resp(502, {}) }).get('/x').catch((e) => e);
+  assert.equal(http.codigo, 'rede');
+  assert.notEqual(http.semConexao, true);
+});
+
 test('emParalelo respeita o limite e a ordem', async () => {
   let ativos = 0;
   let pico = 0;
@@ -636,6 +662,45 @@ test('fonte ao vivo pela GraphQL: consulta recusada cai para a REST, avisa e nã
   const antes = consultas;
   await fonte.ler({ completo: true });
   assert.equal(consultas, antes);
+});
+
+test('fonte ao vivo pela GraphQL: HTTP 502 ou tempo limite caem para a REST e desligam a GraphQL', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const pelaRest = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: githubFalso().fetchFn, agora }).ler();
+  const casos = {
+    502: async () => resp(502, {}),
+    'tempo limite': (url, op) => new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))),
+  };
+  for (const [nome, falhaGraphql] of Object.entries(casos)) {
+    const { fetchFn: rest } = githubFalso();
+    let consultas = 0;
+    const fetchFn = (url, op) => (url.endsWith('/graphql') ? (consultas += 1, falhaGraphql(url, op)) : rest(url, op));
+    const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true, esperaRede: 1, tempoLimite: 30 });
+    const r = await fonte.ler();
+    assert.equal(r.ok, true, `${nome}: ${r.mensagem}`);
+    assert.deepEqual(r.doc, pelaRest.doc, nome);
+    assert.ok(r.avisos.some((a) => /GraphQL falhou.*li pela REST/.test(a)), nome);
+    const antes = consultas;
+    await fonte.ler({ completo: true });
+    assert.equal(consultas, antes, `${nome}: a GraphQL não é tentada de novo`);
+  }
+});
+
+test('fonte ao vivo pela GraphQL: sem conexão não troca para a REST', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const { fetchFn: rest, pedidos } = githubFalso();
+  const fetchFn = async (url, op) => { if (url.endsWith('/graphql')) throw new TypeError('offline'); return rest(url, op); };
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true, esperaRede: 1 }).ler();
+  assert.ok(!r.avisos?.some((a) => /li pela REST/.test(a)));
+  assert.ok(!pedidos.some((p) => /\/demo\/issues\/comments/.test(p)), 'a REST não foi tentada');
+});
+
+test('fonte ao vivo: esquecer() tira da memória tudo o que iria para o cache do aparelho', async () => {
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: githubFalso().fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') });
+  assert.equal((await fonte.ler()).ok, true);
+  assert.ok(fonte.exportarCache().length > 0);
+  fonte.esquecer();
+  assert.deepEqual(fonte.exportarCache(), []);
 });
 
 test('fonte ao vivo: carregamento progressivo avisa a lista de projetos e cada projeto que chega', async () => {

@@ -74,3 +74,18 @@ test('enxugar: tira URLs da API e objetos de repositório, mantém html_url, iss
   assert.ok(enxugar(pr).pull_request); // "é PR" continua verdadeiro
   assert.equal(enxugar(null), null);
 });
+
+test('cache no aparelho: vencido ou de outra configuração é apagado ao ser lido', async () => {
+  let agora = 1_000;
+  const idb = idbFalso();
+  const cache = criarCacheGuardado({ idb, agora: () => agora });
+  const id = identidadeDoCache({ dono: 'airbruno', repos: '' });
+  await cache.gravar(id, [['https://api.github.com/x', { etag: '"a"', dados: [1], link: '' }]]);
+  agora += VALIDADE_CACHE_MS;
+  assert.equal(await cache.ler(id), null);
+  assert.equal(idb.lojas.size, 0); // não fica no aparelho
+  agora = 1_000;
+  await cache.gravar(id, [['https://api.github.com/x', { etag: '"a"', dados: [1], link: '' }]]);
+  assert.equal(await cache.ler(identidadeDoCache({ dono: 'outro', repos: '' })), null);
+  assert.equal(idb.lojas.size, 0);
+});
