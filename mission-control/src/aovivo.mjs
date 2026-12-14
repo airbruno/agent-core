@@ -108,6 +108,11 @@ export async function lerCanal(gh, projeto, agora, cache) {
   return { numero: cache.numero, comentarios };
 }
 
+// As sessões que a tela de agentes mostra: as encerradas e as sem sinal ficam de fora (o log de eventos ainda avisa das sem sinal).
+export function sessoesNaTela(sessoes) {
+  return sessoes.filter((s) => s.situacao !== 'encerrada' && s.situacao !== 'sem-sinal');
+}
+
 // Resumo para o cabeçalho da seção e para o selo: quantas sessões em cada situação.
 export function contarSessoes(sessoes) {
   const n = { rodando: 0, 'esperando-voce': 0, 'sem-sinal': 0, ocioso: 0, encerrada: 0, agentes: 0 };

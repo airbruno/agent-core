@@ -478,7 +478,7 @@ test('canal ao vivo: valida o comentário campo a campo', async () => {
 });
 
 test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositório público', async () => {
-  const { sessoesDoCanal, ordenarSessoes, contarSessoes } = await import('../src/aovivo.mjs');
+  const { sessoesDoCanal, ordenarSessoes, contarSessoes, sessoesNaTela } = await import('../src/aovivo.mjs');
   const agora = Date.parse('2026-12-04T12:00:00Z');
   const c = (estado, login = 'agentes', associacao = 'COLLABORATOR') => ({ body: corpoAoVivo(estado), user: { login }, author_association: associacao,
     html_url: 'https://github.com/airbruno/demo/issues/9#issuecomment-1' });
@@ -493,6 +493,9 @@ test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositór
   assert.deepEqual(sessoes.map((s) => [s.sessao, s.situacao]), [['perm', 'esperando-voce'], ['viva', 'rodando'], ['velha', 'sem-sinal']]);
   assert.equal(sessoes[1].linkFeature, 'https://github.com/airbruno/demo/issues/2');
   assert.equal(contarSessoes(sessoes).agentes, 2);
+  // A tela de agentes não mostra a sessão sem sinal nem a encerrada.
+  const encerrada = { ...sessoes[1], sessao: 'fim', situacao: 'encerrada' };
+  assert.deepEqual(sessoesNaTela([...sessoes, encerrada]).map((s) => s.sessao), ['perm', 'viva']);
   // Link de outro repositório não vai para a tela.
   const fora = sessoesDoCanal([{ ...lista[3], html_url: 'https://evil.example/x' }], { projeto: 'demo', repo: 'airbruno/demo', agora });
   assert.equal(fora[0].link, null);

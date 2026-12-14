@@ -3,7 +3,7 @@
 // quando o projeto chega; os indicadores gerais, quando chega o último.
 import { Suspense } from 'react';
 import {
-  calcularTendencia, estadoDosProjetos, formatarValor, incidentesResolvidos, nomeDoAgente, paginasAbertas, perguntaDoIncidente,
+  calcularTendencia, estadoDosProjetos, formatarValor, incidentesResolvidos, nomeDoAgente, paginasAbertas, perguntaDoIncidente, sessoesNaTela,
   type Doc, type Incidente, type Sessao,
 } from '../logica';
 import { usePainel } from '../painel';
@@ -107,11 +107,11 @@ function PilulaDoProjeto({ doc, id }: { doc: Doc | null; id: string }) {
 
 // ---------- Agentes agora ----------
 
-const ROTULO_SITUACAO: Record<string, string> = { rodando: 'rodando', 'esperando-voce': 'esperando você', 'sem-sinal': 'sem sinal', ocioso: 'ocioso' };
+const ROTULO_SITUACAO: Record<string, string> = { rodando: 'rodando', 'esperando-voce': 'esperando você', ocioso: 'ocioso' };
 
 function AgentesAgora() {
   const { aoVivo, exemplo, doc } = usePainel();
-  const ativas = aoVivo.filter((s) => s.situacao !== 'encerrada');
+  const ativas = sessoesNaTela(aoVivo);
   if (!doc && !ativas.length) return <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2.5"><Esqueleto className="h-[120px]" rotulo="lendo o canal ao vivo" /></div>;
   if (!ativas.length) {
     return (
