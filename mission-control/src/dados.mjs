@@ -281,8 +281,11 @@ function validarEscopo(e, onde, erro) {
       for (const campo of ['p90', 'anterior']) {
         if (m[campo] !== undefined && m[campo] !== null && !ehNumero(m[campo])) erro(`${onde}.metricas.${g.id}[${i}]: ${campo} deve ser número ou null.`);
       }
-      if (m.serie !== undefined && !(Array.isArray(m.serie) && m.serie.length <= 31 && m.serie.every((v) => v === null || ehNumero(v)))) {
-        erro(`${onde}.metricas.${g.id}[${i}]: serie inválida.`);
+      for (const campo of ['serie', 'serieP90']) {
+        const v = m[campo];
+        if (v !== undefined && v !== null && !(Array.isArray(v) && v.length <= 31 && v.every((x) => x === null || ehNumero(x)))) {
+          erro(`${onde}.metricas.${g.id}[${i}]: ${campo} inválida.`);
+        }
       }
       if (m.n !== undefined && !ehNumero(m.n)) erro(`${onde}.metricas.${g.id}[${i}]: n deve ser número.`);
       if (m.itens !== undefined && !(Array.isArray(m.itens) && m.itens.every((d) => ehObjeto(d) && ehTexto(d.rotulo) && ehTexto(d.link)))) {

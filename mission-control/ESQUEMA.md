@@ -61,6 +61,7 @@ Cada métrica:
 | `p90` | número ou `null`, opcional | Percentil 90, só nas métricas de tempo; mesma unidade de `valor`. |
 | `anterior` | número ou `null`, opcional | O `valor` dos 7 dias anteriores. Ausente nas métricas de estado de agora. |
 | `serie` | lista de números ou `null`, opcional | O valor de cada trecho da janela, do mais antigo ao mais novo: 7 dias na janela de 7; 10 trechos de 3 dias na de 30. Ausente nas métricas de estado de agora. |
+| `serieP90` | lista de números ou `null`, opcional | O `p90` de cada trecho da janela, nos mesmos trechos de `serie` (que nas métricas de tempo é o p50). Só nas métricas de tempo com `p90`; `null` no trecho sem dados. |
 | `n` | número, opcional | Tamanho da amostra: quantos itens entraram na conta. Com `n` abaixo de 5, o painel mostra a variação sem cor e avisa "amostra pequena". |
 | `itens` | lista, opcional | `[{"rotulo": "…", "link": "…"}]`, no máximo 20: os itens que compõem o número (PRs, issues, execuções), para o detalhamento. |
 | `nota` | texto, opcional | Linha de apoio do cartão. |
