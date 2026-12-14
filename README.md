@@ -8,7 +8,7 @@ O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de i
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `docs/` | O `CONTRATO.md`, o `PLANO.md` e o `MANAGED-AGENTS.md` (avaliação do Claude Managed Agents como hub; só o despachante foi adotado). |
+| `docs/` | O `CONTRATO.md`, o `PLANO.md` e o `MANAGED-AGENTS.md` (avaliação do Claude Managed Agents como hub; só o despachante foi adotado). Em `docs/agents/`, a configuração das skills do Matt Pocock (plugin em `.claude/settings.json`) para este repositório. |
 | `fichas/` | As nove fichas neutras dos agentes e o `ESQUEMA.md`, que define o formato delas. |
 | `contratos/` | Os formatos de entrada e de saída: issue mãe, sub-issue, resultado e devolução ao dono do projeto. |
 | `adaptadores/claude-code/` | O adaptador do Claude Code: o script gerador, a tabela de tradução, o gancho de bloqueio, o validador de veredito, o `/diagnostico` e o script da consolidação semanal. |
