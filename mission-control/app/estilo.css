@@ -1,0 +1,76 @@
+/* Mission Control · Console SRE, em Tailwind. Visual de plantão inspirado no painel do workshop
+   "Ship your first managed agent" (anthropics/cwc-workshops, Apache-2.0): fundo escuro,
+   monoespaçada, alertas que pulsam, faixas de investigação lado a lado.
+   Fontes locais (a CSP não deixa buscar fontes de fora). */
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fontes/space-grotesk.woff2') format('woff2');
+  font-weight: 500 700;
+  font-display: swap;
+}
+
+@theme {
+  --color-fundo: #0b0e14;
+  --color-superficie: #11151c;
+  --color-superficie-2: #1a1f29;
+  --color-texto: #c9d1d9;
+  --color-forte: #f0f3f6;
+  --color-apagado: #8b949e;
+  --color-critico: #ff5c5c;
+  --color-alerta: #ffb454;
+  --color-bom: #7fd962;
+  --color-destaque: #39bae6;
+  --color-borda: #1e2530;
+  --color-borda-forte: #2d3644;
+  --color-codigo: #0d1117;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --font-titulo: 'Space Grotesk', system-ui, sans-serif;
+  --animate-pulso: pulso 2.4s ease-in-out infinite;
+  --animate-pisca: pisca 1.2s ease-in-out infinite;
+  --animate-brilho: brilho 1.4s ease-in-out infinite;
+
+  @keyframes pulso {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(255 92 92 / 0.25); }
+    50% { box-shadow: 0 0 24px 2px rgb(255 92 92 / 0.18); }
+  }
+  @keyframes pisca { 50% { opacity: 0.35; } }
+  @keyframes brilho { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.9; } }
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { @apply bg-fundo text-texto font-mono text-[13px] leading-normal; }
+  body { min-height: 100vh; padding-bottom: env(safe-area-inset-bottom); }
+  /* grão de varredura, como no painel original */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgb(255 255 255 / 0.012) 0, rgb(255 255 255 / 0.012) 1px, transparent 1px, transparent 3px);
+  }
+  a { @apply text-destaque; }
+  :is(a, button, select, input, textarea, summary):focus-visible { @apply outline-2 outline-offset-2 outline-destaque; }
+  h1, h2, h3, h4 { @apply font-titulo tracking-[0.03em] uppercase text-forte; }
+  select, input, textarea { @apply bg-superficie text-texto border border-borda-forte rounded px-2 py-1.5 min-h-9 max-w-full; font: inherit; }
+  hr { @apply border-0 border-t border-borda my-4; }
+  button:disabled { @apply opacity-50 cursor-default; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+}
+
+@layer components {
+  .botao, .botao-sec, .botao-perigo { @apply inline-flex items-center justify-center rounded px-3 py-1.5 min-h-9 cursor-pointer no-underline; font: inherit; }
+  .botao { @apply bg-destaque text-fundo border border-destaque font-semibold; }
+  .botao-sec { @apply bg-superficie text-texto border border-borda-forte hover:border-destaque; }
+  .botao-perigo { @apply bg-transparent text-critico border border-critico; }
+  .pill { @apply inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-[0.06em] border border-current mr-1 my-0.5; }
+  .chip { @apply text-[10.5px] px-1.5 py-px rounded-[3px] bg-superficie-2 border border-borda-forte text-texto; }
+  .dot { @apply inline-block size-2 rounded-full bg-apagado flex-none; }
+  .cartao { @apply bg-superficie border border-borda rounded; }
+  .rotulo-kpi { @apply text-[11px] text-apagado tracking-[0.1em]; }
+  .subtitulo { @apply font-titulo uppercase tracking-[0.03em] text-sm mt-6 mb-2.5 text-texto; }
+  .titulo-vista { @apply font-titulo uppercase tracking-[0.03em] text-[22px] mt-1 mb-3 text-forte; }
+  .legenda-vista { @apply text-apagado my-1 mb-3; }
+  .bloco-codigo { @apply bg-codigo border border-borda rounded px-3 py-2.5 overflow-auto text-xs leading-[1.55] whitespace-pre; }
+  /* Esqueleto: o contêiner em carregamento, enquanto o React espera o dado (Suspense). */
+  .esqueleto { @apply bg-superficie-2 rounded motion-safe:animate-brilho; }
+}

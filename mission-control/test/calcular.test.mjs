@@ -250,6 +250,10 @@ test('v2 tendência: período anterior e série diária só nas métricas por ev
   assert.equal(dia.serie.length, 7);
   assert.equal(dia.anterior, 0.1);                       // 1 PR em 7 dias
   assert.equal(metrica(doc, 'teste', null, 'autonomia').serie, undefined);   // estado de agora: sem série
+  assert.equal(dia.serieP90, undefined);                 // contagem: sem p90
+  const ciclo = metrica(doc, 'teste', null, 'ciclo-tarefa');
+  assert.equal(ciclo.serieP90.length, ciclo.serie.length); // tempo: p50 (serie) e p90 por trecho
+  ciclo.serieP90.forEach((v, k) => { if (v !== null) assert.ok(v >= ciclo.serie[k]); });
   assert.equal(metrica(doc, 'teste', null, 'tarefas-bloqueadas').anterior, undefined);
   assert.deepEqual(validar(doc), []);
 });

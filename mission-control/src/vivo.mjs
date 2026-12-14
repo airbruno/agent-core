@@ -22,6 +22,12 @@ const VAULT_MS = 10 * 60_000;       // as notas do vault mudam devagar
 const RE_REPO = /^(?!\.{1,2}$)[\w.-]+$/;
 export const PERIODOS = [7, 30];
 
+// Chama o aviso de quem lê sem deixar um erro dele derrubar a leitura.
+function avisar(fn, valor) {
+  if (typeof fn !== 'function') return;
+  try { fn(valor); } catch { /* o erro é da tela, não da leitura */ }
+}
+
 export function listaDeRepos(texto) {
   return String(texto ?? '').split(/[\s,]+/).map((r) => r.trim()).filter(Boolean);
 }
@@ -35,10 +41,14 @@ function desdeDe(agora, dias) {
 
 // Uma fonte guarda o cliente (com os ETags), a lista de projetos e a última leitura de cada um.
 // `dias`: janela (7 ou 30). `bots`, `ciExterno` e `vault`: configurações do aparelho (ver coletar.mjs).
-export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = () => new Date(), dias = DIAS_PERIODO, bots = [], ciExterno = [], vault = null, tempoLimite }) {
-  const gh = criarGitHub({ token, fetchFn, agora: () => agora().getTime(), ...(tempoLimite ? { tempoLimite } : {}) });
+export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = () => new Date(), dias = DIAS_PERIODO, bots = [], ciExterno = [], vault = null, tempoLimite, esperaRede, graphql = false }) {
+  const gh = criarGitHub({ token, fetchFn, enxugado: true, agora: () => agora().getTime(), ...(tempoLimite ? { tempoLimite } : {}), ...(esperaRede !== undefined ? { esperaRede } : {}) });
   const janela = PERIODOS.includes(dias) ? dias : DIAS_PERIODO;
   let projetos = null;
+  // Experimental. A GraphQL não tem ETag: ela só lê o projeto que ainda não tem nada no cache (a primeira
+  // leitura no aparelho), e a REST, com 304, segue dali. Desliga sozinha na primeira falha que não é de rede.
+  let usarGraphql = graphql === true;
+  const lidosPelaGraphql = new Set(); // depois de uma leitura pela GraphQL, a seguinte é pela REST, que enche o cache
   let avisosDescoberta = [];
   let descobertoEm = 0;
   const lidos = new Map();   // repo -> { bruto, assinatura, lidoEm, desde }
@@ -59,13 +69,20 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
     if (guardado && !completo && guardado.assinatura === assinatura && guardado.desde === desde.getTime() && t.getTime() - guardado.lidoEm < validade) {
       return { bruto: guardado.bruto, pulado: true };
     }
-    const bruto = await coletarProjeto(gh, p, desde, inicioAnterior, dono, { bots });
+    // A lista de issues da leitura completa (a sonda, com per_page=3, não conta).
+    const pelaGraphql = usarGraphql && !lidosPelaGraphql.has(p.repo) && !gh.temCache(`${gh.api}/repos/${p.repo}/issues?per_page=100`);
+    const bruto = await coletarProjeto(gh, p, desde, inicioAnterior, dono, { bots, graphql: pelaGraphql });
+    if (bruto.graphqlFalhou) usarGraphql = false;
+    else if (pelaGraphql) lidosPelaGraphql.add(p.repo);
     lidos.set(p.repo, { bruto, assinatura, lidoEm: t.getTime(), desde: desde.getTime() });
     return { bruto, pulado: false };
   }
 
   // `completo`: ignora as sondas e relê tudo (o botão "Atualizar").
-  async function ler({ completo = false } = {}) {
+  // Carregamento progressivo: `aoDescobrir(ids)` recebe os projetos assim que a lista é conhecida, e
+  // `aoProjeto({ id, doc, pendentes })` é chamado quando cada projeto chega, com um documento parcial
+  // (só os projetos lidos até ali) e os ids que ainda faltam. Um erro nos avisos não atrapalha a leitura.
+  async function ler({ completo = false, aoDescobrir = null, aoProjeto = null } = {}) {
     if (!RE_REPO.test(dono ?? '') || repos.some((r) => !RE_REPO.test(r))) {
       return { ok: false, erro: 'caminho', mensagem: 'Dono ou repositório inválido. Confira as configurações.' };
     }
@@ -84,12 +101,40 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         return { ok: false, erro: 'caminho', mensagem: `Nenhum repositório de ${dono} com config.md e versao-agent-core. Confira o dono, a lista de repositórios e o acesso do token.` };
       }
       const desde = desdeDe(t, janela);
+      avisar(aoDescobrir, projetos.map((p) => p.id));
       const inicioAnterior = new Date(t.getTime() - 2 * janela * 86_400_000); // as execuções de CI valem desde o período anterior
       const avisos = [...avisosDescoberta];
+      // O vault depende só do config.md (já lido): vai junto com os projetos. Falha de rede nele não derruba a leitura.
+      const repoDoVault = projetos[0].cfg['repositorio-de-conhecimento'] || null;
+      const vaultValido = notasGuardadas && !completo && notasGuardadas.repo === repoDoVault && notasGuardadas.desde === desde.getTime()
+        && t.getTime() - notasGuardadas.lidoEm < VAULT_MS;
+      const leituraVault = vaultValido ? null : coletarVault(gh, dono, desde, repoDoVault).then(
+        (notas) => { notasGuardadas = { notas, lidoEm: t.getTime(), repo: repoDoVault, desde: desde.getTime() }; },
+        (e) => {
+          if (e instanceof ErroGitHub && (e.codigo === 'token' || e.codigo === 'caminho')) { notasGuardadas = { notas: [], lidoEm: t.getTime(), repo: repoDoVault, desde: desde.getTime() }; return; }
+          if (e instanceof ErroGitHub && e.codigo === 'limite') throw e;
+          avisos.push('Notas do vault: não consegui ler agora; usando a leitura anterior.');
+          notasGuardadas ??= { notas: [], lidoEm: 0, repo: repoDoVault, desde: desde.getTime() };
+        });
       // Um projeto que falha não derruba os outros; limite e token valem para todos.
-      const resultados = await Promise.allSettled(projetos.map((p) => lerProjeto(p, t, desde, inicioAnterior, completo)));
+      const chegados = new Map(); // índice -> bruto, para os documentos parciais
+      const parcial = (i, bruto) => {
+        if (!aoProjeto) return;
+        chegados.set(i, bruto);
+        const pendentes = projetos.filter((_, k) => !chegados.has(k)).map((p) => p.id);
+        try {
+          const lista = projetos.map((_, k) => chegados.get(k)).filter(Boolean);
+          const { doc } = montar(lista, notasGuardadas?.notas ?? [], t, t, dono, { dias: janela });
+          avisar(aoProjeto, { id: projetos[i].id, doc, pendentes });
+        } catch { avisar(aoProjeto, { id: projetos[i].id, doc: null, pendentes }); }
+      };
+      const lerUm = (p, i) => lerProjeto(p, t, desde, inicioAnterior, completo).then(
+        (v) => { parcial(i, v.bruto); return v; },
+        (e) => { const velho = lidos.get(p.repo); parcial(i, velho && velho.desde === desde.getTime() ? velho.bruto : null); throw e; });
+      const [resultados] = await Promise.all([Promise.allSettled(projetos.map(lerUm)), leituraVault]);
       const brutos = [];
       const pulados = new Set();
+      const falhos = new Set();
       resultados.forEach((l, i) => {
         if (l.status === 'fulfilled') {
           brutos.push(l.value.bruto);
@@ -98,23 +143,21 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
         }
         const e = l.reason;
         if (e instanceof ErroGitHub && (e.codigo === 'limite' || e.codigo === 'token')) throw e;
+        // Conexão ruim: vale a última leitura boa deste projeto, se a janela é a mesma.
+        const velho = lidos.get(projetos[i].repo);
+        falhos.add(projetos[i].repo.toLowerCase()); // os ETags dele continuam valendo para a próxima tentativa
+        if (velho && velho.desde === desde.getTime()) {
+          brutos.push(velho.bruto);
+          avisos.push(`${projetos[i].repo}: não consegui ler agora; mostrando a leitura de ${new Date(velho.lidoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`);
+          return;
+        }
         avisos.push(`${projetos[i].repo}: não consegui ler agora (${e instanceof ErroGitHub ? e.message : 'resposta inesperada'}).`);
       });
       if (!brutos.length) throw new ErroGitHub('rede', 'Nenhum projeto pôde ser lido agora.');
 
-      const repoDoVault = brutos[0].cfg['repositorio-de-conhecimento'] || null;
-      const vaultValido = notasGuardadas && !completo && notasGuardadas.repo === repoDoVault && notasGuardadas.desde === desde.getTime()
-        && t.getTime() - notasGuardadas.lidoEm < VAULT_MS;
-      if (!vaultValido) {
-        const notas = await coletarVault(gh, dono, desde, repoDoVault).catch((e) => {
-          if (e instanceof ErroGitHub && (e.codigo === 'token' || e.codigo === 'caminho')) return []; // vault fora do alcance do token: só as notas ficam sem dados
-          throw e;
-        });
-        notasGuardadas = { notas, lidoEm: t.getTime(), repo: repoDoVault, desde: desde.getTime() };
-      }
 
       // O que foi pulado de propósito continua no cache de ETags.
-      const prefixos = [...pulados].map((r) => `${gh.api}/repos/${r}/`.toLowerCase());
+      const prefixos = [...pulados, ...falhos].map((r) => `${gh.api}/repos/${r}/`.toLowerCase());
       if (vaultValido) prefixos.push(`${gh.api}/repos/${(repoDoVault || `${dono}/knowledge-vault`)}/`.toLowerCase());
       const encerrar = () => gh.encerrarCiclo((url) => doCanal(url) || prefixos.some((p) => url.toLowerCase().startsWith(p)));
       const uso = () => ({ ...gh.estado, ciclo: { requisicoes: gh.estado.requisicoes - antes.requisicoes, semCusto: gh.estado.reaproveitadas - antes.reaproveitadas,
@@ -170,5 +213,8 @@ export function criarFonte({ token, dono, repos = [], fetchFn = fetch, agora = (
     esquecer: () => { gh.esquecer(); projetos = null; lidos.clear(); notasGuardadas = null; ultimo = null; canais.clear(); },
     abortar: () => gh.abortar(),
     estado: gh.estado,
+    get versaoCache() { return gh.versaoCache; },
+    exportarCache: () => gh.exportarCache(),
+    importarCache: (entradas) => gh.importarCache(entradas),
   };
 }

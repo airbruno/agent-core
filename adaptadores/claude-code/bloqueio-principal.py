@@ -273,7 +273,9 @@ def repositorio_da_pasta(cwd, rodar=None, ambiente=None):
     for linha in remotos[1].splitlines():
         partes = linha.split()
         if len(partes) >= 2 and re.search(r"github\.com[:/]", partes[1]):
-            m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+            # O checkout do GitHub Actions grava o token no endereço (https://x-access-token:<token>@github.com/...):
+            # a parte antes do @ é só credencial, e o host continua sendo o github.com.
+            m = re.fullmatch(r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
                              r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", partes[1])
             do_github.setdefault(partes[0], set()).add(m.group(1).lower() if m else None)
     if len(do_github) != 1:

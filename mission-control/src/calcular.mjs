@@ -557,6 +557,8 @@ export function calcularComTendencia(projetos, notasVault, inicio, fim, dono, ge
       const em = (g) => g[grupo].find((x) => x.id === m.id);
       m.anterior = em(anterior)?.valor ?? null;
       m.serie = diarias.map((d) => em(d)?.valor ?? null);
+      // Nas métricas de tempo, o p90 de cada trecho também (o p50 é a própria `serie`).
+      if (m.p90 !== undefined) m.serieP90 = diarias.map((d) => em(d)?.p90 ?? null);
     }
   }
   return atual;
