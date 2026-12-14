@@ -34,6 +34,7 @@ export type Fonte = {
   ler: (op?: { completo?: boolean; aoDescobrir?: (ids: string[]) => void; aoProjeto?: (c: Chegada) => void }) => Promise<Leitura>;
   lerAoVivo: () => Promise<{ ok: boolean; sessoes?: Sessao[] }>;
   abortar: () => void;
+  esquecer: () => void;
   versaoCache: number;
   exportarCache: () => unknown;
   importarCache: (e: unknown) => void;

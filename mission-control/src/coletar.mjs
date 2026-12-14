@@ -113,7 +113,8 @@ export function confiavel(publico, dono, usuario, associacao, bots = []) {
 const minusculo = (t) => (t ?? '').toLowerCase();
 
 // `graphql`: lê as issues, os PRs, os comentários, as atribuições e os reviews pela GraphQL (experimental).
-// Se ela falhar por qualquer motivo que não seja a rede, o projeto é lido pela REST e o resultado traz
+// Se ela falhar por qualquer motivo (HTTP de erro, tempo limite, resposta recusada) que não seja a falta
+// de conexão ou a leitura largada por abortar(), o projeto é lido pela REST e o resultado traz
 // `graphqlFalhou`, para a fonte parar de tentar.
 export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, dono = null, { bots: listaBots = [], graphql = false } = {}) {
   const { repo } = projeto;
@@ -146,7 +147,8 @@ export async function coletarProjeto(gh, projeto, desde, inicioPeriodo = desde, 
     try {
       pelaGraphql = await listasPorGraphql(gh, repo, desde);
     } catch (e) {
-      if (e instanceof ErroGitHub && e.codigo === 'rede') throw e; // a REST também cairia: vale a leitura anterior
+      // Sem conexão a REST também cairia, e a leitura largada não deve seguir: vale a leitura anterior.
+      if (e instanceof ErroGitHub && (e.semConexao || e.abortado)) throw e;
       graphqlFalhou = e instanceof ErroGitHub ? e.message : 'resposta inesperada';
       avisos.push(`${repo}: a leitura pela GraphQL falhou (${graphqlFalhou}); li pela REST.`);
     }

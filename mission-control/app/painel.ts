@@ -124,9 +124,11 @@ const cacheGuardado = criarCacheGuardado();
 let cacheTentado = false;
 let cacheVersaoGuardada = -1;
 let cacheGuardadoEm = 0;
+// Depois de um 401 nada é regravado no aparelho até uma leitura dar certo de novo ou a fonte mudar.
+let cacheBloqueado = false;
 const identidadeAtual = () => identidadeDoCache({ dono: dono(), repos: guardado(CHAVES.repos) ?? '' });
 export function guardarCache({ agora = false } = {}) {
-  if (!fonte || !cacheTentado || fonte.versaoCache === cacheVersaoGuardada) return;
+  if (!fonte || !cacheTentado || cacheBloqueado || fonte.versaoCache === cacheVersaoGuardada) return;
   if (!agora && Date.now() - cacheGuardadoEm < 60_000) return;
   cacheVersaoGuardada = fonte.versaoCache;
   cacheGuardadoEm = Date.now();
@@ -139,6 +141,7 @@ export function novaFonte() {
   geracao += 1;
   lendoAgora = null; // a leitura da fonte antiga termina sozinha e não entra (ver `geracao`)
   cacheTentado = false;
+  cacheBloqueado = false;
   cacheVersaoGuardada = -1;
   cacheGuardadoEm = 0;
   const token = guardado(CHAVES.token);
@@ -188,7 +191,10 @@ async function lerUmaVez(completo: boolean) {
     });
     if (minha !== geracao) return;
     if (r.ok && r.doc) { doc = r.doc; avisos = r.avisos ?? []; } else erro = r.mensagem ?? 'Leitura falhou.';
-    if (r.recusado) { cacheGuardado.apagar(); cacheVersaoGuardada = -1; }
+    // 401: o token foi revogado ou venceu. Sai do aparelho (IndexedDB) e da memória, e nada volta a ser
+    // gravado (a aba oculta chama guardarCache) até o token valer de novo.
+    if (r.recusado) { cacheBloqueado = true; f.esquecer(); cacheGuardado.apagar(); }
+    else if (r.ok) cacheBloqueado = false;
   } else {
     const r = await lerExemplo('./exemplo/metricas.json');
     if (minha !== geracao) return;
