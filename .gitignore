@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 avaliacoes/resultados/
+mission-control/node_modules/
+mission-control/dist/

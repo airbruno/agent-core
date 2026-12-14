@@ -25,9 +25,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      - name: Instalar as dependências do build
+        working-directory: mission-control
+        run: npm ci --ignore-scripts
       - name: Testes da lógica
         working-directory: mission-control
         run: node --test
+      - name: Tipos e build
+        working-directory: mission-control
+        run: npm run build
 
   publicar:
     needs: testar
@@ -47,18 +53,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Montar o site sem os testes
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Montar o site (build do Vite; o sw.js ganha a versão do commit)
+        working-directory: mission-control
         run: |
-          mkdir _site
-          cp -R mission-control/. _site/
-          rm -rf _site/test _site/ESQUEMA.md
-          sed -i "s/const VERSAO = 'mc-dev';/const VERSAO = 'mc-${GITHUB_SHA::12}';/" _site/sw.js
-          grep -q "mc-${GITHUB_SHA::12}" _site/sw.js
-          sed -i "s/const VERSAO = 'sre-dev';/const VERSAO = 'sre-${GITHUB_SHA::12}';/" _site/sre/sw.js
-          grep -q "sre-${GITHUB_SHA::12}" _site/sre/sw.js
+          npm ci --ignore-scripts
+          npm run build
+          grep -q "mc-${GITHUB_SHA::12}" dist/sw.js
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: _site
+          path: mission-control/dist
       - id: deploy
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
