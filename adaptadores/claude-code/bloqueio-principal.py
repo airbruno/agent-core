@@ -8,17 +8,17 @@ Bloqueia, em qualquer sessão ou subagente do projeto:
 - o merge e a escrita na principal pela API do GitHub (REST e GraphQL), pelo
   gh, pelo curl, por um interpretador ou pelas ferramentas MCP;
 - a troca da base de um PR para a principal;
-- a remoção ou a edição das etiquetas de risco (nome com "risco" ou "segurar");
+- a remoção ou a edição das etiquetas que seguram o merge (nome com "risco", "segurar" ou "sensivel");
 - o token do GitHub nas mãos de outro programa (gh auth token e afins);
 - a gravação do próprio gancho, do .claude/settings*.json, do .git do projeto e dos perfis do shell;
 - todo gh pr merge sem -R <dono>/<repo>.
 
 Libera uma coisa só: o merge automático do PR final, na forma exata
-`gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, quando o risco.py dá
+`gh pr merge <n> -R <dono>/<repo> --squash --match-head-commit <sha>`, quando o topicos.py dá
 todos os gates verdes com os dados lidos da API do GitHub e o config.md da
 principal no remoto (seção "Merge automático" do contrato). Qualquer falha ao
 ler nega. Fora isso, só restringe. Na dúvida (comando que não dá para
-ler e parece merge, escrita na principal ou mexida em etiqueta de risco),
+ler e parece merge, escrita na principal ou mexida em etiqueta que segura o merge),
 bloqueia. Protege contra erro e contra os caminhos óbvios; não é uma fronteira
 de segurança contra um agente determinado: a proteção de branch no GitHub
 continua sendo a barreira definitiva.
@@ -273,7 +273,9 @@ def repositorio_da_pasta(cwd, rodar=None, ambiente=None):
     for linha in remotos[1].splitlines():
         partes = linha.split()
         if len(partes) >= 2 and re.search(r"github\.com[:/]", partes[1]):
-            m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+            # O checkout do GitHub Actions grava o token no endereço (https://x-access-token:<token>@github.com/...):
+            # a parte antes do @ é só credencial, e o host continua sendo o github.com.
+            m = re.fullmatch(r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
                              r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", partes[1])
             do_github.setdefault(partes[0], set()).add(m.group(1).lower() if m else None)
     if len(do_github) != 1:
@@ -389,8 +391,9 @@ def _so_expansao(texto):
 
 
 def de_risco(etiqueta):
+    """Etiqueta que segura o merge automático e só o dono tira: nome com "risco", "segurar" ou "sensivel"."""
     e = etiqueta.lower()
-    return "risco" in e or "segurar" in e
+    return "risco" in e or "segurar" in e or "sensivel" in e or "sensível" in e
 
 
 def _sem_prefixo_de_ref(nome):
@@ -791,7 +794,7 @@ class Contexto:
 # Merge automático do PR final --------------------------------------------------------
 #
 # O único caminho que libera. Isolado do resto do gancho: recebe o número do PR e o sha do comando, lê tudo da
-# API do GitHub (só GET, paginado inteiro) e do config.md da principal no remoto, e decide pelo risco.py.
+# API do GitHub (só GET, paginado inteiro) e do config.md da principal no remoto, e decide pelo topicos.py.
 # Qualquer erro, dado ausente, página que falha ou estouro do orçamento nega.
 
 
@@ -842,12 +845,12 @@ def _data(texto):
 
 
 class MergeAutomatico:
-    def __init__(self, principal, resolver_api, agora=None, carregar_risco=None):
+    def __init__(self, principal, resolver_api, agora=None, carregar_topicos=None):
         self.principal = principal
         self.resolver_api = resolver_api
         self.agora = agora or (lambda: datetime.now(timezone.utc))
-        self.carregar_risco = carregar_risco or (
-            lambda: _carregar_modulo("agent_core_risco", ["risco.py", "agent-core-risco.py"]))
+        self.carregar_topicos = carregar_topicos or (
+            lambda: _carregar_modulo("agent_core_topicos", ["topicos.py", "agent-core-topicos.py"]))
         self.chamadas = 0
         self.fim = None
 
@@ -919,7 +922,7 @@ class MergeAutomatico:
         head, base = pr.get("head") or {}, pr.get("base") or {}
         if base.get("ref") != self.principal:
             raise NaoEPrFinal()
-        risco = self.carregar_risco()
+        topicos = self.carregar_topicos()
 
         # 2. O config.md da principal, no remoto. Sem switch ligado, nada mais é lido.
         conteudo = self._objeto(f"{r}/contents/config.md?ref={quote(self.principal, safe='')}")
@@ -927,11 +930,11 @@ class MergeAutomatico:
             raise NegaMerge("config.md da principal ilegível")
         config = base64.b64decode(conteudo["content"], validate=False).decode("utf-8")
         try:
-            cfg = risco.gerar.ler_config_texto(config)
-        except risco.gerar.ErroGerador as erro:
+            cfg = topicos.gerar.ler_config_texto(config)
+        except topicos.gerar.ErroGerador as erro:
             raise NegaMerge(f"config.md da principal ilegível ({erro})")
-        if "sim" not in (cfg.get("auto-merge-baixo"), cfg.get("auto-merge-medio")):
-            raise NegaMerge("nenhum switch de merge automático ligado no config.md da principal")
+        if cfg.get("auto-merge") not in ("texto", "sim"):
+            raise NegaMerge("merge automático desligado no config.md da principal (auto-merge: texto ou sim)")
 
         # 3. O PR aberto, o sha do comando e a issue mãe (linha "Issue mãe: #N" no corpo do PR final).
         if pr.get("state") != "open" or pr.get("merged") is not False or pr.get("draft") is not False:
@@ -996,7 +999,7 @@ class MergeAutomatico:
                        and re.search(rf"#{mae}\b", i.get("body") or "")]
 
         # Registro do plano: o dono aprova o plano no chat; o orquestrador registra na issue mãe, pela conta dos
-        # agentes, um comentário "Registro do plano" com Branch da feature, Risco e Jurídico. É âncora imutável (o
+        # agentes, um comentário "Registro do plano" com Branch da feature, Tópicos e Jurídico. É âncora imutável (o
         # gancho bloqueia editar e apagar comentário): editado, malformado, de outra branch ou ausente nega. Os
         # registros entram nas versões do plano junto do texto atual; vale o mais restritivo de todos.
         registros = []
@@ -1011,15 +1014,15 @@ class MergeAutomatico:
                 raise NegaMerge("registro do plano malformado (a primeira linha deve ser exatamente 'Registro do plano')")
             if editado(c):
                 raise NegaMerge("registro do plano editado")
-            campos = {k: risco._linhas(corpo, k) for k in ("Branch da feature", "Risco", "Jurídico")}
+            campos = {k: topicos._linhas(corpo, k) for k in ("Branch da feature", "Tópicos", "Jurídico")}
             if any(len(v) != 1 for v in campos.values()):
-                raise NegaMerge("registro do plano sem uma única linha Branch da feature, Risco e Jurídico")
+                raise NegaMerge("registro do plano sem uma única linha Branch da feature, Tópicos e Jurídico")
             if campos["Branch da feature"][0].strip("`").strip() != head.get("ref"):
                 raise NegaMerge("a branch do registro do plano não é a head do PR final")
             registros.append(corpo)
         if not registros:
             raise NegaMerge("a issue mãe não tem o registro do plano")
-        versoes = [issue.get("body") or ""] + registros  # um registro por último: o risco.py lê a branch nele
+        versoes = [issue.get("body") or ""] + registros  # um registro por último: o topicos.py lê a branch nele
 
         # 6. Etiquetas e eventos, check runs do commit atual e merges na principal nas últimas 24 horas.
         eventos = []
@@ -1059,12 +1062,14 @@ class MergeAutomatico:
             "merges_automaticos": merges,
             "agora": agora,
         }
-        resultado = risco.avaliar(dados)
-        if resultado.get("pode_mesclar") is True and not resultado.get("gates") and resultado.get("nivel") != risco.ALTO:
+        resultado = topicos.avaliar(dados)
+        if (resultado.get("pode_mesclar") is True and not resultado.get("gates")
+                and resultado.get("sensivel") is False and not resultado.get("topicos") and not resultado.get("travas")):
             return None
         gates = "; ".join(f"gate {n}: {', '.join(m)}" for n, m in resultado.get("gates", {}).items())
         motivos = "; ".join(resultado.get("motivos", [])[:5])
-        raise NegaMerge(f"nível {resultado.get('nivel')}" + (f" ({motivos})" if motivos else "")
+        tocados = ", ".join(resultado.get("topicos") or []) or "nenhum"
+        raise NegaMerge(f"tópicos: {tocados}" + (f" ({motivos})" if motivos else "")
                         + f", {gates or 'gates não conferidos'}")
 
 
@@ -1073,13 +1078,13 @@ class Avaliador:
                  resolver_push=destino_do_push, resolver_etiquetas=etiquetas_da_issue,
                  resolver_alias_git=alias_do_git, ler_arquivo=ler_arquivo, prazo_total=PRAZO_TOTAL,
                  podem_mesclar_pr_final=(), resolver_repo=repositorio_da_pasta, resolver_api=api_do_github,
-                 agora=None, carregar_risco=None, ambiente=None):
+                 agora=None, carregar_topicos=None, ambiente=None):
         self.principal = principal
         self.ambiente = os.environ if ambiente is None else ambiente
         self.podem_mesclar = set(podem_mesclar)
         self.podem_mesclar_pr_final = set(podem_mesclar_pr_final)
         self.resolver_repo = resolver_repo
-        self.merge_automatico = MergeAutomatico(principal, resolver_api, agora, carregar_risco)
+        self.merge_automatico = MergeAutomatico(principal, resolver_api, agora, carregar_topicos)
         self.resolver_base = resolver_base
         self.resolver_branch = resolver_branch
         self.resolver_push = resolver_push
@@ -1201,8 +1206,8 @@ class Avaliador:
             return "parece ler o token do GitHub"
         if re.search(r"mcp__", texto):
             return "parece chamar uma ferramenta MCP"
-        if re.search(r"risco|segurar", texto, re.I):
-            return "cita uma etiqueta de risco"
+        if re.search(r"risco|segurar|sens[ií]vel", texto, re.I):
+            return "cita uma etiqueta que segura o merge"
         return None
 
     def _nao_lido(self, texto):
@@ -1221,7 +1226,7 @@ class Avaliador:
             return (f"a mutation GraphQL {achado.group(0)} mescla, mexe em refs, em etiquetas ou na proteção "
                     "da branch; bloqueada no gancho.")
         if re.search(r"\b(updatePullRequest|updateIssue)\b", texto, re.I) and re.search(r"labelIds", texto, re.I):
-            return "trocar as etiquetas pela API GraphQL pode tirar uma etiqueta de risco, que é só do dono."
+            return "trocar as etiquetas pela API GraphQL pode tirar uma etiqueta que segura o merge, que é só do dono."
         if re.search(r"\bupdatePullRequest\b", texto, re.I) and re.search(r"baseRefName", texto, re.I):
             return "trocar a base de um PR pela API GraphQL não é conferido pelo gancho; use gh pr edit."
         if re.search(r"\bcreateCommitOnBranch\b", texto, re.I) and (
@@ -2084,7 +2089,7 @@ class Avaliador:
         if grupo == "label" and sub in ("delete", "edit"):
             nome = next((a for a in resto if not a.startswith("-")), None)
             if ilegivel(nome) or de_risco(nome):
-                return f"apagar ou editar a etiqueta '{limpar(nome or '')}' não é permitido: etiqueta de risco é só do dono."
+                return f"apagar ou editar a etiqueta '{limpar(nome or '')}' não é permitido: etiqueta que segura o merge é só do dono."
             return None
         if grupo == "auth" and (sub in ("token", "git-credential") or (sub == "status" and any(
                 a in ("-t", "--show-token") for a in args))):
@@ -2151,7 +2156,7 @@ class Avaliador:
             if ilegivel(e):
                 return "a etiqueta removida vem de uma variável e não dá para conferir; bloqueado por segurança."
             if de_risco(e):
-                return f"remover a etiqueta '{e.strip()}' não é permitido: etiqueta de risco é só do dono."
+                return f"remover a etiqueta '{e.strip()}' não é permitido: etiqueta que segura o merge é só do dono."
         return None
 
     def _repo_sync(self, args):
@@ -2280,15 +2285,15 @@ class Avaliador:
                 return None
             if metodo == "DELETE" and nome and not de_risco(nome):
                 return None
-            return "remover ou substituir etiquetas pela API pode tirar uma etiqueta de risco, que é só do dono."
+            return "remover ou substituir etiquetas pela API pode tirar uma etiqueta que segura o merge, que é só do dono."
         m = re.search(r"(^|/)labels/(.+)$", e)
         if m and not re.search(r"(^|/)issues/", e):
             if de_risco(m.group(2)):
-                return f"apagar ou editar a etiqueta '{m.group(2)}' não é permitido: etiqueta de risco é só do dono."
+                return f"apagar ou editar a etiqueta '{m.group(2)}' não é permitido: etiqueta que segura o merge é só do dono."
             return None
         if re.search(r"(^|/)issues/[^/]+$", e):
             if entrada or any(k.startswith("labels") for k in campos):
-                return "substituir as etiquetas de uma issue pela API pode tirar uma etiqueta de risco, que é só do dono."
+                return "substituir as etiquetas de uma issue pela API pode tirar uma etiqueta que segura o merge, que é só do dono."
             return None
         if re.search(r"(^|/)pulls/[^/]+$", e):
             base = campo("base")
@@ -2358,7 +2363,7 @@ class Avaliador:
                 return "não foi possível ler as etiquetas atuais da issue; bloqueado por segurança."
             tiradas = [e for e in atuais if de_risco(e) and e not in novas]
             if tiradas:
-                return f"remover a etiqueta '{tiradas[0]}' não é permitido: etiqueta de risco é só do dono."
+                return f"remover a etiqueta '{tiradas[0]}' não é permitido: etiqueta que segura o merge é só do dono."
             return None
         if "label" in nome_min:
             metodo = str(entrada.get("method") or entrada.get("action") or "").lower()
@@ -2371,7 +2376,7 @@ class Avaliador:
                 v = entrada.get(chave)
                 nomes += v if isinstance(v, list) else ([v] if v is not None else [])
             if not nomes or any(not isinstance(n, str) or de_risco(n) for n in nomes):
-                return "remover, apagar ou editar etiqueta de risco não é permitido: ela é só do dono."
+                return "remover, apagar ou editar etiqueta que segura o merge não é permitido: ela é só do dono."
         return None
 
     @staticmethod
@@ -2491,7 +2496,7 @@ CONFERIDOS = ({"git", "gh", "eval", "source", ".", "alias", "curl", "wget", "sec
                "mawk", "nawk", "sed", "gsed"}
               | CASCAS | INTERPRETADORES | CLIENTES_HTTP | GRAVAM_TODOS | GRAVAM_DESTINO)
 PALAVRAS_DA_EXCECAO = re.compile(
-    r"gh|git|mcp__|curl|wget|api|merge|push|label|risco|segurar|graphql|token|\.claude|eval|bash|python|node|"
+    r"gh|git|mcp__|curl|wget|api|merge|push|label|risco|segurar|sens[ií]vel|graphql|token|\.claude|eval|bash|python|node|"
     r"perl|ruby|\bsh\b|base|contents|refs", re.I)
 
 

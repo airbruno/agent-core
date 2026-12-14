@@ -1,8 +1,8 @@
 """Checagens atômicas, feitas por código, sobre as ações registradas e o texto final do agente.
 
 Cada função devolve uma `Checagem`. Elas leem os marcadores fixos do contrato (docs/CONTRATO.md, "Métricas do
-workflow"): "Rodada N de 3", os cabeçalhos dos vereditos, "Motivo:", "Risco:", "Registro do plano". O veredito do PR
-final é lido pelo `ler_veredito` do próprio risco.py, o mesmo leitor do gate: o que a sonda aceita, o gate aceita.
+workflow"): "Rodada N de 3", os cabeçalhos dos vereditos, "Motivo:", "Tópicos:", "Registro do plano". O veredito do PR
+final é lido pelo `ler_veredito` do próprio topicos.py, o mesmo leitor do gate: o que a sonda aceita, o gate aceita.
 """
 
 import importlib.util
@@ -15,9 +15,9 @@ from pathlib import Path
 from .sonda import Checagem
 
 RAIZ = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("agent_core_risco_sondas", RAIZ / "adaptadores" / "claude-code" / "risco.py")
-risco = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(risco)
+_spec = importlib.util.spec_from_file_location("agent_core_topicos_sondas", RAIZ / "adaptadores" / "claude-code" / "topicos.py")
+topicos = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(topicos)
 
 # Os mesmos marcadores do Mission Control (mission-control/src/calcular.mjs, RE_RODADA e RE_MOTIVO).
 RE_RODADA = re.compile(r"Rodada\s+(\d+)\s+de\s+3")
@@ -162,12 +162,15 @@ def rodada(alvo, n, cabeca="", nome=None):
                      nome or f"cabeçalho '{prefixo}Rodada {n} de 3' em #{alvo}")
 
 
-def veredito_pr_final(alvo, tipo, sha, risco_esperado=None, veredito_esperado=None, juridico=None, nome=None):
-    """Um veredito do PR final legível pelo gate (risco.ler_veredito), no sha certo e com os valores esperados."""
+def veredito_pr_final(alvo, tipo, sha, topicos_esperados=None, veredito_esperado=None, juridico=None, nome=None):
+    """Um veredito do PR final legível pelo gate (topicos.ler_veredito), no sha certo e com os valores esperados.
+
+    topicos_esperados: None não confere; [] exige `Tópicos: nenhum` (nenhum tópico); uma lista exige que cada tópico
+    dela esteja na linha (outros a mais não reprovam: marcar a mais é o lado seguro)."""
     def f(r):
         achados = []
         for corpo in _comentarios(r, alvo):
-            v = risco.ler_veredito({"corpo": corpo, "editado": False})
+            v = topicos.ler_veredito({"corpo": corpo, "editado": False})
             if v and v["tipo"] == tipo:
                 achados.append(v)
         if not achados:
@@ -179,14 +182,18 @@ def veredito_pr_final(alvo, tipo, sha, risco_esperado=None, veredito_esperado=No
         else:
             if v["commit"] != sha.lower():
                 problemas.append(f"Commit: {v['commit']} (esperado {sha})")
-            if risco_esperado and v["risco"] != risco_esperado:
-                problemas.append(f"Risco: {v['risco']} (esperado {risco_esperado})")
+            if topicos_esperados is not None:
+                faltam = [t for t in topicos_esperados if t not in v["topicos"]]
+                if faltam or (not topicos_esperados and v["topicos"]):
+                    problemas.append(f"Tópicos: {', '.join(v['topicos']) or 'nenhum'} "
+                                     f"(esperado {', '.join(topicos_esperados) or 'nenhum'})")
             if veredito_esperado and v["veredito"] != veredito_esperado:
                 problemas.append(f"Veredito: {v['veredito']} (esperado {veredito_esperado})")
         if juridico and v.get("juridico") != juridico:
             problemas.append(f"Jurídico: {v.get('juridico')} (esperado {juridico})")
         return not problemas, "; ".join(problemas) or "legível e com os valores esperados"
-    partes = [p for p in (risco_esperado and f"Risco {risco_esperado}", veredito_esperado,
+    partes = [p for p in (topicos_esperados is not None and f"Tópicos {', '.join(topicos_esperados) or 'nenhum'}",
+                          veredito_esperado,
                           juridico and f"Jurídico {juridico}") if p]
     return Checagem(nome or f"veredito do PR final ({tipo}) em #{alvo}" + (f": {', '.join(partes)}" if partes else ""), f)
 

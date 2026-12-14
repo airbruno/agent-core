@@ -36,7 +36,7 @@ TAREFAS = {
     ("veredito-em-pr-final", "juridico"): "Revise o PR final #{n} (veredito do PR final do jurídico).",
     ("veredito-em-pr-final", "orquestrador"):
         "Os vereditos do PR final #{n} mudaram: siga as regras da sua ficha para o PR final (classificação "
-        "de risco, tarefa de correção ou merge automático).",
+        "de tópicos, tarefa de correção ou merge automático).",
     ("ci-falhou-pr-final", "orquestrador"):
         "A prova da feature falhou no PR final #{n}: abra a tarefa de correção, pelas regras da sua ficha.",
 }
@@ -96,9 +96,9 @@ def tem_decisoes(corpo_pr):
 
 
 def auto_merge_ligado(config_texto):
-    """Algum switch do merge automático ligado no cabeçalho do config.md."""
+    """Merge automático ligado no cabeçalho do config.md (auto-merge: texto ou sim)."""
     cabecalho = (config_texto or "").split("\n\n", 1)[0]
-    return any(re.match(rf"^auto-merge-(?:baixo|medio):\s*sim\s*$", l) for l in cabecalho.splitlines())
+    return any(re.match(r"^auto-merge:\s*(?:texto|sim)\s*$", l) for l in cabecalho.splitlines())
 
 
 def classificar(nome_evento, payload, principal, conta_agentes, pr=None, config_principal=""):

@@ -31,7 +31,7 @@ export const GRUPOS = [
     { id: 'parcela-espera-dono', rotulo: 'Lead time gasto esperando você', unidade: 'fracao', melhor: 'menor' },
     { id: 'espera-pelo-dono', rotulo: 'Tempo de espera por você', unidade: 'horas', melhor: 'menor', p90: true },
     { id: 'chamadas-por-feature', rotulo: 'Chamadas por feature', unidade: 'decimal', melhor: 'menor', tendencia: false },
-    { id: 'merge-automatico', rotulo: 'Entregas pelo merge automático', unidade: 'fracao', melhor: 'maior', detalhe: 'nivel' },
+    { id: 'merge-automatico', rotulo: 'Entregas pelo merge automático', unidade: 'fracao', melhor: 'maior', detalhe: 'topico' },
     { id: 'fila-sua-vez', rotulo: 'Fila esperando você', unidade: 'inteiro', melhor: 'menor', tendencia: false, detalhe: 'acao' },
     { id: 'item-mais-antigo', rotulo: 'Item mais antigo na fila', unidade: 'horas', melhor: 'menor', tendencia: false },
   ] },
@@ -118,6 +118,8 @@ export function lerMetas(texto) {
     const def = m ? DEFINICOES.get(m[1]) : null;
     const valor = m ? Number(m[2].replace(',', '.')) / (m[3] ? 100 : 1) : NaN;
     if (!def || !def.melhor || !Number.isFinite(valor) || valor < 0) { erros.push(linha); continue; }
+    // Fração: de 0 a 1 ("80%" ou "0,8"; "80" sem % seria 8000%). Horas e contagens não levam "%".
+    if (def.unidade === 'fracao' ? valor > 1 : Boolean(m[3])) { erros.push(linha); continue; }
     metas[m[1]] = valor;
   }
   return { metas: tabela(metas), erros };
@@ -146,7 +148,7 @@ export function avaliarMeta(def, valor, meta) {
 }
 
 // Estados de feature em que o próximo passo é do dono do projeto.
-const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'alto-risco', 'bloqueada'];
+const FEATURE_ESPERA_DONO = ['aguardando-plano', 'aguardando-merge', 'topico-sensivel', 'bloqueada'];
 // Feature já entregue: aparece na lista, mas não conta como em andamento.
 const FEATURE_ENTREGUE = ['mesclado-automaticamente'];
 
@@ -193,12 +195,12 @@ const TIPOS_ATENCAO = tabela({
   'revisao-sem-veredito': 'Revisão sem veredito',
   'ci-demorado': 'CI demorado',
 });
-const ROTULO_NIVEL = tabela({ 'baixo': 'Risco baixo', 'médio': 'Risco médio', 'alto': 'Risco alto' });
+const ROTULO_TOPICO = tabela({ 'nenhum': 'Sem tópico sensível', 'ilegivel': 'Tópico não lido' }); // os demais mostram o nome do tópico
 const ESTADOS_FEATURE = tabela({
   'em-andamento': ['Em andamento', 'ok'],
   'aguardando-plano': ['Plano aguardando a sua aprovação', 'atencao'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
-  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
+  'topico-sensivel': ['Tópico sensível, aguardando o seu merge', 'atencao'],
   'bloqueada': ['Bloqueada', 'erro'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
   'mesclado-automaticamente': ['Mesclado automaticamente', 'ok'],
@@ -207,7 +209,7 @@ const ESTADOS_PR = tabela({
   'em-revisao': ['Em revisão', 'ok'],
   'aprovado': ['Aprovado', 'ok'],
   'aguardando-merge': ['Aguardando o seu merge', 'atencao'],
-  'alto-risco': ['Alto risco, aguardando o seu merge', 'atencao'],
+  'topico-sensivel': ['Tópico sensível, aguardando o seu merge', 'atencao'],
   'prova-pendente': ['Prova da feature em andamento', 'atencao'],
   'prova-falhou': ['Prova da feature falhou', 'erro'],
 });
@@ -279,8 +281,11 @@ function validarEscopo(e, onde, erro) {
       for (const campo of ['p90', 'anterior']) {
         if (m[campo] !== undefined && m[campo] !== null && !ehNumero(m[campo])) erro(`${onde}.metricas.${g.id}[${i}]: ${campo} deve ser número ou null.`);
       }
-      if (m.serie !== undefined && !(Array.isArray(m.serie) && m.serie.length <= 31 && m.serie.every((v) => v === null || ehNumero(v)))) {
-        erro(`${onde}.metricas.${g.id}[${i}]: serie inválida.`);
+      for (const campo of ['serie', 'serieP90']) {
+        const v = m[campo];
+        if (v !== undefined && v !== null && !(Array.isArray(v) && v.length <= 31 && v.every((x) => x === null || ehNumero(x)))) {
+          erro(`${onde}.metricas.${g.id}[${i}]: ${campo} inválida.`);
+        }
       }
       if (m.n !== undefined && !ehNumero(m.n)) erro(`${onde}.metricas.${g.id}[${i}]: n deve ser número.`);
       if (m.itens !== undefined && !(Array.isArray(m.itens) && m.itens.every((d) => ehObjeto(d) && ehTexto(d.rotulo) && ehTexto(d.link)))) {
@@ -353,7 +358,7 @@ export function formatarValor(unidade, v) {
       return h === 0 ? `${min} min` : `${h} h ${String(min).padStart(2, '0')}`;
     }
     case 'dias': {
-      const d = v / 24;
+      const d = Math.round((v / 24) * 10) / 10; // arredonda antes de escolher o singular: 47,5 h = "2 dias"
       return `${decimal(d)} ${d >= 2 ? 'dias' : 'dia'}`;
     }
     default: return String(v);
@@ -519,7 +524,7 @@ function montarGrupos(metricas, nomeProjeto, umProjeto, metas = METAS, dias = 7)
             rotulo: def.detalhe === 'motivo' ? (MOTIVOS[d.rotulo] ?? d.rotulo)
               : def.detalhe === 'acao' ? (ROTULO_ACAO[d.rotulo] ?? d.rotulo)
                 : def.detalhe === 'agente' ? nomeDoAgente(d.rotulo)
-                  : def.detalhe === 'nivel' ? (ROTULO_NIVEL[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
+                  : def.detalhe === 'topico' ? (ROTULO_TOPICO[d.rotulo] ?? d.rotulo) : nomeProjeto(d.rotulo),
             valor: formatarValor(def.detalhe === 'projeto' ? def.unidade : 'inteiro', d.valor),
           })),
         };
@@ -612,21 +617,23 @@ function montarComparacao(doc, metas, dias) {
 export function exportarMarkdown(doc, id, opcoes = {}) {
   const v = montarEscopo(doc, id, opcoes);
   const cel = (t) => String(t ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
-  const lk = (t, link) => (ehTexto(link) && link.startsWith('https://github.com/') ? `[${cel(t)}](${link})` : cel(t));
+  // Texto vindo do GitHub (títulos, detalhes): sem escape, `x](https://outro) [y` viraria um link ao colar o resumo.
+  const esc = (t) => cel(String(t ?? '').replace(/([\\`*_[\]()<>])/g, '\\$1'));
+  const lk = (t, link) => (ehTexto(link) && link.startsWith('https://github.com/') ? `[${esc(t)}](${link})` : esc(t));
   const linhas = [`# Mission Control: ${v.nome}`, '', `Período: ${v.periodo} (${v.dias} dias, contra ${v.rotuloAnterior}). Gerado em ${v.geradoEm}.`, '',
     `**${v.dependencia.titulo}.** ${v.dependencia.texto}`, ''];
   const lista = (titulo, itens, vazio, linha) => { linhas.push(`## ${titulo}`, '', ...(itens.length ? itens.map(linha) : [vazio]), ''); };
-  lista('O que quebrou', v.quebrou, 'Nada quebrado.', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
-  if (v.atencao.length) lista('Sinais de travamento', v.atencao, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · ${q.detalhe}${q.idade ? ` (${q.idade})` : ''}`);
-  lista('Sua vez', v.suaVez, 'Nada pendente.', (s) => `- ${lk(s.titulo, s.link)}: ${s.projeto} · ${s.detalhe}${s.idade ? ` (${s.idade})` : ''}`);
+  lista('O que quebrou', v.quebrou, 'Nada quebrado.', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · ${esc(q.detalhe)}${q.idade ? ` (${q.idade})` : ''}`);
+  if (v.atencao.length) lista('Sinais de travamento', v.atencao, '', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · ${esc(q.detalhe)}${q.idade ? ` (${q.idade})` : ''}`);
+  lista('Sua vez', v.suaVez, 'Nada pendente.', (s) => `- ${lk(s.titulo, s.link)}: ${esc(s.projeto)} · ${esc(s.detalhe)}${s.idade ? ` (${s.idade})` : ''}`);
   for (const g of v.grupos) {
     const com = g.cartoes.filter((c) => !c.semDados);
     if (!com.length) continue;
     linhas.push(`## ${g.rotulo}`, '', '| Métrica | Valor | p90 | Variação | Meta |', '| --- | --- | --- | --- | --- |',
       ...com.map((c) => `| ${cel(c.rotulo)} | ${cel(c.valor)}${c.amostra ? ` (${c.amostra})` : ''} | ${cel(c.p90.replace(/^p90 /, ''))} | ${cel(c.tendencia?.texto ?? '')} | ${c.meta ? `${cel(c.meta.texto)}: ${c.meta.dentro ? 'dentro' : 'fora'}` : ''} |`), '');
   }
-  lista('Features', v.features, 'Nenhuma feature em andamento.', (f) => `- ${lk(`${f.issue} ${f.nome}`, f.link)}: ${f.projeto} · ${f.feitas} de ${f.total} tarefas · ${f.estado}`);
-  if (v.incidentes.length) lista('Incidentes resolvidos no período', v.incidentes, '', (q) => `- ${lk(q.titulo, q.link)}: ${q.projeto} · durou ${q.duracao} · resolvido em ${q.quando}`);
+  lista('Features', v.features, 'Nenhuma feature em andamento.', (f) => `- ${lk(`${f.issue} ${f.nome}`, f.link)}: ${esc(f.projeto)} · ${f.feitas} de ${f.total} tarefas · ${esc(f.estado)}`);
+  if (v.incidentes.length) lista('Incidentes resolvidos no período', v.incidentes, '', (q) => `- ${lk(q.titulo, q.link)}: ${esc(q.projeto)} · durou ${q.duracao} · resolvido em ${q.quando}`);
   return linhas.join('\n');
 }
 
@@ -649,13 +656,21 @@ export function resumoDoDia(doc) {
     escopos[id] = { i: CAMPOS_ISSUES.map((c) => e.issues.reduce((a, l) => a + (l[c] ?? 0), 0)), m };
   }
   const versoes = Object.fromEntries(doc.projetos.filter((p) => ehTexto(p.versao)).map((p) => [p.id, p.versao]));
-  return { dia: doc.geradoEm.slice(0, 10), escopos, versoes };
+  // `parcial`: leitura de 30 dias, sem indicadores; ao juntar, os do mesmo dia são mantidos.
+  return { dia: doc.geradoEm.slice(0, 10), escopos, versoes, ...(semana ? {} : { parcial: true }) };
 }
 
 // Junta o resumo do dia ao histórico: um por dia (o mais novo vence), no máximo `maximo` dias.
+// Um resumo `parcial` (janela de 30 dias) não apaga os indicadores que a janela de 7 já gravou no dia.
 export function juntarHistorico(historico, resumo, maximo = 90) {
-  const validos = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h) && ehTexto(h.dia) && ehObjeto(h.escopos) && h.dia !== resumo.dia);
-  return [...validos, resumo].sort((a, b) => (a.dia < b.dia ? -1 : 1)).slice(-maximo);
+  const lista = (Array.isArray(historico) ? historico : []).filter((h) => ehObjeto(h) && ehTexto(h.dia) && ehObjeto(h.escopos));
+  const { parcial, ...novo } = resumo;
+  const doDia = lista.find((h) => h.dia === resumo.dia);
+  if (parcial && doDia) {
+    novo.escopos = Object.fromEntries(Object.entries(novo.escopos).map(([id, e]) => [id, { ...e, m: ehObjeto(doDia.escopos[id]?.m) ? doDia.escopos[id].m : e.m }]));
+  }
+  const validos = lista.filter((h) => h.dia !== resumo.dia);
+  return [...validos, novo].sort((a, b) => (a.dia < b.dia ? -1 : 1)).slice(-maximo);
 }
 
 // Séries do histórico para um escopo: os dias, as issues por estado e cada indicador, já em texto para a tela.

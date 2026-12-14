@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { respostaGraphql } from './graphql-falso.mjs';
 import { criarGitHub, emParalelo, ErroGitHub } from '../src/github.mjs';
 import { criarFonte, listaDeRepos } from '../src/vivo.mjs';
 import { idDoProjeto } from '../src/coletar.mjs';
@@ -42,9 +44,58 @@ test('github: erros por status', async () => {
   assert.equal(secundario.ate, 61_000);
   assert.equal((await com(429)).codigo, 'limite');
   assert.equal((await com(500)).codigo, 'rede');
-  const semRede = await criarGitHub({ token: 't', fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
+  const semRede = await criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
   assert.equal(semRede.codigo, 'rede');
   assert.equal(await criarGitHub({ token: 't', fetchFn: async () => resp(404, {}) }).get('/x'), null);
+});
+
+test('github: pedido perdido ou lento é repetido duas vezes; abortar não repete', async () => {
+  let n = 0;
+  const instavel = criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { n += 1; if (n < 3) throw new TypeError('rede caiu'); return resp(200, { ok: 1 }); } });
+  assert.deepEqual(await instavel.get('/x'), { ok: 1 });
+  assert.equal(n, 3);
+  let m = 0;
+  const morto = criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { m += 1; throw new TypeError('offline'); } });
+  assert.equal((await morto.get('/x').catch((e) => e)).codigo, 'rede');
+  assert.equal(m, 3);
+  // Tempo limite: o pedido que não responde é abortado e repetido.
+  let k = 0;
+  const lento = criarGitHub({ token: 't', esperaRede: 1, tempoLimite: 20, fetchFn: (url, op) => { k += 1; return k === 1 ? new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))) : resp(200, [1]); } });
+  assert.deepEqual(await lento.get('/x'), [1]);
+  // abortar() (aba oculta) não vira nova tentativa
+  let a = 0;
+  const gh = criarGitHub({ token: 't', esperaRede: 1, fetchFn: (url, op) => { a += 1; return new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))); } });
+  const p = gh.get('/x').catch((e) => e);
+  await new Promise((ok) => setTimeout(ok, 5));
+  gh.abortar();
+  assert.equal((await p).codigo, 'rede');
+  assert.equal(a, 1);
+});
+
+test('github: abortar durante a espera da nova tentativa não refaz o pedido', async () => {
+  let n = 0;
+  const gh = criarGitHub({ token: 't', esperaRede: 50, fetchFn: async () => { n += 1; throw new TypeError('rede caiu'); } });
+  const p = gh.get('/x').catch((e) => e);
+  await new Promise((ok) => setTimeout(ok, 10)); // no meio da espera de 50 ms
+  gh.abortar();
+  const e = await p;
+  assert.equal(e.codigo, 'rede');
+  assert.equal(e.abortado, true);
+  await new Promise((ok) => setTimeout(ok, 80));
+  assert.equal(n, 1);
+});
+
+test('github: marca a falta de conexão e o pedido largado, não o tempo limite nem o HTTP de erro', async () => {
+  const semRede = await criarGitHub({ token: 't', esperaRede: 1, fetchFn: async () => { throw new TypeError('offline'); } }).get('/x').catch((e) => e);
+  assert.equal(semRede.semConexao, true);
+  const lento = await criarGitHub({ token: 't', esperaRede: 1, tempoLimite: 5, repeticoes: 0,
+    fetchFn: (url, op) => new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))) }).get('/x').catch((e) => e);
+  assert.equal(lento.codigo, 'rede');
+  assert.notEqual(lento.semConexao, true);
+  assert.notEqual(lento.abortado, true);
+  const http = await criarGitHub({ token: 't', espera5xx: 1, fetchFn: async () => resp(502, {}) }).get('/x').catch((e) => e);
+  assert.equal(http.codigo, 'rede');
+  assert.notEqual(http.semConexao, true);
 });
 
 test('emParalelo respeita o limite e a ordem', async () => {
@@ -70,19 +121,19 @@ function githubFalso() {
   const config = Buffer.from('projeto: demo\nversao-agent-core: v5\n').toString('base64');
   const mae = { number: 2, title: 'Feature demo', state: 'open', created_at: '2026-12-01T10:00:00Z', closed_at: null, updated_at: '2026-12-04T10:00:00Z',
     labels: [], html_url: 'https://github.com/airbruno/demo/issues/2',
-    body: '## Sua vez\n- Fazer merge do PR final [#7](https://github.com/airbruno/demo/pull/7)\n\n## Objetivo\nx\nRisco: baixo\n\n## Tarefas\n- #3 a\n' };
+    body: '## Sua vez\n- Fazer merge do PR final [#7](https://github.com/airbruno/demo/pull/7)\n\n## Objetivo\nx\nTópicos: nenhum\n\n## Tarefas\n- #3 a\n' };
   const tarefa = { number: 3, title: 'Tarefa a', state: 'closed', created_at: '2026-12-01T11:00:00Z', closed_at: '2026-12-02T11:00:00Z', updated_at: '2026-12-02T11:00:00Z',
     labels: [], html_url: 'https://github.com/airbruno/demo/issues/3', body: '## Critério de pronto\ny' };
   const sha = 'c'.repeat(40);
   const prFinal = { number: 7, title: 'Feature #2', state: 'open', created_at: '2026-12-03T10:00:00Z', updated_at: '2026-12-04T10:00:00Z', merged_at: null,
     base: { ref: 'main' }, head: { sha, ref: 'feature/2-demo' }, html_url: 'https://github.com/airbruno/demo/pull/7', body: 'Feature #2' };
-  // Marcadores do merge automático (risco baixo): sem eles, o PR final seria "alto risco".
+  // Marcadores do merge automático (sem tópico sensível): sem eles, o PR final seria "tópico sensível".
   const comentario = (numero, body, editado = false) => ({ issue_url: `https://api.github.com/repos/airbruno/demo/issues/${numero}`, body,
     created_at: '2026-12-04T08:00:00Z', updated_at: editado ? '2026-12-04T08:05:00Z' : '2026-12-04T08:00:00Z', user: { login: 'agentes' }, author_association: 'COLLABORATOR' });
   const comentarios = [
-    comentario(2, 'Registro do plano\nBranch da feature: feature/2-demo\nRisco: baixo\nJurídico: não'),
-    comentario(7, `Revisão do PR final\nCommit: ${sha}\nRisco: baixo\nVeredito: APROVADO\nJurídico: não`),
-    comentario(7, `Classificação de risco: baixo\nCommit: ${sha}`),
+    comentario(2, 'Registro do plano\nBranch da feature: feature/2-demo\nTópicos: nenhum\nJurídico: não'),
+    comentario(7, `Revisão do PR final\nCommit: ${sha}\nTópicos: nenhum\nVeredito: APROVADO\nJurídico: não`),
+    comentario(7, `Classificação de tópicos: nenhum\nCommit: ${sha}`),
   ];
   const rotas = {
     '/repos/airbruno/demo': { name: 'demo', full_name: 'airbruno/demo', owner: { login: 'airbruno' } },
@@ -100,7 +151,7 @@ function githubFalso() {
     pedidos.push(u.pathname + u.search);
     const dados = rotas[u.pathname.toLowerCase()]; // o GitHub não diferencia a caixa de dono e repositório
     if (dados === undefined) return resp(404, {});
-    const etag = `"${JSON.stringify(dados).length}"`;
+    const etag = `"${createHash('sha1').update(JSON.stringify(dados)).digest('hex')}"`; // muda com o conteúdo, como no GitHub
     if (op.headers['If-None-Match'] === etag) return resp(304, null);
     return resp(200, dados, { etag });
   };
@@ -128,7 +179,7 @@ test('fonte ao vivo: descobre, calcula e reaproveita o ETag na leitura seguinte'
   assert.deepEqual(r2.doc.escopos.demo.features, e.features);
 });
 
-test('fonte ao vivo: classificação editada ou ausente deixa o PR final em alto risco; a branch vem da head', async () => {
+test('fonte ao vivo: classificação editada ou ausente deixa o PR final em tópico sensível; a branch vem da head', async () => {
   const agora = () => new Date('2026-12-04T12:00:00Z');
   const estado = async (mudar) => {
     const { fetchFn, rotas, comentario } = githubFalso();
@@ -139,12 +190,12 @@ test('fonte ao vivo: classificação editada ou ausente deixa o PR final em alto
   };
   assert.equal(await estado(() => {}), 'aguardando-merge');
   const sha = 'c'.repeat(40);
-  assert.equal(await estado((rotas, comentario) => { rotas['/repos/airbruno/demo/issues/comments'][2] = comentario(7, `Classificação de risco: baixo\nCommit: ${sha}`, true); }), 'alto-risco');
-  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/issues/comments'].pop(); }), 'alto-risco');
-  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].updated_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].created_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { const x = rotas['/repos/airbruno/demo/issues/comments'][2]; delete x.created_at; delete x.updated_at; }), 'alto-risco');
-  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/pulls'][0].head.ref = 'feature/9-outra'; }), 'alto-risco');
+  assert.equal(await estado((rotas, comentario) => { rotas['/repos/airbruno/demo/issues/comments'][2] = comentario(7, `Classificação de tópicos: nenhum\nCommit: ${sha}`, true); }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/issues/comments'].pop(); }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].updated_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { delete rotas['/repos/airbruno/demo/issues/comments'][2].created_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { const x = rotas['/repos/airbruno/demo/issues/comments'][2]; delete x.created_at; delete x.updated_at; }), 'topico-sensivel');
+  assert.equal(await estado((rotas) => { rotas['/repos/airbruno/demo/pulls'][0].head.ref = 'feature/9-outra'; }), 'topico-sensivel');
 });
 
 test('fonte ao vivo: mudança no GitHub aparece na leitura seguinte', async () => {
@@ -166,6 +217,27 @@ test('fonte ao vivo: erros viram resultado, sem lançar e sem o token', async ()
   assert.equal(vazio.erro, 'caminho');
   const invalido = await criarFonte({ token: 't', dono: '../x', fetchFn: async () => { throw new Error('não devia chamar'); } }).ler();
   assert.equal(invalido.erro, 'caminho');
+});
+
+test('fonte ao vivo: conexão ruim no vault não derruba a leitura; projeto que falha mostra a última leitura boa', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const semVault = async (url, op) => { if (url.includes('knowledge-vault')) throw new TypeError('rede'); return fetchFn(url, op); };
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: semVault, agora, esperaRede: 1 }).ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.avisos.some((a) => /vault/.test(a)));
+
+  let cair = false;
+  const instavel = async (url, op) => { if (cair && url.includes('/repos/airbruno/demo/')) throw new TypeError('rede'); return fetchFn(url, op); };
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: instavel, agora, esperaRede: 1 });
+  const boa = await fonte.ler();
+  assert.equal(boa.ok, true, boa.mensagem);
+  cair = true;
+  rotas['/repos/airbruno/demo/pulls'] = [];
+  const ruim = await fonte.ler({ completo: true });
+  assert.equal(ruim.ok, true, ruim.mensagem);
+  assert.deepEqual(ruim.doc.escopos.demo.prs, boa.doc.escopos.demo.prs); // a leitura anterior, não um projeto vazio
+  assert.ok(ruim.avisos.some((a) => /airbruno\/demo: não consegui ler agora; mostrando a leitura de/.test(a)));
 });
 
 test('fonte ao vivo: vault fora do alcance do token só tira as notas', async () => {
@@ -301,7 +373,7 @@ test('PR aberto antigo continua aparecendo; tarefa antiga citada pela mãe é li
 
 test('github: pedido que não responde vira erro de rede pelo tempo limite; abortar larga os pedidos', async () => {
   const preso = (url, op) => new Promise((_, falha) => { op.signal.addEventListener('abort', () => falha(new DOMException('abortado', 'AbortError'))); });
-  const e = await criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 20 }).get('/x').catch((x) => x);
+  const e = await criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 20, esperaRede: 1 }).get('/x').catch((x) => x);
   assert.equal(e.codigo, 'rede');
   assert.match(e.message, /demorou/);
   const gh = criarGitHub({ token: 't', fetchFn: preso, tempoLimite: 60_000 });
@@ -432,7 +504,7 @@ test('canal ao vivo: valida o comentário campo a campo', async () => {
 });
 
 test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositório público', async () => {
-  const { sessoesDoCanal, ordenarSessoes, contarSessoes } = await import('../src/aovivo.mjs');
+  const { sessoesDoCanal, ordenarSessoes, contarSessoes, sessoesNaTela } = await import('../src/aovivo.mjs');
   const agora = Date.parse('2026-12-04T12:00:00Z');
   const c = (estado, login = 'agentes', associacao = 'COLLABORATOR') => ({ body: corpoAoVivo(estado), user: { login }, author_association: associacao,
     html_url: 'https://github.com/airbruno/demo/issues/9#issuecomment-1' });
@@ -447,6 +519,9 @@ test('canal ao vivo: sem sinal, encerradas antigas e autor de fora em repositór
   assert.deepEqual(sessoes.map((s) => [s.sessao, s.situacao]), [['perm', 'esperando-voce'], ['viva', 'rodando'], ['velha', 'sem-sinal']]);
   assert.equal(sessoes[1].linkFeature, 'https://github.com/airbruno/demo/issues/2');
   assert.equal(contarSessoes(sessoes).agentes, 2);
+  // A tela de agentes não mostra a sessão sem sinal nem a encerrada.
+  const encerrada = { ...sessoes[1], sessao: 'fim', situacao: 'encerrada' };
+  assert.deepEqual(sessoesNaTela([...sessoes, encerrada]).map((s) => s.sessao), ['perm', 'viva']);
   // Link de outro repositório não vai para a tela.
   const fora = sessoesDoCanal([{ ...lista[3], html_url: 'https://evil.example/x' }], { projeto: 'demo', repo: 'airbruno/demo', agora });
   assert.equal(fora[0].link, null);
@@ -518,4 +593,133 @@ test('canal ao vivo: cronômetro, faixas e posição das barras', async () => {
   assert.deepEqual(posicaoDaBarra(25, 75, 0, 100), { esquerda: 25, largura: 50 });
   assert.deepEqual(posicaoDaBarra(50, null, 0, 100), { esquerda: 50, largura: 50 });
   assert.equal(posicaoDaBarra(-10, 0, 0, 100).largura, 0.6); // barra mínima visível
+});
+
+test('fonte ao vivo: abrir o app com o cache guardado lê tudo com 304', async () => {
+  const { fetchFn } = githubFalso();
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const primeira = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  const r1 = await primeira.ler();
+  assert.equal(r1.ok, true, r1.mensagem);
+  const guardado = structuredClone(primeira.exportarCache());
+  const reaberta = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora });
+  reaberta.importarCache(guardado);
+  const r2 = await reaberta.ler();
+  assert.equal(r2.ok, true, r2.mensagem);
+  assert.deepEqual(r2.doc, r1.doc);
+  // tudo o que tem ETag volta como 304; só os 404 (sem ETag) se repetem
+  assert.ok(r2.uso.ciclo.semCusto > 0);
+  assert.equal(r2.uso.ciclo.semCusto, guardado.length);
+});
+
+test('fonte ao vivo pela GraphQL: mesmo documento que pela REST, com menos pedidos', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const rest = githubFalso();
+  const pelaRest = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: rest.fetchFn, agora }).ler();
+  assert.equal(pelaRest.ok, true, pelaRest.mensagem);
+
+  const gq = githubFalso();
+  const r = gq.rotas;
+  const base = { issues: r['/repos/airbruno/demo/issues'], prs: r['/repos/airbruno/demo/pulls'], comentarios: r['/repos/airbruno/demo/issues/comments'],
+    eventos: { 2: r['/repos/airbruno/demo/issues/2/events'], 7: r['/repos/airbruno/demo/issues/7/events'] } };
+  const consultas = [];
+  const fetchFn = async (url, op) => {
+    if (url.endsWith('/graphql')) {
+      assert.equal(op.method, 'POST');
+      const corpo = JSON.parse(op.body);
+      consultas.push(corpo.query.slice(0, 13));
+      return resp(200, respostaGraphql(corpo, base));
+    }
+    return gq.fetchFn(url, op);
+  };
+  const pelaGraphql = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true }).ler();
+  assert.equal(pelaGraphql.ok, true, pelaGraphql.mensagem);
+  assert.deepEqual(pelaGraphql.doc, pelaRest.doc);
+  assert.ok(consultas.length >= 4);
+  // As listas, os comentários e os eventos não passaram pela REST.
+  assert.ok(!gq.pedidos.some((p) => /\/demo\/(issues\/comments|issues\/\d+\/events|pulls\?|issues\?(?!.*per_page=3))/.test(p)), gq.pedidos.join(' '));
+  // A leitura completa seguinte é pela REST (enche o cache de ETags); depois, a GraphQL só volta sem cache.
+  const n = consultas.length;
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true });
+  await fonte.ler();
+  assert.ok(consultas.length > n);
+  const m = consultas.length;
+  const segunda = await fonte.ler({ completo: true });
+  assert.deepEqual(segunda.doc, pelaRest.doc);
+  await fonte.ler({ completo: true });
+  assert.equal(consultas.length, m);
+});
+
+test('fonte ao vivo pela GraphQL: consulta recusada cai para a REST, avisa e não tenta de novo', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const { fetchFn: rest } = githubFalso();
+  let consultas = 0;
+  const fetchFn = async (url, op) => (url.endsWith('/graphql') ? (consultas += 1, resp(200, { errors: [{ message: 'Field x does not exist' }] })) : rest(url, op));
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true });
+  const r = await fonte.ler();
+  assert.equal(r.ok, true, r.mensagem);
+  assert.ok(r.avisos.some((a) => /GraphQL falhou.*Field x does not exist/.test(a)));
+  const antes = consultas;
+  await fonte.ler({ completo: true });
+  assert.equal(consultas, antes);
+});
+
+test('fonte ao vivo pela GraphQL: HTTP 502 ou tempo limite caem para a REST e desligam a GraphQL', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const pelaRest = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: githubFalso().fetchFn, agora }).ler();
+  const casos = {
+    502: async () => resp(502, {}),
+    'tempo limite': (url, op) => new Promise((_, falha) => op.signal.addEventListener('abort', () => falha(new Error('abort')))),
+  };
+  for (const [nome, falhaGraphql] of Object.entries(casos)) {
+    const { fetchFn: rest } = githubFalso();
+    let consultas = 0;
+    const fetchFn = (url, op) => (url.endsWith('/graphql') ? (consultas += 1, falhaGraphql(url, op)) : rest(url, op));
+    const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true, esperaRede: 1, tempoLimite: 30 });
+    const r = await fonte.ler();
+    assert.equal(r.ok, true, `${nome}: ${r.mensagem}`);
+    assert.deepEqual(r.doc, pelaRest.doc, nome);
+    assert.ok(r.avisos.some((a) => /GraphQL falhou.*li pela REST/.test(a)), nome);
+    const antes = consultas;
+    await fonte.ler({ completo: true });
+    assert.equal(consultas, antes, `${nome}: a GraphQL não é tentada de novo`);
+  }
+});
+
+test('fonte ao vivo pela GraphQL: sem conexão não troca para a REST', async () => {
+  const agora = () => new Date('2026-12-04T12:00:00Z');
+  const { fetchFn: rest, pedidos } = githubFalso();
+  const fetchFn = async (url, op) => { if (url.endsWith('/graphql')) throw new TypeError('offline'); return rest(url, op); };
+  const r = await criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn, agora, graphql: true, esperaRede: 1 }).ler();
+  assert.ok(!r.avisos?.some((a) => /li pela REST/.test(a)));
+  assert.ok(!pedidos.some((p) => /\/demo\/issues\/comments/.test(p)), 'a REST não foi tentada');
+});
+
+test('fonte ao vivo: esquecer() tira da memória tudo o que iria para o cache do aparelho', async () => {
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo'], fetchFn: githubFalso().fetchFn, agora: () => new Date('2026-12-04T12:00:00Z') });
+  assert.equal((await fonte.ler()).ok, true);
+  assert.ok(fonte.exportarCache().length > 0);
+  fonte.esquecer();
+  assert.deepEqual(fonte.exportarCache(), []);
+});
+
+test('fonte ao vivo: carregamento progressivo avisa a lista de projetos e cada projeto que chega', async () => {
+  const { fetchFn, rotas } = githubFalso();
+  rotas['/repos/airbruno/demo2'] = { name: 'demo2', full_name: 'airbruno/demo2', owner: { login: 'airbruno' } };
+  rotas['/repos/airbruno/demo2/contents/config.md'] = { encoding: 'base64', content: Buffer.from('projeto: outro\nversao-agent-core: v5\n').toString('base64') };
+  rotas['/repos/airbruno/demo2/issues'] = []; rotas['/repos/airbruno/demo2/pulls'] = []; rotas['/repos/airbruno/demo2/issues/comments'] = [];
+  // O demo2 demora: o demo chega primeiro e o documento parcial só tem ele.
+  const lento = async (url, op) => { if (url.includes('/demo2/issues/comments')) await new Promise((ok) => setTimeout(ok, 30)); return fetchFn(url, op); };
+  const descobertos = [];
+  const chegadas = [];
+  const fonte = criarFonte({ token: 't', dono: 'airbruno', repos: ['demo', 'demo2'], fetchFn: lento, agora: () => new Date('2026-12-04T12:00:00Z') });
+  const r = await fonte.ler({ aoDescobrir: (ids) => descobertos.push(ids), aoProjeto: (c) => chegadas.push(c) });
+  assert.equal(r.ok, true, r.mensagem);
+  assert.deepEqual(descobertos, [['demo', 'outro']]);
+  assert.deepEqual(chegadas.map((c) => [c.id, c.pendentes]), [['demo', ['outro']], ['outro', []]]);
+  assert.deepEqual(chegadas[0].doc.projetos.map((p) => p.id), ['demo']);
+  assert.deepEqual(chegadas[1].doc.escopos.demo.features, r.doc.escopos.demo.features);
+  // Um erro de quem recebe o aviso não derruba a leitura.
+  const r2 = await fonte.ler({ completo: true, aoProjeto: () => { throw new Error('tela quebrou'); } });
+  assert.equal(r2.ok, true);
 });

@@ -34,6 +34,8 @@ jobs:
         run: python3 -m unittest discover -s adaptadores/claude-code/testes -t adaptadores/claude-code/testes
       - name: Testes do despachante (sem rede, sem chave)
         run: python3 -m unittest discover -s adaptadores/managed-agents/testes -t adaptadores/managed-agents/testes
+      - name: Testes do aviso ao dono (sem rede, sem token)
+        run: python3 -m unittest discover -s adaptadores/avisos/testes -t adaptadores/avisos/testes
 
   avaliacoes:
     name: Testes da suíte de avaliação (Python ${{ matrix.python }})
@@ -64,9 +66,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Instalar as dependências do build
+        working-directory: mission-control
+        run: npm ci --ignore-scripts
       - name: Testes da lógica
         working-directory: mission-control
         run: node --test
+      - name: Tipos e build
+        working-directory: mission-control
+        run: npm run build
 
   ci-ok:
     name: CI ok

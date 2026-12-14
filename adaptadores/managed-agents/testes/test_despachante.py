@@ -76,9 +76,9 @@ class TestClassificar(unittest.TestCase):
         final = pr(base="main", corpo="Issue mãe: #1")
         ev = {"action": "synchronize", "pull_request": final}
         self.assertIsNone(tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\n"))
-        g = tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\nauto-merge-baixo: sim\n")
+        g = tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal="projeto: x\nauto-merge: texto\n")
         self.assertEqual(g["gatilho"], "pr-final-atualizado")
-        cfg_corpo = "projeto: x\n\nauto-merge-baixo: sim\n"  # fora do cabeçalho não vale
+        cfg_corpo = "projeto: x\n\nauto-merge: texto\n"  # fora do cabeçalho não vale
         self.assertIsNone(tabela.classificar("pull_request", ev, PRINCIPAL, BOT, config_principal=cfg_corpo))
 
     def test_pr_mesclado_bibliotecario_so_com_decisoes(self):
@@ -218,6 +218,40 @@ class TestExecutor(unittest.TestCase):
         for ruim in ({"tipo": "issue", "numero": "3"}, {"tipo": "repo", "numero": 3}, {"tipo": "pr", "numero": 0}):
             with self.assertRaises(ValueError):
                 despachante.ler_github(gh, ruim)
+
+
+class TestGitHubCru(unittest.TestCase):
+    """O config.md vem cru (vnd.github.raw+json): é texto, não JSON (falha real no PR final do yield-maker)."""
+
+    def responder(self, corpo):
+        class Resposta:
+            def __enter__(self_):
+                return self_
+
+            def __exit__(self_, *a):
+                return False
+
+            def read(self_):
+                return corpo.encode("utf-8")
+        return lambda req, timeout=None: Resposta()
+
+    def test_arquivo_cru_volta_como_texto(self):
+        original = despachante.urllib.request.urlopen
+        despachante.urllib.request.urlopen = self.responder("projeto: x\nauto-merge-baixo: sim\n")
+        try:
+            texto = despachante.GitHub("dono/app", "t").arquivo("config.md", "main")
+        finally:
+            despachante.urllib.request.urlopen = original
+        self.assertEqual(texto, "projeto: x\nauto-merge-baixo: sim\n")
+
+    def test_resposta_da_api_volta_como_json(self):
+        original = despachante.urllib.request.urlopen
+        despachante.urllib.request.urlopen = self.responder('{"number": 7}')
+        try:
+            dados = despachante.GitHub("dono/app", "t").get("/pulls/7")
+        finally:
+            despachante.urllib.request.urlopen = original
+        self.assertEqual(dados, {"number": 7})
 
 
 class TestArquivosDoAgente(unittest.TestCase):

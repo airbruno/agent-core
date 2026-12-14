@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tabela  # noqa: E402
 
 API = "https://api.github.com"
+# Só esta resposta é JSON; a de conteúdo cru (`vnd.github.raw+json`) é o texto do arquivo.
+JSON = "application/vnd.github+json"
 PRAZO_SEGUNDOS = 15 * 60
 LIMITE_TEXTO = 12000
 
@@ -36,7 +38,8 @@ class GitHub:
     def __init__(self, repo, token):
         self.repo, self.token = repo, token
 
-    def _pedido(self, metodo, caminho, dados=None, aceitar="application/vnd.github+json"):
+    def _pedido(self, metodo, caminho, dados=None, aceitar=None):
+        aceitar = aceitar or JSON
         url = caminho if caminho.startswith("http") else f"{API}/repos/{self.repo}{caminho}"
         corpo = json.dumps(dados).encode("utf-8") if dados is not None else None
         req = urllib.request.Request(url, data=corpo, method=metodo, headers={
@@ -46,7 +49,7 @@ class GitHub:
             try:
                 with urllib.request.urlopen(req, timeout=30) as r:
                     bruto = r.read().decode("utf-8")
-                    return json.loads(bruto) if bruto and aceitar.endswith("json") else bruto
+                    return json.loads(bruto) if bruto and aceitar == JSON else bruto
             except urllib.error.HTTPError as e:
                 if e.code < 500 or tentativa == 3:
                     raise

@@ -265,14 +265,14 @@ class TestPrFinal(unittest.TestCase):
 
 
 class TestRegistroDoPlano(unittest.TestCase):
-    REGISTRO = "Registro do plano\nBranch da feature: feature/escala\nRisco: baixo\nJurídico: não\n"
+    REGISTRO = "Registro do plano\nBranch da feature: feature/escala\nTópicos: nenhum\nJurídico: não\n"
 
     def dados(self, comentarios=(), switches=True):
         d = base()
         d["subissues"][0].update(estado="closed", etiquetas=[])
         d["pr_final"] = final([check("CI ok")])
         if switches:
-            d["config"]["auto-merge-baixo"] = "sim"
+            d["config"]["auto-merge"] = "texto"
         d["mae"]["comentarios"] = list(comentarios)
         return d
 
@@ -300,10 +300,10 @@ class TestRegistroDoPlano(unittest.TestCase):
         self.assertIn("editado", a["registro-do-plano-invalido"]["texto"])
 
     def test_malformado_e_outra_branch(self):
-        for corpo, trecho in [("**Registro do plano**\nBranch da feature: feature/escala\nRisco: baixo\nJurídico: não\n",
+        for corpo, trecho in [("**Registro do plano**\nBranch da feature: feature/escala\nTópicos: nenhum\nJurídico: não\n",
                                "primeira linha"),
                               (self.REGISTRO.replace("feature/escala", "feature/outra"), "branch do registro"),
-                              ("Registro do plano\nBranch da feature: feature/escala\nRisco: baixo\n", "falta")]:
+                              ("Registro do plano\nBranch da feature: feature/escala\nTópicos: nenhum\n", "falta")]:
             with self.subTest(trecho):
                 self.assertIn(trecho, achados(self.dados([c(corpo)]))["registro-do-plano-invalido"]["texto"])
 
@@ -641,7 +641,7 @@ class TestColeta(unittest.TestCase):
         self.assertFalse(dados["comentarios_lidos"])
         d = copy.deepcopy(dados)
         d["prs_tarefa"].append(pr_aberto(17, criado="2026-12-10T08:00:00Z"))  # 7 h, mas sem os comentários
-        d["config"] = dict(d["config"] or {}, **{"auto-merge-baixo": "sim"})
+        d["config"] = dict(d["config"] or {}, **{"auto-merge": "texto"})
         r = dg.diagnosticar(d, AGORA)
         codigos = {x["codigo"] for x in r["achados"]}
         self.assertNotIn("pr-sem-veredito", codigos)
