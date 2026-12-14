@@ -73,6 +73,7 @@ export const identidadeDoCache: (op: { dono: string; repos: string }) => string 
 export const criarGitHub: (op: { token: string }) => unknown = g.criarGitHub;
 
 export const exemploAoVivo: (agora: number) => Sessao[] = a.exemploAoVivo;
+export const sessoesNaTela: (sessoes: Sessao[]) => Sessao[] = a.sessoesNaTela;
 export const formatarDecorrido: (ms: number) => string = a.formatarDecorrido;
 
 export const MODELOS: Record<string, Modelo> = cl.MODELOS;
