@@ -3,3 +3,7 @@ __pycache__/
 avaliacoes/resultados/
 mission-control/node_modules/
 mission-control/dist/
+
+# Estado local de ferramentas (app do Claude, gh).
+.claude/launch.json
+.local/

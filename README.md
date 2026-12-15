@@ -1,5 +1,7 @@
 # agent-core
 
+> **Congelado em 14 de dezembro de 2026, na versão `v10`.** O agent-core não recebe mais funcionalidades. Os projetos deixaram de usá-lo e passaram ao fluxo das skills do Matt Pocock (`mattpocock/skills`). Só entram correções de segurança, sempre por PR que o dono mescla. Os workflows que este repositório rodava em si mesmo (despachante, agente e aviso) foram retirados; as fontes continuam em `adaptadores/`. Para reativar, ver "Congelamento" no `docs/CONTRATO.md`.
+
 Repositório central do Contrato Neutro de Agentes: fonte única das fichas, dos contratos e dos adaptadores.
 
 O contrato completo está em [docs/CONTRATO.md](docs/CONTRATO.md) e o plano de implementação em [docs/PLANO.md](docs/PLANO.md).

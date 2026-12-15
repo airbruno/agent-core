@@ -1,6 +1,14 @@
 # Contrato Neutro de Agentes
 
-Versão 1 em preparação, 3 de dezembro de 2026. Este é o contrato que o agent-core implementa.
+Versão 1 em preparação, 3 de dezembro de 2026. Este é o contrato que o agent-core implementa. Congelado em 14 de dezembro de 2026 (seção "Congelamento").
+
+## Congelamento
+
+- **Desde quando:** 14 de dezembro de 2026. A última versão é a `v10`; não há versão nova.
+- **Por quê:** para um dono só, o custo de manter o fluxo passou o ganho. Os projetos usam o fluxo das skills do Matt Pocock e guardam do agent-core só a prova de verificação com o que não foi verificado e as revisões jurídica e de segurança, como skills do próprio projeto.
+- **O que muda:** nenhuma regra deste contrato muda; ele só deixa de valer para projetos novos. Nenhum projeto declara `versao-agent-core`. O despachante, o agente do Managed Agents e o aviso ao dono deixam de rodar: os workflows saem deste repositório e dos projetos, e o agente do Console é arquivado pelo dono.
+- **O que continua:** o CI deste repositório (os testes) e o Mission Control publicado, só de leitura, enquanto o dono quiser. Correção de segurança entra por PR, como sempre.
+- **Reativar:** um PR que tira esta seção e volta a marcar a versão no `config.md` do projeto, depois de passar de novo pela feature de exemplo no repositório de teste.
 
 ## Objetivo
 
